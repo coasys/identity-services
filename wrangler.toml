@@ -14,6 +14,15 @@ migrations_dir = "migrations"
 # Top-level [vars] are not inherited by [env.*]: set each env's own.
 [vars]
 ENVIRONMENT = "development"
+# Vouching (dev). VOUCH_SIGNING_KEY is the identity store's public TEST vouching
+# key (seed sha256("test vouching key"), multikey z6MkkerCtVWDv6pzz5RYY8QW953r8ifCBtQ9m9QxkTcNQ9q2):
+# never use it deployed.
+VOUCH_SIGNING_KEY = "983db3eb86f708cc0c497c47fefa7e12ff3b0a3cebb63cda9f732884e55ae095"
+VOUCH_SECRET = "dev-vouch-secret-minimum-32-characters!"
+VOUCH_STORE_CREDENTIAL = "dev-store-credential"
+VOUCH_START_DELAY_MS = "1500"
+# Dev mail goes to the worker log (codes included)
+EMAIL_SENDER = "log"
 
 # ── Staging ──────────────────────────────────────────────────────────
 
@@ -21,8 +30,21 @@ ENVIRONMENT = "development"
 name = "coasys-identity-services-staging"
 routes = [{ pattern = "api-staging.coasys.app", custom_domain = true }]
 
+# Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
+# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY; optional VOUCH_ADMIN_TOKEN and
+# VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See docs/runbook.md.
 [env.staging.vars]
 ENVIRONMENT = "staging"
+VOUCH_START_DELAY_MS = "1500"
+# Staging mails only the addresses on EMAIL_ALLOWLIST
+EMAIL_SENDER = "allowlist"
+EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
+EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
+EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
+
+# Purge expired vouching rows hourly
+[env.staging.triggers]
+crons = ["17 * * * *"]
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -37,8 +59,16 @@ migrations_dir = "migrations"
 name = "coasys-identity-services-prod"
 routes = [{ pattern = "api.coasys.app", custom_domain = true }]
 
+# Secrets (wrangler secret put --env production): as staging, see docs/runbook.md.
 [env.production.vars]
 ENVIRONMENT = "production"
+VOUCH_START_DELAY_MS = "1500"
+EMAIL_SENDER = "http"
+EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
+EMAIL_FROM = "REPLACE_WITH_PRODUCTION_EMAIL_FROM"
+
+[env.production.triggers]
+crons = ["17 * * * *"]
 
 [[env.production.d1_databases]]
 binding = "DB"

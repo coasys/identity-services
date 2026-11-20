@@ -19,7 +19,7 @@ describe('OpenAPI', () => {
     expect(res.status).toBe(200);
     const doc = (await res.json()) as any;
     expect(doc.openapi).toBe('3.1.0');
-    expect(Object.keys(doc.paths)).toEqual(['/health']);
+    expect(Object.keys(doc.paths)).toContain('/health');
     expect(doc.paths['/health'].get.responses['503']).toBeTruthy();
   });
 

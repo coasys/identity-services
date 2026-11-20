@@ -7,7 +7,7 @@ The public HTTP services of the Coasys identity stack, as one Cloudflare Worker 
 | Production | `https://api.coasys.app` |
 | Staging | `https://api-staging.coasys.app` |
 
-Planned contents, added route by route: email check and vouching, the hosting index, the Connect app registry, later account records.
+Contents: email check and vouching (`/api/vouch`). Planned, added route by route: the hosting index, the Connect app registry, later account records.
 
 Not in scope: user accounts on executors, billing, executor provisioning.
 
@@ -32,14 +32,43 @@ The API description is at `/openapi.json`, the reference page at `/docs`, health
 ```
 src/index.ts              app: middleware, routes, OpenAPI document
 src/openapi.ts            OpenAPIHono factory (validation errors in the error shape), shared schemas
-src/env.ts                Worker bindings (DB, ENVIRONMENT)
+src/env.ts                Worker bindings, vars and secrets
 src/db/                   getDb and the Drizzle schema
+src/vouch/                vouching: routes, service, signed notes, tests, Rust test vectors
 src/lib/errors.ts         AppError and its subclasses
+src/lib/email-sender.ts   mail senders (http, allowlist, log)
 src/middleware/           error handler, request logger, rate limiter
+src/test-setup.ts         applies migrations/ to the test D1
 migrations/               D1 SQL migrations (drizzle-kit output)
 wrangler.toml             one Worker, envs staging and production
+.github/workflows/        ci.yml, deploy.yml (staging from main, production by v* tag)
+infra/scripts/smoke.sh    post-deploy smoke test
+docs/runbook.md           deploys, rollback, secrets, rotations
 ```
+
+## Vouching
+
+An email check that vouches one identity per address. The identity store admits a log that carries a vouching note. Routes under `/api/vouch` (the paths WE custody and ad4m call):
+
+- `POST /email/start {email, did}` always answers `202 {}` after the same fixed delay (`VOUCH_START_DELAY_MS`, default 1500), for known and unknown addresses alike. It mails a 6-digit code, valid 30 minutes; a new start replaces the code and resets the tries. Each address gets 5 mails an hour (more answer 202 and send nothing). `/email/*` is limited to 20 requests a minute per IP.
+- `POST /email/verify {email, did, code}` answers one of:
+  - `200 {token}`: one-use, valid 30 minutes.
+  - `400 {error:"code", triesLeft}`: a wrong code.
+  - `429 {error:"tries"}`: the fifth wrong code; start again.
+  - `410 {error:"expired"}`: no code in progress, or it expired.
+  - `409 {error:"already-vouched"}`: the address vouches another DID (checked only after a right code).
+- `GET /key` answers `{keyId: "did:key:" + publicKeyMultibase, publicKeyMultibase}`. The store lists that key in `VOUCH_KEYS`.
+- `POST /redeem {token, did}` takes `Authorization: Bearer VOUCH_STORE_CREDENTIAL` (or `VOUCH_STORE_CREDENTIAL_PREVIOUS` during a rotation):
+  - `200 VouchNote`. The same token and DID again answer the same note, even after expiry; so does a new token for the same address and DID.
+  - `409 {error:"already-vouched"}`, `410 {error:"gone"}` (unknown, expired, spent, or issued for another DID), `401` (any other bearer).
+- `DELETE /{did}` takes the store credential or `VOUCH_ADMIN_TOKEN` and answers `{removed}`. It frees the address to vouch again; notes the store already keeps are not revoked.
+- **Notes** are byte-compatible with `ad4m_identity_core::sign_note`/`verify_note`: `{did, method:"email", time (unix s), voucher:"did:key:z6Mk…", sig}`, with `sig` = `z` + base58btc(Ed25519(JCS(note without sig + {"domain":"coasys:vouch"}))). `src/vouch/note.test.ts` checks this against notes printed by the Rust core (`src/vouch/test-vectors.ts`).
+- **Tables** (`src/db/schema.ts`, `migrations/0000_vouching.sql`) hold no address, code or token: `vouches` (`email_hmac` → did, note), `vouch_checks` (code HMAC, tries, expiry), `vouch_tokens` (token HMAC, expiry, note), `vouch_sends` (hourly mail counter). `email_hmac` = HMAC-SHA256(`VOUCH_SECRET`, trim+lowercase(email)). An hourly cron trigger (`scheduled` in `src/index.ts`) purges expired rows.
+- **Mail:** `EMAIL_SENDER` = `http` (`POST EMAIL_API_URL {from, to:[…], subject, text}`, Bearer `EMAIL_API_KEY`), `allowlist` (http, only to `EMAIL_ALLOWLIST` addresses or `@domains`; others are dropped silently) or `log` (dev and test: the mail, code included, goes to the log). With `EMAIL_SENDER` unset, `email/start` answers `503`.
+- **Config:** secrets `VOUCH_SIGNING_KEY` (64-hex Ed25519 seed), `VOUCH_SECRET` (at least 32 characters, **never rotate**), `VOUCH_STORE_CREDENTIAL`, `EMAIL_API_KEY`; optional `VOUCH_STORE_CREDENTIAL_PREVIOUS`, `VOUCH_ADMIN_TOKEN`; var `VOUCH_START_DELAY_MS`. If a required vouch value is missing or bad, every vouch route answers `503 {error:"vouch-unavailable"}`. `wrangler.toml` `[vars]` holds dev values only; its `VOUCH_SIGNING_KEY` is the identity store's public TEST key, which the smoke test refuses. `.dev.vars.example` lists the local overrides.
 
 ## Deploying
 
-Before the first deploy, create each D1 database (`wrangler d1 create ...`) and replace the `REPLACE_WITH_*_DB_ID` placeholders in `wrangler.toml`. Apply migrations with `pnpm db:migrate:staging` or `pnpm db:migrate:prod`. Secrets are set with `wrangler secret put <NAME> --env <env>`; none are stored in the repo.
+Staging deploys on every push to `main`; production deploys on a pushed tag `v*`. Each deploy runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.
+
+Before the first deploy, create each D1 database (`wrangler d1 create ...`) and replace the `REPLACE_WITH_*` placeholders in `wrangler.toml` (the deploy refuses while any remain for its environment). Secrets are set with `wrangler secret put <NAME> --env <env>`; none are stored in the repo.

@@ -1,0 +1,161 @@
+/**
+ * Outgoing mail for the email check.
+ *
+ * - `HttpEmailSender`: POSTs `{from, to: [address], subject, text}` as JSON
+ *   with `Authorization: Bearer <EMAIL_API_KEY>` to `EMAIL_API_URL`. That is
+ *   the request shape of most transactional email APIs (Resend's
+ *   `POST /emails`, for one); any provider that accepts it works by setting
+ *   the URL and key, no code change.
+ * - `AllowListEmailSender`: staging. Only addresses on `EMAIL_ALLOWLIST`
+ *   (exact addresses, or `@domain` for a whole domain) reach the inner
+ *   sender; the rest are dropped with a log line that does not name them.
+ * - `LogEmailSender`: dev and tests. Writes the message, code included, to
+ *   the worker log. Never configure it on a deployed environment.
+ *
+ * `EMAIL_SENDER` (`http` | `allowlist` | `log`) picks one; there is no
+ * default, so a deployed worker without mail configuration refuses to start
+ * an email check instead of silently logging codes.
+ */
+
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export interface EmailSender {
+  send(message: EmailMessage): Promise<void>;
+}
+
+export class EmailConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EmailConfigError';
+  }
+}
+
+export class HttpEmailSender implements EmailSender {
+  constructor(
+    private readonly apiUrl: string,
+    private readonly apiKey: string,
+    private readonly from: string,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {}
+
+  async send(message: EmailMessage): Promise<void> {
+    const response = await this.fetcher(this.apiUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: this.from,
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+      }),
+    });
+    if (!response.ok) {
+      // The provider's answer may echo the address; keep only the status.
+      await response.body?.cancel();
+      throw new Error(`email API answered ${response.status}`);
+    }
+    await response.body?.cancel();
+  }
+}
+
+/** Parses `EMAIL_ALLOWLIST`: comma- or whitespace-separated addresses and `@domain`s. */
+export function parseAllowList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(/[\s,]+/)
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+}
+
+export function isAllowed(address: string, allowList: string[]): boolean {
+  const lower = address.trim().toLowerCase();
+  const at = lower.lastIndexOf('@');
+  const domain = at >= 0 ? lower.slice(at) : null;
+  return allowList.some((entry) =>
+    entry.startsWith('@') ? domain === entry : entry === lower,
+  );
+}
+
+export class AllowListEmailSender implements EmailSender {
+  constructor(
+    private readonly inner: EmailSender,
+    private readonly allowList: string[],
+  ) {}
+
+  async send(message: EmailMessage): Promise<void> {
+    if (!isAllowed(message.to, this.allowList)) {
+      console.log(
+        JSON.stringify({ level: 'info', msg: 'email dropped: address not on EMAIL_ALLOWLIST' }),
+      );
+      return;
+    }
+    await this.inner.send(message);
+  }
+}
+
+export class LogEmailSender implements EmailSender {
+  async send(message: EmailMessage): Promise<void> {
+    console.log(
+      JSON.stringify({
+        level: 'info',
+        msg: 'email (log sender, not delivered)',
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+      }),
+    );
+  }
+}
+
+export interface EmailEnv {
+  EMAIL_SENDER?: string;
+  EMAIL_API_URL?: string;
+  EMAIL_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_ALLOWLIST?: string;
+}
+
+function httpSender(env: EmailEnv): HttpEmailSender {
+  const missing = (['EMAIL_API_URL', 'EMAIL_API_KEY', 'EMAIL_FROM'] as const).filter(
+    (name) => !env[name],
+  );
+  if (missing.length > 0) {
+    throw new EmailConfigError(`EMAIL_SENDER needs ${missing.join(', ')}`);
+  }
+  let url: URL;
+  try {
+    url = new URL(env.EMAIL_API_URL!);
+  } catch {
+    throw new EmailConfigError('EMAIL_API_URL is not a URL');
+  }
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
+    throw new EmailConfigError('EMAIL_API_URL must be https (http only on localhost)');
+  }
+  return new HttpEmailSender(url.toString(), env.EMAIL_API_KEY!, env.EMAIL_FROM!);
+}
+
+/** The sender `EMAIL_SENDER` names, built from the environment. */
+export function emailSenderFromEnv(env: EmailEnv): EmailSender {
+  switch (env.EMAIL_SENDER) {
+    case 'http':
+      return httpSender(env);
+    case 'allowlist': {
+      const allowList = parseAllowList(env.EMAIL_ALLOWLIST);
+      if (allowList.length === 0) {
+        throw new EmailConfigError('EMAIL_SENDER=allowlist needs EMAIL_ALLOWLIST');
+      }
+      return new AllowListEmailSender(httpSender(env), allowList);
+    }
+    case 'log':
+      return new LogEmailSender();
+    default:
+      throw new EmailConfigError('EMAIL_SENDER must be one of http, allowlist, log');
+  }
+}

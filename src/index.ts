@@ -4,6 +4,9 @@ import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
 import { createOpenAPIApp } from './openapi';
+import { createVouchRoutes } from './vouch/routes';
+import { purgeVouching } from './vouch/service';
+import type { Env } from './env';
 import { sql } from 'drizzle-orm';
 
 const app = createOpenAPIApp();
@@ -55,7 +58,8 @@ app.openapi(healthRoute, async (c) => {
   return db === 'connected' ? c.json(body, 200) : c.json(body, 503);
 });
 
-// Feature routes (vouching, hosting index, app registry) are mounted here.
+// Feature routes are mounted here (hosting index and app registry follow).
+app.route('/api/vouch', createVouchRoutes());
 
 app.doc31('/openapi.json', {
   openapi: '3.1.0',
@@ -64,7 +68,10 @@ app.doc31('/openapi.json', {
     version: '0.1.0',
     description: 'Public services of the Coasys identity stack.',
   },
-  tags: [{ name: 'Health', description: 'Service health' }],
+  tags: [
+    { name: 'Health', description: 'Service health' },
+    { name: 'Vouch', description: 'Email checks and vouching notes for identities' },
+  ],
   servers: [
     { url: 'http://localhost:8787', description: 'Local development' },
     { url: 'https://api-staging.coasys.app', description: 'Staging' },
@@ -74,4 +81,10 @@ app.doc31('/openapi.json', {
 
 app.get('/docs', apiReference({ spec: { url: '/openapi.json' }, theme: 'default' }));
 
-export default { fetch: app.fetch };
+export default {
+  fetch: app.fetch,
+  // Cron: drop expired checks, unredeemed expired tokens and old send counters.
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(purgeVouching(env));
+  },
+};

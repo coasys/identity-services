@@ -12,5 +12,10 @@ regexTarget = "secret"
 regexes = ['''^z6Mk[0-9A-Za-z]*(\.\.\.)?$''']
 
 [[allowlists]]
+description = "Published test fixture: the identity store's TEST vouching key seed, sha256(\"test vouching key\")"
+regexTarget = "secret"
+regexes = ['''^983db3eb86f708cc0c497c47fefa7e12ff3b0a3cebb63cda9f732884e55ae095$''']
+
+[[allowlists]]
 description = "Generated, git-ignored output (only seen by local `gitleaks dir` scans)"
 paths = ['''(^|/)coverage/''', '''(^|/)node_modules/''', '''(^|/)\.wrangler/''', '''(^|/)dist/''']
