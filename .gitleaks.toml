@@ -1,0 +1,16 @@
+# gitleaks configuration: the default rules, plus a narrow allowlist of
+# values that are public by construction. Do not allowlist whole files that
+# hold deployable config (wrangler.toml): a real secret pasted there must fail CI.
+title = "coasys identity services"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Ed25519 multikeys (z6Mk…) are public keys, not secrets; tests and docs also use readable or elided ones (z6MkScopeTest, z6Mkw…...)"
+regexTarget = "secret"
+regexes = ['''^z6Mk[0-9A-Za-z]*(\.\.\.)?$''']
+
+[[allowlists]]
+description = "Generated, git-ignored output (only seen by local `gitleaks dir` scans)"
+paths = ['''(^|/)coverage/''', '''(^|/)node_modules/''', '''(^|/)\.wrangler/''', '''(^|/)dist/''']
