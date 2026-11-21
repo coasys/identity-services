@@ -38,11 +38,17 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
    | `VOUCH_STORE_CREDENTIAL` | the identity store's bearer for `/api/vouch/redeem` | `openssl rand -base64 48` |
    | `VOUCH_ADMIN_TOKEN` (optional) | an operator bearer for `DELETE /api/vouch/{did}` | `openssl rand -base64 48` |
    | `EMAIL_API_KEY` | the mail provider's API key | provider dashboard |
+   | `INDEX_SIGNING_KEY` | the hosting index's Ed25519 seed, base64url of 32 bytes (§8) | `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='` |
 
    Pipe the value in so it stays out of shell history and the terminal:
    `openssl rand -hex 32 | npx wrangler secret put VOUCH_SIGNING_KEY --env <env>`.
    Keep a copy of `VOUCH_SIGNING_KEY` and `VOUCH_SECRET` in the team's secret
    store: losing either one is §5 and §6.
+
+   Hosting index vars: fill `STORE_URL` and `STORE_HEAD_KEYS` (the multikeys
+   the store signs its heads with) in `[env.<env>.vars]`. `INDEX_APP_ORIGINS`
+   is `https://staging.coasys.app` on staging and `https://coasys.app` in
+   production.
 
    Optional vars: `VOUCH_START_DELAY_MS` sets the fixed answer time of
    `email/start`, 1500 by default. It must stay well below the app's
@@ -109,6 +115,8 @@ Also check by hand after a release, or when something looks wrong:
   note.
 - The vouch-key multikey matches the store's `VOUCH_KEYS`. If it does not, the
   store answers `503 vouch-unavailable` on every token.
+- `GET /v1/index/info` answers the index's did:key, and `GET /v1/index/health`
+  answers.
 - `npx wrangler deployments list --env <env>` shows the version you expect.
 
 ## 4. Rollback
@@ -215,3 +223,24 @@ redeems:
 
 The same applies to `VOUCH_ADMIN_TOKEN`, except that nothing else holds it.
 Put a new value and delete the old one.
+
+## 8. The hosting index
+
+The routes, tables and config are in `README.md` ("Hosting index").
+
+**Adding or removing an operator.** Edit `src/hosting-index/allowlist.ts`
+(production) or `allowlist.staging.ts` (staging) in a pull request. A code
+owner who is not the author must approve it (`.github/CODEOWNERS`; branch
+protection on `main` must require code-owner review). The deploy ships the new
+list; there is no runtime switch.
+
+**Health.** The hourly cron checks each listed host. `GET /v1/index/health`
+shows how many hosts are listed and when the last check ran; a `lastCronAt`
+older than two hours means the cron trigger is not running
+(`npx wrangler tail --env <env>` shows `Hosting index health run failed`).
+
+**INDEX_SIGNING_KEY.** Its did:key is the audience of every sign-in
+statement, so a change makes every statement signed for the old audience fail
+until the operator's app reads `GET /v1/index/info` again. Keep a copy in the team's secret
+store. The dev seed in `wrangler.toml` is public: never set it on a deployed
+environment.

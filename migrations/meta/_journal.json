@@ -8,6 +8,13 @@
       "when": 1795218580630,
       "tag": "0000_vouching",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795219282244,
+      "tag": "0001_hosting_index",
+      "breakpoints": true
     }
   ]
 }

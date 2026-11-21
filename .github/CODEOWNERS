@@ -1,0 +1,4 @@
+# The hosting index's allow list: changed only by a commit a code owner who is
+# not the author has approved. Branch protection on main must require
+# code-owner review for this to bind.
+/src/hosting-index/allowlist*.ts @HexaField

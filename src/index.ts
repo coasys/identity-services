@@ -4,6 +4,9 @@ import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
 import { createOpenAPIApp } from './openapi';
+import { defaultIndexDeps } from './hosting-index/deps';
+import { runHealthChecks } from './hosting-index/health';
+import { createIndexRoutes } from './hosting-index/routes';
 import { createVouchRoutes } from './vouch/routes';
 import { purgeVouching } from './vouch/service';
 import type { Env } from './env';
@@ -58,7 +61,8 @@ app.openapi(healthRoute, async (c) => {
   return db === 'connected' ? c.json(body, 200) : c.json(body, 503);
 });
 
-// Feature routes are mounted here (hosting index and app registry follow).
+// Feature routes are mounted here (the app registry follows).
+app.route('/v1/index', createIndexRoutes(defaultIndexDeps));
 app.route('/api/vouch', createVouchRoutes());
 
 app.doc31('/openapi.json', {
@@ -70,6 +74,11 @@ app.doc31('/openapi.json', {
   },
   tags: [
     { name: 'Health', description: 'Service health' },
+    {
+      name: 'Hosting index',
+      description:
+        'Operator sign-in by device key, listings, and the host list for Coasys app origins (/v1/index)',
+    },
     { name: 'Vouch', description: 'Email checks and vouching notes for identities' },
   ],
   servers: [
@@ -83,8 +92,14 @@ app.get('/docs', apiReference({ spec: { url: '/openapi.json' }, theme: 'default'
 
 export default {
   fetch: app.fetch,
-  // Cron: drop expired checks, unredeemed expired tokens and old send counters.
+  // Cron: health-check each listed host; drop expired vouching checks, unredeemed
+  // expired tokens and old send counters.
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      runHealthChecks(env, defaultIndexDeps(env)).catch((err) =>
+        console.error('Hosting index health run failed:', err),
+      ),
+    );
     ctx.waitUntil(purgeVouching(env));
   },
 };

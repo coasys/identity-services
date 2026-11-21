@@ -21,6 +21,9 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 ## Vouching
 Routes, tables, mail and config are in README.md ("Vouching"); operations in `docs/runbook.md`. Code is in `src/vouch/`. The `/api/vouch/...` paths are a contract with WE custody and ad4m: do not rename them. Notes must stay byte-compatible with the Rust core; `src/vouch/test-vectors.ts` holds its output. `VOUCH_SECRET` must never be rotated.
 
+## Hosting index
+Code is in `src/hosting-index/`; routes, tables and config are in README.md ("Hosting index"), operations in `docs/runbook.md` §8. The `/v1/index/...` paths are a contract with ad4m (`hosting/index_client.rs`) and WE's host list: do not rename them. The allow lists (`allowlist.ts`, `allowlist.staging.ts`) change only by a code-owner-reviewed commit (`.github/CODEOWNERS`); `allowlist.test.ts` runs as its own CI step. `src/hosting-index/fixtures.ts` holds the test world (fake store, signers, app). Tests reset the index tables with `resetIndexTables()`.
+
 ## Gotchas
 - Deploys: staging from `main`, production by tag `v*`, both through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.
 - Tests build their D1 from `migrations/` (`src/test-setup.ts`), so a new table needs only `pnpm db:generate`. Tests run with `VOUCH_START_DELAY_MS=200` (`vitest.config.mts`).

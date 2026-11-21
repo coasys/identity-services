@@ -184,7 +184,7 @@ export function hexToBytes(hex: string): Bytes | null {
   return out;
 }
 
-function base64UrlDecode(text: string): Bytes {
+export function base64UrlDecode(text: string): Bytes {
   const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
   const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
   const raw = atob(padded);
@@ -212,6 +212,11 @@ export async function vouchingKeyFromSeed(seedHex: string): Promise<VouchingKey>
   if (!seed || seed.length !== 32) {
     throw new Error('VOUCH_SIGNING_KEY must be 64 hex characters (a 32-byte Ed25519 seed)');
   }
+  return ed25519KeyFromSeed(seed);
+}
+
+/** An Ed25519 signing key from its 32-byte seed (RFC 8032), as `ed25519_dalek::SigningKey::from_bytes`. */
+export async function ed25519KeyFromSeed(seed: Bytes): Promise<VouchingKey> {
   const pkcs8 = new Uint8Array(PKCS8_ED25519_PREFIX.length + 32);
   pkcs8.set(PKCS8_ED25519_PREFIX, 0);
   pkcs8.set(seed, PKCS8_ED25519_PREFIX.length);

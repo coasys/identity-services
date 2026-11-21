@@ -7,7 +7,7 @@ The public HTTP services of the Coasys identity stack, as one Cloudflare Worker 
 | Production | `https://api.coasys.app` |
 | Staging | `https://api-staging.coasys.app` |
 
-Contents: email check and vouching (`/api/vouch`). Planned, added route by route: the hosting index, the Connect app registry, later account records.
+Contents: email check and vouching (`/api/vouch`) and the hosting index (`/v1/index`). Planned, added route by route: the Connect app registry, later account records.
 
 Not in scope: user accounts on executors, billing, executor provisioning.
 
@@ -35,6 +35,7 @@ src/openapi.ts            OpenAPIHono factory (validation errors in the error sh
 src/env.ts                Worker bindings, vars and secrets
 src/db/                   getDb and the Drizzle schema
 src/vouch/                vouching: routes, service, signed notes, tests, Rust test vectors
+src/hosting-index/        hosting index: sign-in, listings, health checks, allow list, tests, fixtures
 src/lib/errors.ts         AppError and its subclasses
 src/lib/email-sender.ts   mail senders (http, allowlist, log)
 src/middleware/           error handler, request logger, rate limiter
@@ -66,6 +67,19 @@ An email check that vouches one identity per address. The identity store admits 
 - **Tables** (`src/db/schema.ts`, `migrations/0000_vouching.sql`) hold no address, code or token: `vouches` (`email_hmac` → did, note), `vouch_checks` (code HMAC, tries, expiry), `vouch_tokens` (token HMAC, expiry, note), `vouch_sends` (hourly mail counter). `email_hmac` = HMAC-SHA256(`VOUCH_SECRET`, trim+lowercase(email)). An hourly cron trigger (`scheduled` in `src/index.ts`) purges expired rows.
 - **Mail:** `EMAIL_SENDER` = `http` (`POST EMAIL_API_URL {from, to:[…], subject, text}`, Bearer `EMAIL_API_KEY`), `allowlist` (http, only to `EMAIL_ALLOWLIST` addresses or `@domains`; others are dropped silently) or `log` (dev and test: the mail, code included, goes to the log). With `EMAIL_SENDER` unset, `email/start` answers `503`.
 - **Config:** secrets `VOUCH_SIGNING_KEY` (64-hex Ed25519 seed), `VOUCH_SECRET` (at least 32 characters, **never rotate**), `VOUCH_STORE_CREDENTIAL`, `EMAIL_API_KEY`; optional `VOUCH_STORE_CREDENTIAL_PREVIOUS`, `VOUCH_ADMIN_TOKEN`; var `VOUCH_START_DELAY_MS`. If a required vouch value is missing or bad, every vouch route answers `503 {error:"vouch-unavailable"}`. `wrangler.toml` `[vars]` holds dev values only; its `VOUCH_SIGNING_KEY` is the identity store's public TEST key, which the smoke test refuses. `.dev.vars.example` lists the local overrides.
+
+## Hosting index
+
+Operators of executors list a host here; apps read the host list. Routes under `/v1/index` (the paths ad4m's `hosting/index_client.rs` and WE's host list call):
+
+- `GET /info` answers the index's did:key (the sign-in audience), its version and whether free access is on.
+- `POST /challenge` issues a one-use challenge (5 minutes) for a device key. `POST /session` takes the challenge and a statement signed by that device key, checks it against the identity in the shared store (`STORE_URL`, heads signed by `STORE_HEAD_KEYS`) and the allow list, and answers a bearer token (1 hour; only its SHA-256 is stored). `DELETE /session` ends it. `GET /me` shows the session and listing.
+- `PUT /listing` publishes or updates the operator's listing; `DELETE /listing` withdraws it. The index fetches the host's public facts before it lists it; only public HTTPS addresses are accepted.
+- `GET /hosts`, `GET /hosts/{listingId}`, `GET /lookup` are the public host list. They send CORS headers only for `INDEX_APP_ORIGINS`. `GET /health` is the index's own status.
+- **Allow list:** `src/hosting-index/allowlist.ts` (production) and `allowlist.staging.ts` (used when `INDEX_ALLOWLIST=staging`) name the operators that may list. Only a reviewed commit changes them: `.github/CODEOWNERS` needs a code owner's review, and CI runs `src/hosting-index/allowlist.test.ts` on its own. It starts empty.
+- **Health:** the hourly cron trigger (`scheduled` in `src/index.ts`) checks each listed host. A host that fails 3 checks in a row becomes `unreachable`; after 7 days unreachable it is `delisted`; every state change is a row in `listing_events`.
+- **Tables** (`src/db/schema.ts`, `migrations/0001_hosting_index.sql`): `index_challenges`, `index_sessions`, `listings` (one per executor device key), `listing_events`.
+- **Config:** secret `INDEX_SIGNING_KEY` (base64url 32-byte Ed25519 seed; **changing it changes the audience of every sign-in**); vars `STORE_URL`, `STORE_HEAD_KEYS`, `INDEX_APP_ORIGINS` (`https://staging.coasys.app` on staging, `https://coasys.app` in production), `CLOSED_BETA_FREE` (default on), `INDEX_ALLOWLIST`. If `INDEX_SIGNING_KEY` is missing, the index answers `503 index-not-configured`. The dev seed in `wrangler.toml` is public (base64url of the bytes 0..31): never deploy it.
 
 ## Deploying
 

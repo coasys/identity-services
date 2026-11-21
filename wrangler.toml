@@ -23,6 +23,13 @@ VOUCH_STORE_CREDENTIAL = "dev-store-credential"
 VOUCH_START_DELAY_MS = "1500"
 # Dev mail goes to the worker log (codes included)
 EMAIL_SENDER = "log"
+# Hosting index. Dev-only seed (base64url of the bytes 0..31) and store; staging and
+# production set INDEX_SIGNING_KEY as a secret.
+INDEX_SIGNING_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+STORE_URL = "http://localhost:8788"
+STORE_HEAD_KEYS = ""
+INDEX_APP_ORIGINS = "http://localhost:3100"
+CLOSED_BETA_FREE = "true"
 
 # ── Staging ──────────────────────────────────────────────────────────
 
@@ -31,7 +38,7 @@ name = "coasys-identity-services-staging"
 routes = [{ pattern = "api-staging.coasys.app", custom_domain = true }]
 
 # Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
-# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY; optional VOUCH_ADMIN_TOKEN and
+# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY INDEX_SIGNING_KEY; optional VOUCH_ADMIN_TOKEN and
 # VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See docs/runbook.md.
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -41,8 +48,14 @@ EMAIL_SENDER = "allowlist"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
 EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
+# Hosting index: lists hosts from allowlist.staging.ts
+INDEX_ALLOWLIST = "staging"
+INDEX_APP_ORIGINS = "https://staging.coasys.app"
+STORE_URL = "REPLACE_WITH_STAGING_STORE_URL"
+STORE_HEAD_KEYS = "REPLACE_WITH_STORE_HEAD_KEYS"
+CLOSED_BETA_FREE = "true"
 
-# Purge expired vouching rows hourly
+# Hourly: health-check listed hosts, purge expired vouching rows
 [env.staging.triggers]
 crons = ["17 * * * *"]
 
@@ -66,6 +79,11 @@ VOUCH_START_DELAY_MS = "1500"
 EMAIL_SENDER = "http"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_PRODUCTION_EMAIL_FROM"
+# Hosting index: the production allow list (no INDEX_ALLOWLIST)
+INDEX_APP_ORIGINS = "https://coasys.app"
+STORE_URL = "https://store.coasys.org"
+STORE_HEAD_KEYS = "REPLACE_WITH_STORE_HEAD_KEYS"
+CLOSED_BETA_FREE = "true"
 
 [env.production.triggers]
 crons = ["17 * * * *"]
