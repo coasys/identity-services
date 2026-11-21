@@ -41,6 +41,9 @@ jobs:
       - name: Allow-list checks
         run: pnpm exec vitest run src/hosting-index/allowlist.test.ts
 
+      - name: Connect registry checks
+        run: pnpm exec vitest run src/connect/registry.test.ts
+
       # Runs in workerd with a local D1 binding.
       - name: Test
         run: pnpm test

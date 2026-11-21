@@ -50,6 +50,8 @@ EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
 EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
 # Hosting index: lists hosts from allowlist.staging.ts
 INDEX_ALLOWLIST = "staging"
+# Connect app registry: staging's own file (src/connect/registry.staging.ts)
+CONNECT_REGISTRY = "staging"
 INDEX_APP_ORIGINS = "https://staging.coasys.app"
 STORE_URL = "REPLACE_WITH_STAGING_STORE_URL"
 STORE_HEAD_KEYS = "REPLACE_WITH_STORE_HEAD_KEYS"

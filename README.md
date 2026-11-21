@@ -81,6 +81,15 @@ Operators of executors list a host here; apps read the host list. Routes under `
 - **Tables** (`src/db/schema.ts`, `migrations/0001_hosting_index.sql`): `index_challenges`, `index_sessions`, `listings` (one per executor device key), `listing_events`.
 - **Config:** secret `INDEX_SIGNING_KEY` (base64url 32-byte Ed25519 seed; **changing it changes the audience of every sign-in**); vars `STORE_URL`, `STORE_HEAD_KEYS`, `INDEX_APP_ORIGINS` (`https://staging.coasys.app` on staging, `https://coasys.app` in production), `CLOSED_BETA_FREE` (default on), `INDEX_ALLOWLIST`. If `INDEX_SIGNING_KEY` is missing, the index answers `503 index-not-configured`. The dev seed in `wrangler.toml` is public (base64url of the bytes 0..31): never deploy it.
 
+## Connect app registry
+
+Tells the Connect frame and executors which origins may ask a person to connect (identity slice 4.A). Code: `src/connect/`.
+
+- `GET /v1/connect/apps/{appId}` answers `{appId, name, origins, firstParty}` or `404`. It is public: CORS `*`, `Cache-Control: public, max-age=300`. The `404` is not cacheable.
+- The content is a code-owned data file: `registry.ts` (production: `coasys-app` at `https://coasys.app`) and `registry.staging.ts` (`https://staging.coasys.app`), selected by `CONNECT_REGISTRY=staging`. Nothing writes to it at run time, so there is no table.
+- `registry-check.ts` `validateRegistry` runs in CI as its own step: exact `https://host[:port]` origins, no wildcard, path or trailing slash, unique app ids, each origin in one app. `.github/CODEOWNERS` requires a code-owner review for `registry*.ts`.
+- The phone shell is not listed: Capacitor serves it from `https://localhost`, which every Capacitor app shares, so it is never first party by origin.
+
 ## Deploying
 
 Staging deploys on every push to `main`; production deploys on a pushed tag `v*`. Each deploy runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.

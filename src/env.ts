@@ -15,6 +15,7 @@ export interface Env {
   INDEX_APP_ORIGINS?: string; // comma-separated origins allowed CORS on /v1/index/hosts
   CLOSED_BETA_FREE?: string; // 'false' turns off the free-access listing rule; anything else = on
   INDEX_ALLOWLIST?: string; // 'staging' selects allowlist.staging.ts (default: production list)
+  CONNECT_REGISTRY?: string; // 'staging' selects connect/registry.staging.ts (default: production registry)
   // Outgoing mail: see lib/email-sender.ts
   EMAIL_SENDER?: string; // 'http' | 'allowlist' | 'log'
   EMAIL_API_URL?: string;

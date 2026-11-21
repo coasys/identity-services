@@ -2,3 +2,7 @@
 # not the author has approved. Branch protection on main must require
 # code-owner review for this to bind.
 /src/hosting-index/allowlist*.ts @HexaField
+
+# The Connect app registry: which origins may ask a person to connect, and
+# which apps are first party. Same review rule as the allow list.
+/src/connect/registry*.ts @HexaField

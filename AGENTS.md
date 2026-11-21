@@ -24,6 +24,9 @@ Routes, tables, mail and config are in README.md ("Vouching"); operations in `do
 ## Hosting index
 Code is in `src/hosting-index/`; routes, tables and config are in README.md ("Hosting index"), operations in `docs/runbook.md` §8. The `/v1/index/...` paths are a contract with ad4m (`hosting/index_client.rs`) and WE's host list: do not rename them. The allow lists (`allowlist.ts`, `allowlist.staging.ts`) change only by a code-owner-reviewed commit (`.github/CODEOWNERS`); `allowlist.test.ts` runs as its own CI step. `src/hosting-index/fixtures.ts` holds the test world (fake store, signers, app). Tests reset the index tables with `resetIndexTables()`.
 
+## Connect app registry
+Code is in `src/connect/`; the route and rules are in README.md ("Connect app registry"), operations in `docs/runbook.md` §9. `/v1/connect/apps/{appId}` is a contract with ad4m's Connect checks and the WE Connect frame. `registry.ts` and `registry.staging.ts` change only by a code-owner-reviewed commit; `registry.test.ts` runs as its own CI step.
+
 ## Gotchas
 - Deploys: staging from `main`, production by tag `v*`, both through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.
 - Tests build their D1 from `migrations/` (`src/test-setup.ts`), so a new table needs only `pnpm db:generate`. Tests run with `VOUCH_START_DELAY_MS=200` (`vitest.config.mts`).

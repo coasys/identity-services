@@ -244,3 +244,13 @@ statement, so a change makes every statement signed for the old audience fail
 until the operator's app reads `GET /v1/index/info` again. Keep a copy in the team's secret
 store. The dev seed in `wrangler.toml` is public: never set it on a deployed
 environment.
+
+## 9. Changing the Connect app registry
+
+The registry is a data file, not a database table. To add, change or remove an
+app, edit `src/connect/registry.ts` (production) or `registry.staging.ts` in a
+pull request. A code owner must approve it, and the "Connect registry checks"
+CI step must pass. Deploy as usual: the Worker serves the file it was built
+with. Callers may cache an answer for 5 minutes (`max-age=300`), so a removed
+origin can stay accepted that long. Staging reads its own file because
+`CONNECT_REGISTRY = "staging"` is set in `wrangler.toml`.
