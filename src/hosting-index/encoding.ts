@@ -14,6 +14,12 @@ import {
 } from '../vouch/note';
 import type { Bytes } from '../vouch/note';
 
+/** The identity of a bare SCID: `did:scid:coasys:1:<scid>` (ad4m_identity_core::did_of). */
+export const DID_PREFIX = 'did:scid:coasys:1:';
+export function didOf(scid: string): string {
+  return `${DID_PREFIX}${scid}`;
+}
+
 export function b64urlEncode(bytes: Uint8Array): string {
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);

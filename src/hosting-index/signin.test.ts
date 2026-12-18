@@ -131,12 +131,12 @@ describe('POST /session refusals, one code each (U3)', () => {
     expect((await post({ ...s3, sig })).body.error.code).toBe('bad-signature');
   });
 
-  it('401 key-refused: revoked, expired, in no log, bot, other scid', async () => {
+  it('401 key-refused: revoked, unlinked, in no log, bot, other scid', async () => {
     const cases: Array<[string, (() => void) | null]> = [
       ['revoked', () => w.setKey(dev, { scid: SCID, revoked: 4 })],
-      ['expired', () => w.setKey(dev, { scid: SCID, expires: w.now - 1 })],
+      ['unlinked', () => w.setKey(dev, { scid: SCID, unlinked: 5 })],
       ['no log', () => w.keys.delete(dev.multikey)],
-      ['bot', () => w.setKey(dev, { scid: SCID, bot: { spaces: [] } })],
+      ['bot', () => w.setKey(dev, { scid: SCID, bot: true })],
       ['other scid', () => w.setKey(dev, { scid: SCID_B })],
     ];
     for (const [label, apply] of cases) {
