@@ -1,10 +1,13 @@
 import type { Env } from '../env';
 import { AppError } from '../lib/errors';
-import { didKeyToMultikey, verifyEd25519 } from './encoding';
+import { didKeyToMultikey, didOf, verifyEd25519 } from './encoding';
 import { signingBytes } from '../vouch/note';
 import type { IndexDeps } from './deps';
 
-/** AR-01 KeyIndexEntry / SignedHead, as the store serialises them (serde snake_case). */
+/**
+ * The store's `SignedHead` and `KeyIndexEntry` (ad4m-ldk identity.rs, serde camelCase).
+ * `head.scid` is the bare SCID; `did` is the full `did:scid:coasys:1:<scid>`.
+ */
 interface SignedHead {
   scid: string;
   seq: number;
@@ -16,18 +19,18 @@ interface SignedHead {
 
 interface KeyIndexEntry {
   did: string;
-  key_id: string;
+  keyId: string;
   added: number;
-  revoked: number | null;
-  bot: unknown | null;
-  expires: number | null;
-  paused: boolean;
+  revoked?: number | null;
+  /** Seq of the unlink that stopped the key signing anything new. */
+  unlinked?: number | null;
+  bot: boolean;
   head: SignedHead;
 }
 
 export type KeyVerdict =
   | { found: true; scid: string; valid: true }
-  | { found: true; scid: string; valid: false; why: 'revoked' | 'expired' | 'bot' | 'paused' }
+  | { found: true; scid: string; valid: false; why: 'revoked' | 'bot' }
   | { found: false };
 
 /** The store did not answer, or answered with a head it cannot trust. Fail closed. */
@@ -54,7 +57,7 @@ function headKeys(env: Env): Set<string> {
 
 async function headIsSigned(env: Env, entry: KeyIndexEntry): Promise<boolean> {
   const head = entry.head;
-  if (!head || head.scid !== entry.did) return false;
+  if (!head || typeof head.scid !== 'string' || didOf(head.scid) !== entry.did) return false;
   const storeKey = didKeyToMultikey(head.store);
   if (!storeKey || !headKeys(env).has(storeKey)) return false;
   const { sig, ...unsigned } = head;
@@ -95,12 +98,9 @@ export async function resolveKey(
     throw new StoreUnavailableError('store head is missing or not signed by a trusted store key');
   }
 
-  const now = deps.now();
-  if (entry.revoked !== null && entry.revoked !== undefined) return { found: true, scid: entry.did, valid: false, why: 'revoked' };
-  if (entry.expires !== null && entry.expires !== undefined && entry.expires <= now && (entry.bot === null || entry.bot === undefined)) {
-    return { found: true, scid: entry.did, valid: false, why: 'expired' };
-  }
-  if (entry.bot !== null && entry.bot !== undefined) return { found: true, scid: entry.did, valid: false, why: 'bot' };
-  if (entry.paused) return { found: true, scid: entry.did, valid: false, why: 'paused' };
+  const verdict = (why: 'revoked' | 'bot'): KeyVerdict => ({ found: true, scid: entry.did, valid: false, why });
+  if (entry.bot === true) return verdict('bot');
+  // The store's own `standing` treats revoked or unlinked as revoked.
+  if ((entry.revoked ?? null) !== null || (entry.unlinked ?? null) !== null) return verdict('revoked');
   return { found: true, scid: entry.did, valid: true };
 }

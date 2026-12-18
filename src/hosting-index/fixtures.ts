@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import type { AllowListEntry } from './allowlist';
 import type { IndexDeps } from './deps';
 import { getIndexDid } from './deps';
-import { multikeyToDidKey } from './encoding';
+import { DID_PREFIX, multikeyToDidKey } from './encoding';
 import { base58Encode, encodeEd25519Multikey, signingBytes } from '../vouch/note';
 import type { JsonValue } from '../vouch/note';
 import { createIndexRoutes } from './routes';
@@ -62,9 +62,8 @@ export function entry(over: Partial<AllowListEntry> = {}): AllowListEntry {
 interface KeyRecord {
   scid: string;
   revoked?: number | null;
-  expires?: number | null;
-  bot?: unknown;
-  paused?: boolean;
+  unlinked?: number | null;
+  bot?: boolean;
 }
 
 type HostAnswer = { status?: number; body?: unknown } | 'down';
@@ -132,16 +131,15 @@ export class World {
       const multikey = decodeURIComponent(url.split('/v1/keys/')[1]!);
       const rec = this.keys.get(multikey);
       if (!rec) return new Response('{}', { status: 404 });
-      const unsigned = { scid: rec.scid, seq: 3, hash: 'zHash', time: this.now, store: this.store.did };
+      const unsigned = { scid: rec.scid.slice(DID_PREFIX.length), seq: 3, hash: 'zHash', time: this.now, store: this.store.did };
       const sig = await this.store.sign('coasys:head', unsigned);
       return Response.json({
         did: rec.scid,
-        key_id: 'd1',
+        keyId: 'd1',
         added: 1,
         revoked: rec.revoked ?? null,
-        bot: rec.bot ?? null,
-        expires: rec.expires ?? null,
-        paused: rec.paused ?? false,
+        unlinked: rec.unlinked ?? null,
+        bot: rec.bot ?? false,
         head: { ...unsigned, sig },
       });
     }
