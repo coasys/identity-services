@@ -16,7 +16,8 @@ The hourly cap per address uses the same key.
 It does **not** catch: a person with several mailboxes; a domain with a catch-all; `+tag` at a company
 domain, also when Google or Microsoft hosts it; country domains such as `hotmail.fr`; aliases that look
 like other addresses (iCloud Hide My Email, Proton and Outlook aliases, `x@name.fastmail.com`,
-`me.com` against `icloud.com`); disposable mail domains. An email check is a minimal check.
+`me.com` against `icloud.com`); one name on Proton's three domains (`name@pm.me` against `name@proton.me`): we
+found no statement of Proton that nobody else can own the other address; disposable mail domains. An email check is a minimal check.
 More can be added after the beta.
 
 **Rows from before this rule** keep their old key, `lowercase(trim(address))`. For an address that is
@@ -25,6 +26,9 @@ found, so that mailbox could vouch one more identity; a check in progress with s
 `expired` and is started again. The rows cannot be re-keyed, because addresses are not stored. There are
 no real users yet, so dev and staging can simply be cleared (the command in coasys/ops runbooks/identity-services-keys.md, "VOUCH_SECRET: do not rotate"). Extending the
 domain list later has the same effect on the addresses it newly covers.
+
+**Order of release.** This rule must reach production before the first person checks an address there.
+Without it, production would collect rows under the old key.
 
 **Disposable domains (proposal, not built).** The list
 [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
