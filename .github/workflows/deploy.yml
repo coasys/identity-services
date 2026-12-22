@@ -3,7 +3,7 @@ name: Deploy
 # One branch per environment, as in ad4m and WE:
 # Dev:        every push to `dev`. The dev host fetches it itself (coasys/ops deploy/identity-services.md, "Deploy");
 #             this workflow does not run. A manual run with environment=dev targets Cloudflare.
-# Staging:    every push to `staging`.
+# Staging:    every push to `staging`. A manual staging run or rollback runs only from `staging`.
 # Production: every push to `main`. The merge to `main` is the release decision.
 # Each deploy runs CI first, applies D1 migrations, deploys the Worker and
 # runs infra/scripts/smoke.sh against it.
@@ -73,6 +73,11 @@ jobs:
           # A rollback runs the workflow file of the chosen ref with the production secrets: main only.
           if [[ "$environment" == production && "$REF" != refs/heads/main ]]; then
             echo "::error::production deploys and rollbacks run only from main (got $REF); pick main under 'Use workflow from'"
+            exit 1
+          fi
+          # The same for staging and its secrets: the staging branch only.
+          if [[ "$environment" == staging && "$REF" != refs/heads/staging ]]; then
+            echo "::error::staging deploys and rollbacks run only from staging (got $REF); pick staging under 'Use workflow from'"
             exit 1
           fi
           case "$environment" in
