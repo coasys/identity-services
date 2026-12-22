@@ -29,7 +29,7 @@ Routes, tables, mail and config are in README.md ("Vouching"); operations in `do
 ## Gotchas
 - `CAPTCHA` has no default: without it `email/start` answers 503. `off` and Turnstile's test keys work only with `ENVIRONMENT=development` and `EMAIL_SENDER=log`.
 - `wrangler dev --env <env>` rewrites every request to the host of the first route: run a second one with `--host` to see the widget page.
-- Deploys: staging from `main`, production by tag `v*`, both through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.
+- Pull requests target `dev`. Deploys follow the branches: `dev` (the dev host fetches it), `staging` and `main` (production), the last two through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.
 - Tests build their D1 from `migrations/` (`src/test-setup.ts`), so a new table needs only `pnpm db:generate`. Tests run with `VOUCH_START_DELAY_MS=200` (`vitest.config.mts`).
 - Cron triggers are not inherited by `[env.*]` either: `scheduled` runs the vouch purge from the triggers in each env.
 - Top-level `[vars]` in `wrangler.toml` are not inherited by `[env.*]`: set every var per env.

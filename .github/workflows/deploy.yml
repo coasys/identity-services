@@ -1,16 +1,17 @@
 name: Deploy
 
-# Dev:        a manual run with environment=dev.
-# Staging:    every push to `main`.
-# Production: every pushed tag `v*` (e.g. v0.4.0), never a branch.
+# One branch per environment, as in ad4m and WE:
+# Dev:        every push to `dev`. The dev host fetches it itself (docs/runbook.md, "Deploy");
+#             this workflow does not run. A manual run with environment=dev targets Cloudflare.
+# Staging:    every push to `staging`.
+# Production: every push to `main`. The merge to `main` is the release decision.
 # Each deploy runs CI first, applies D1 migrations, deploys the Worker and
 # runs infra/scripts/smoke.sh against it.
 # Rollback:   run this workflow by hand with action=rollback (see docs/runbook.md).
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [staging, main]
   workflow_dispatch:
     inputs:
       environment:
@@ -36,7 +37,7 @@ permissions:
 
 concurrency:
   # One deploy or rollback per environment at a time; never cancel one midway.
-  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || (startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging') }}
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref == 'refs/heads/main' && 'production' || 'staging') }}
   cancel-in-progress: false
 
 jobs:
@@ -59,16 +60,19 @@ jobs:
           if [[ "$EVENT" == workflow_dispatch ]]; then
             environment="$INPUT_ENVIRONMENT"
             action="$INPUT_ACTION"
-          elif [[ "$REF" == refs/tags/v* ]]; then
+          elif [[ "$REF" == refs/heads/main ]]; then
             environment=production
             action=deploy
-          else
+          elif [[ "$REF" == refs/heads/staging ]]; then
             environment=staging
             action=deploy
+          else
+            echo "::error::no environment deploys from $REF"
+            exit 1
           fi
-          # Production code comes only from a release tag.
-          if [[ "$environment" == production && "$action" == deploy && "$REF" != refs/tags/v* ]]; then
-            echo "::error::production deploys only from a v* tag (got $REF); pick the tag under 'Use workflow from'"
+          # Production code comes only from main.
+          if [[ "$environment" == production && "$action" == deploy && "$REF" != refs/heads/main ]]; then
+            echo "::error::production deploys only from main (got $REF); pick main under 'Use workflow from'"
             exit 1
           fi
           case "$environment" in

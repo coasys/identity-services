@@ -7,9 +7,9 @@ the captcha widget page on a host of its own.
 
 | Env | Worker | Base URL | D1 | Deploys from |
 |-----|--------|----------|----|--------------|
-| Dev | `coasys-identity-services-dev` | `https://dev.coasys.id` | `identity-services-dev` | a manual run of the deploy workflow |
-| Staging | `coasys-identity-services-staging` | `https://staging.coasys.id` | `identity-services-staging` | every push to `main` |
-| Production | `coasys-identity-services-prod` | `https://coasys.id` | `identity-services-prod` | every pushed tag `v*` |
+| Dev | `coasys-identity-services-dev` | `https://dev.coasys.id` | `identity-services-dev` | every push to `dev`, fetched by the dev host |
+| Staging | `coasys-identity-services-staging` | `https://staging.coasys.id` | `identity-services-staging` | every push to `staging` |
+| Production | `coasys-identity-services-prod` | `https://coasys.id` | `identity-services-prod` | every push to `main` |
 
 The routes need the `coasys.id` zone on the Cloudflare account and a proxied
 DNS record for each host (`dev`, `staging` and the apex), and for each widget page host
@@ -67,7 +67,7 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
    Settings → Environments. Give each the secrets `CLOUDFLARE_API_TOKEN` (a
    token with the "Edit Cloudflare Workers" and D1 edit rights) and
    `CLOUDFLARE_ACCOUNT_ID`. Give `production` required reviewers, and limit
-   its deployment tags to `v*`.
+   its deployment branches to `main` (required reviewers need a GitHub plan that has them for private repositories).
 5. **Identity store.** Point the store at this environment. It reads
    `VOUCH_URL`, `VOUCH_CREDENTIAL` and `VOUCH_KEYS`:
    - `VOUCH_URL=https://[dev.|staging.]coasys.id`
@@ -76,17 +76,14 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
 
 ## 2. Deploy
 
-- **Staging:** merge to `main`. The Deploy workflow runs on the push.
-- **Production:** tag a commit that is already on staging, then push the tag:
+- **Dev:** merge to `dev`. Dev runs on the team's dev host, not on Cloudflare. A timer there fetches
+  `dev`, applies the migrations, restarts the Worker and checks its health. Its setup is in coasys/ops,
+  `deploy/dev-services-dev-host.md`.
+- **Staging:** merge `dev` into `staging`. The Deploy workflow runs on the push.
+- **Production:** merge `staging` into `main`. The Deploy workflow runs on the push. The merge is the
+  release decision: only a human does it.
 
-  ```bash
-  git tag -a v0.1.0 -m "v0.1.0"
-  git push origin v0.1.0
-  ```
-
-  The workflow then waits for a production reviewer.
-
-Each run does the following, in order. A failed step stops the run.
+Each run of the workflow does the following, in order. A failed step stops the run.
 1. CI (`ci.yml`).
 2. The placeholder check.
 3. `wrangler d1 migrations apply DB --env <env> --remote`.
@@ -94,7 +91,7 @@ Each run does the following, in order. A failed step stops the run.
 5. `infra/scripts/smoke.sh <base-url> --email-start`, with `SMOKE_CAPTCHA_PAGE` set to the widget page's origin.
 
 You can also deploy by hand: Actions → Deploy → Run workflow, choosing the ref
-(for production, a `v*` tag) and `action=deploy`. Do not run `wrangler deploy`
+(for production, `main`) and `action=deploy`. Do not run `wrangler deploy`
 from a laptop. It skips CI and the smoke test, and the version gets no ref in
 its message.
 
@@ -148,10 +145,7 @@ rollback, run the smoke test and compare `GET /api/vouch/key` with the store's
 `VOUCH_KEYS`, since a rollback across a secret change may return to old values.
 
 **Roll forward instead** when the fault is in data or a migration: fix it on
-`main`, then deploy staging and tag a new release. For production you can also
-redeploy an older release with Actions → Deploy → Run workflow, choosing the
-older `v*` tag and `action=deploy`. This runs that tag's migrations (already
-applied, so nothing happens) and deploys its code.
+`dev`, then merge to `staging` and to `main`.
 
 ## 5. The vouching service
 
