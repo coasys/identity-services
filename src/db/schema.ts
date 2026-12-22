@@ -5,7 +5,7 @@ import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlit
 // ── Vouching ────────────────────────────────────────────────────────
 //
 // No table holds an email address. An address appears only as
-// `email_hmac = hex(HMAC-SHA256(VOUCH_SECRET, lowercase(email)))`; codes and
+// `email_hmac = hex(HMAC-SHA256(VOUCH_SECRET, canonicalEmail(email)))`; codes and
 // tokens appear only as keyed hashes. Times are unix milliseconds.
 
 /** An email check in progress: the code sent to an address for an identity. */

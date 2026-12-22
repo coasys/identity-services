@@ -260,6 +260,32 @@ describe('POST /api/vouch/email/verify', () => {
   });
 });
 
+describe('the aliases of one mailbox', () => {
+  const ALIASES = ['john.smith+one@gmail.com', 'JohnSmith@googlemail.com', 'j.ohnsmith@gmail.com'] as const;
+
+  it('vouch one identity', async () => {
+    await redeem(await tokenFor(ALIASES[0], DID_A), DID_A);
+    for (const alias of ALIASES) {
+      await start(alias, DID_B);
+      expect(await verify(alias, DID_B, mail.lastCode())).toMatchObject({
+        status: 409,
+        body: { error: 'already-vouched' },
+      });
+    }
+  });
+
+  it('share the hourly cap, and each mail goes to the address as typed', async () => {
+    for (let i = 0; i < MAX_SENDS_PER_HOUR + 2; i++) await start(ALIASES[i % 3]!, DID_A);
+    expect(mail.sent).toHaveLength(MAX_SENDS_PER_HOUR);
+    expect(mail.sent.slice(0, 3).map((m) => m.to)).toEqual([...ALIASES]);
+  });
+
+  it('are different identities where a tag may be a mailbox of its own', async () => {
+    await redeem(await tokenFor('john+a@example.org', DID_A), DID_A);
+    expect((await redeem(await tokenFor('john+b@example.org', DID_B), DID_B)).status).toBe(200);
+  });
+});
+
 describe('GET /api/vouch/key', () => {
   it('answers the vouching multikey and its did:key', async () => {
     const res = await call('GET', '/key');

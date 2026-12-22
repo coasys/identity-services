@@ -10,9 +10,10 @@
  *   redeem(token, did)       → the signed VouchNote (the store calls this)
  *
  * Privacy: no row holds an address. An address is only ever stored as
- * `hex(HMAC-SHA256(VOUCH_SECRET, lowercase(trim(email))))`; codes and tokens
- * only as keyed hashes under the same secret.
+ * `hex(HMAC-SHA256(VOUCH_SECRET, canonicalEmail(email)))`, so the aliases of one
+ * mailbox share one row; codes and tokens only as keyed hashes under the same secret.
  */
+import { canonicalEmail } from './canonical-email';
 import { codeMessage } from './code-mail';
 import { and, eq, lt, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../db';
@@ -117,7 +118,7 @@ export async function hmacHex(secret: string, message: string): Promise<string> 
 
 /** The only form in which an address is stored. */
 export function emailHmac(secret: string, email: string): Promise<string> {
-  return hmacHex(secret, email.trim().toLowerCase());
+  return hmacHex(secret, canonicalEmail(email));
 }
 
 function codeHash(secret: string, addr: string, did: string, code: string): Promise<string> {
