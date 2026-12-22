@@ -53,3 +53,11 @@ export const vouches = sqliteTable(
   },
   (t) => [index('vouches_did_idx').on(t.did)],
 );
+
+// ── Captcha ─────────────────────────────────────────────────────────
+
+/** Captcha tokens already used, by SHA-256: each one sends at most one mail. */
+export const captchaSpent = sqliteTable('captcha_spent', {
+  tokenHash: text('token_hash').primaryKey(),
+  expiresAt: integer('expires_at').notNull(),
+});

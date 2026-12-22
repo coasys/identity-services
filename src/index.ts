@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { purgeCaptcha } from './captcha/check';
 import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
@@ -82,8 +83,9 @@ app.doc31('/api/openapi.json', {
 
 export default {
   fetch: app.fetch,
-  // Cron: drop expired checks, unredeemed expired tokens and old send counters.
+  // Cron: drop expired checks, unredeemed expired tokens, old send counters and used captcha tokens.
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(purgeVouching(env));
+    ctx.waitUntil(purgeCaptcha(env));
   },
 };
