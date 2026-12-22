@@ -29,7 +29,7 @@ pnpm deploy:staging      # wrangler deploy --env staging
 pnpm deploy:production   # wrangler deploy --env production
 ```
 
-The API description is at `/api/openapi.json`, the reference page at `/api/docs`, health at `/api/health`.
+The API description is at `/api/openapi.json` (JSON only; the Worker serves no page that loads a script from another origin), health at `/api/health`.
 
 ## Layout
 
@@ -59,12 +59,14 @@ An email check that vouches one identity per address. The identity store admits 
   - `200 {token}`: one-use, valid 30 minutes.
   - `400 {error:"code", triesLeft}`: a wrong code.
   - `429 {error:"tries"}`: the fifth wrong code; start again.
-  - `410 {error:"expired"}`: no code in progress, or it expired.
+  - `410 {error:"expired"}`: no code in progress, or it expired, or another request already used this code. A right code gives a token only once, also for parallel requests; a new start is never cancelled by a verify of the old code.
   - `409 {error:"already-vouched"}`: the address vouches another DID (checked only after a right code).
+- **Safe configuration.** `vouchConfig` fails closed (`503 vouch-unavailable`): outside `ENVIRONMENT=development` it refuses the public test signing key, and on any environment except `development` and `dev` it refuses `EMAIL_SENDER=log`. A numeric var that is empty counts as unset (the default).
+- **Send caps.** The total hourly cap is counted first. A send that it refuses does not use up the address's own 5 sends; a send that the address cap refuses gives its place in the total back.
 - `GET /key` answers `{keyId: "did:key:" + publicKeyMultibase, publicKeyMultibase}`. The store lists that key in `VOUCH_KEYS`.
 - `POST /redeem {token, did}` takes `Authorization: Bearer VOUCH_STORE_CREDENTIAL` (or `VOUCH_STORE_CREDENTIAL_PREVIOUS` during a rotation):
-  - `200 VouchNote`. The same token and DID again answer the same note, even after expiry; so does a new token for the same address and DID.
-  - `409 {error:"already-vouched"}`, `410 {error:"gone"}` (unknown, expired, spent, or issued for another DID), `401` (any other bearer).
+  - `200 VouchNote`. The same token and DID again answer the same note, even after expiry; so does a new token for the same address and DID. After a key rotation the stored note names the old key: the next redeem signs the same claim again with the current key, stores it (token and vouch) and answers it.
+  - `409 {error:"already-vouched"}`, `410 {error:"gone"}` (unknown, expired, spent, or issued for another DID, or removed by `DELETE /{did}` while the redeem was running; that redeem keeps no mapping), `401` (any other bearer).
 - `DELETE /{did}` takes the store credential or `VOUCH_ADMIN_TOKEN` and answers `{removed}`. It frees the address to vouch again; notes the store already keeps are not revoked.
 - **Notes** are byte-compatible with `ad4m_identity_core::sign_note`/`verify_note`: `{did, method:"email", time (unix s), voucher:"did:key:z6Mk…", sig}`, with `sig` = `z` + base58btc(Ed25519(JCS(note without sig + {"domain":"coasys:vouch"}))). `src/vouch/note.test.ts` checks this against notes printed by the Rust core (`src/vouch/test-vectors.ts`).
 - **Tables** (`src/db/schema.ts`, `migrations/0000_vouching.sql`) hold no address, code or token: `vouches` (`email_hmac` → did, note), `vouch_checks` (code HMAC, tries, expiry), `vouch_tokens` (token HMAC, expiry, note), `vouch_sends` (hourly mail counters: one per address, and the row `all` for every send). `email_hmac` = HMAC-SHA256(`VOUCH_SECRET`, trim+lowercase(email)). An hourly cron trigger (`scheduled` in `src/index.ts`) purges expired rows.

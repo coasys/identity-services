@@ -1,5 +1,4 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { apiReference } from '@scalar/hono-api-reference';
 import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
@@ -80,8 +79,6 @@ app.doc31('/api/openapi.json', {
     { url: 'https://coasys.id', description: 'Production' },
   ],
 });
-
-app.get('/api/docs', apiReference({ spec: { url: '/api/openapi.json' }, theme: 'default' }));
 
 export default {
   fetch: app.fetch,

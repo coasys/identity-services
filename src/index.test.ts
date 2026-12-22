@@ -23,10 +23,10 @@ describe('OpenAPI', () => {
     expect(doc.paths['/api/health'].get.responses['503']).toBeTruthy();
   });
 
-  it('serves the reference page', async () => {
+  it('serves no reference page: no script from a CDN runs on this origin', async () => {
     const res = await SELF.fetch('http://localhost/api/docs');
-    expect(res.status).toBe(200);
-    expect(res.headers.get('Content-Type')).toContain('text/html');
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('<script');
   });
 });
 

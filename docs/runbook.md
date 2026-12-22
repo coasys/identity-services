@@ -61,8 +61,8 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
    `CLOUDFLARE_ACCOUNT_ID`. Give `production` required reviewers, and limit
    its deployment branches to `main` (required reviewers need a GitHub plan that has them for private repositories).
 5. **Identity store.** Point the store at this environment. It reads
-   `VOUCH_URL`, `VOUCH_CREDENTIAL` and `VOUCH_KEYS`:
-   - `VOUCH_URL=https://[dev.|staging.]coasys.id`
+   `IDENTITY_SERVICES`, `VOUCH_CREDENTIAL` and `VOUCH_KEYS`:
+   - `IDENTITY_SERVICES=https://[dev.|staging.]coasys.id`
    - `VOUCH_CREDENTIAL=<VOUCH_STORE_CREDENTIAL>`
    - `VOUCH_KEYS=<publicKeyMultibase>` from `GET /api/vouch/key`, after the first deploy.
 
@@ -95,7 +95,7 @@ return to. Add columns and tables; drop them only in a later release.
 
 Run `infra/scripts/smoke.sh https://[dev.|staging.]coasys.id [--email-start]`.
 The deploy runs it too. It checks:
-- `GET /health` answers `db: "connected"` and `status: "healthy"`.
+- `GET /api/health` answers `db: "connected"` and `status: "healthy"`.
 - `GET /api/vouch/key` answers `{keyId: "did:key:" + publicKeyMultibase}` with a
   `z6Mk…` key, and that key is not the public dev/test key.
 - With `--email-start`: `POST /api/vouch/email/start` answers `202`, which proves
@@ -122,7 +122,8 @@ Also check by hand after a release, or when something looks wrong:
 `environment=<env>`, `action=rollback`, and `version_id` left empty (the
 previous version) or set to a version ID from
 `npx wrangler deployments list --env <env>`. The workflow lists the recent
-deployments, rolls back, and runs the smoke test. The CLI equivalent is
+deployments, rolls back, and runs the smoke test. For `production`, pick
+`main` under "Use workflow from": the workflow fails on any other branch. The CLI equivalent is
 `npx wrangler rollback [<version-id>] --env <env> --message "<why>"`.
 
 A rollback does not undo D1 migrations, and it does not touch D1 or other
@@ -180,7 +181,13 @@ it signed stop counting.
 **If the key leaked:** do steps 1–5 at once, then remove the old key from
 `VOUCH_KEYS`. Every identity vouched under it loses `vouched` until it passes a
 new email check. Its address mapping remains, so first remove the affected
-DIDs' vouches (above); otherwise a new check answers `already-vouched`.
+DIDs' vouches (above); otherwise a new check for another DID answers `already-vouched`.
+
+The same DID that checks again after a rotation does not get `already-vouched`.
+Its address mapping stays, and a repeated `POST /api/vouch/redeem` for the same
+token (or a new token) answers the note signed again with the current key: the
+Worker stores that note and answers it from then on. The old note stays valid
+for as long as its key stays in `VOUCH_KEYS`.
 
 ## 6. VOUCH_SECRET: do not rotate
 

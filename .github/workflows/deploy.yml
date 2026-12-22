@@ -70,8 +70,9 @@ jobs:
             exit 1
           fi
           # Production code comes only from main.
-          if [[ "$environment" == production && "$action" == deploy && "$REF" != refs/heads/main ]]; then
-            echo "::error::production deploys only from main (got $REF); pick main under 'Use workflow from'"
+          # A rollback runs the workflow file of the chosen ref with the production secrets: main only.
+          if [[ "$environment" == production && "$REF" != refs/heads/main ]]; then
+            echo "::error::production deploys and rollbacks run only from main (got $REF); pick main under 'Use workflow from'"
             exit 1
           fi
           case "$environment" in
@@ -104,7 +105,6 @@ jobs:
     env:
       TARGET: ${{ needs.target.outputs.environment }}
       BASE_URL: ${{ needs.target.outputs.base_url }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -135,9 +135,13 @@ jobs:
       # version still serving until the deploy below lands (and with the one a
       # rollback would return to).
       - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler d1 migrations apply DB --env "$TARGET" --remote
 
       - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           pnpm exec wrangler deploy --env "$TARGET" \
             --message "${GITHUB_REF_NAME}@${GITHUB_SHA::12} (run ${GITHUB_RUN_ID})"
@@ -172,7 +176,6 @@ jobs:
       TARGET: ${{ needs.target.outputs.environment }}
       BASE_URL: ${{ needs.target.outputs.base_url }}
       VERSION_ID: ${{ inputs.version_id }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -189,11 +192,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Recent deployments
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler deployments list --env "$TARGET"
 
       # Returns the Worker code (and its vars) to an earlier version. It does not
       # undo D1 migrations or change secrets.
       - name: Roll back the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           args=(--env "$TARGET" --yes --message "rollback by ${GITHUB_ACTOR} (run ${GITHUB_RUN_ID})")
           if [[ -n "$VERSION_ID" ]]; then
