@@ -7,7 +7,7 @@ The public HTTP services of the Coasys identity stack, as one Cloudflare Worker 
 | Production | `https://api.coasys.app` |
 | Staging | `https://api-staging.coasys.app` |
 
-Contents: email check and vouching (`/api/vouch`). Planned, added route by route: the hosting index, the Connect app registry, later account records.
+Contents: email check and vouching (`/api/vouch`) and the Connect app registry (`/v1/connect`). Planned: account records. The host directory is not here: it is the hosting index (coasys/adam-executor-index).
 
 Not in scope: user accounts on executors, billing, executor provisioning.
 
@@ -66,6 +66,15 @@ An email check that vouches one identity per address. The identity store admits 
 - **Tables** (`src/db/schema.ts`, `migrations/0000_vouching.sql`) hold no address, code or token: `vouches` (`email_hmac` → did, note), `vouch_checks` (code HMAC, tries, expiry), `vouch_tokens` (token HMAC, expiry, note), `vouch_sends` (hourly mail counter). `email_hmac` = HMAC-SHA256(`VOUCH_SECRET`, trim+lowercase(email)). An hourly cron trigger (`scheduled` in `src/index.ts`) purges expired rows.
 - **Mail:** `EMAIL_SENDER` = `http` (`POST EMAIL_API_URL {from, to:[…], subject, text}`, Bearer `EMAIL_API_KEY`), `allowlist` (http, only to `EMAIL_ALLOWLIST` addresses or `@domains`; others are dropped silently) or `log` (dev and test: the mail, code included, goes to the log). With `EMAIL_SENDER` unset, `email/start` answers `503`.
 - **Config:** secrets `VOUCH_SIGNING_KEY` (64-hex Ed25519 seed), `VOUCH_SECRET` (at least 32 characters, **never rotate**), `VOUCH_STORE_CREDENTIAL`, `EMAIL_API_KEY`; optional `VOUCH_STORE_CREDENTIAL_PREVIOUS`, `VOUCH_ADMIN_TOKEN`; var `VOUCH_START_DELAY_MS`. If a required vouch value is missing or bad, every vouch route answers `503 {error:"vouch-unavailable"}`. `wrangler.toml` `[vars]` holds dev values only; its `VOUCH_SIGNING_KEY` is the identity store's public TEST key, which the smoke test refuses. `.dev.vars.example` lists the local overrides.
+
+## Connect app registry
+
+Tells the Connect frame and executors which origins may ask a person to connect (identity slice 4.A). Code: `src/connect/`.
+
+- `GET /v1/connect/apps/{appId}` answers `{appId, name, origins, firstParty}` or `404`. It is public: CORS `*`, `Cache-Control: public, max-age=300`. The `404` is not cacheable.
+- The content is a code-owned data file: `registry.ts` (production: `coasys-app` at `https://coasys.app`) and `registry.staging.ts` (`https://staging.coasys.app`), selected by `CONNECT_REGISTRY=staging`. Nothing writes to it at run time, so there is no table.
+- `registry-check.ts` `validateRegistry` runs in CI as its own step: exact `https://host[:port]` origins, no wildcard, path or trailing slash, unique app ids, each origin in one app. `.github/CODEOWNERS` requires a code-owner review for `registry*.ts`.
+- The phone shell is not listed: Capacitor serves it from `https://localhost`, which every Capacitor app shares, so it is never first party by origin.
 
 ## Deploying
 

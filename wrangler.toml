@@ -41,6 +41,8 @@ EMAIL_SENDER = "allowlist"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
 EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
+# Connect app registry: staging's own file (src/connect/registry.staging.ts)
+CONNECT_REGISTRY = "staging"
 
 # Purge expired vouching rows hourly
 [env.staging.triggers]

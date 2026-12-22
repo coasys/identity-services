@@ -4,6 +4,7 @@ import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
 import { createOpenAPIApp } from './openapi';
+import { createConnectRoutes } from './connect/routes';
 import { createVouchRoutes } from './vouch/routes';
 import { purgeVouching } from './vouch/service';
 import type { Env } from './env';
@@ -58,7 +59,8 @@ app.openapi(healthRoute, async (c) => {
   return db === 'connected' ? c.json(body, 200) : c.json(body, 503);
 });
 
-// Feature routes are mounted here (hosting index and app registry follow).
+// Feature routes are mounted here.
+app.route('/v1/connect', createConnectRoutes());
 app.route('/api/vouch', createVouchRoutes());
 
 app.doc31('/openapi.json', {
@@ -70,6 +72,10 @@ app.doc31('/openapi.json', {
   },
   tags: [
     { name: 'Health', description: 'Service health' },
+    {
+      name: 'Connect',
+      description: 'The Connect app registry: which origins may ask a person to connect (/v1/connect)',
+    },
     { name: 'Vouch', description: 'Email checks and vouching notes for identities' },
   ],
   servers: [

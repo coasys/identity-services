@@ -38,6 +38,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Connect registry checks
+        run: pnpm exec vitest run src/connect/registry.test.ts
+
       # Runs in workerd with a local D1 binding.
       - name: Test
         run: pnpm test

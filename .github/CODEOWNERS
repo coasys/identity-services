@@ -1,0 +1,4 @@
+# The Connect app registry: which origins may ask a person to connect, and
+# which apps are first party. Branch protection on main must require
+# code-owner review for this to bind.
+/src/connect/registry*.ts @HexaField

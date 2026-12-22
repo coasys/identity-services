@@ -215,3 +215,13 @@ redeems:
 
 The same applies to `VOUCH_ADMIN_TOKEN`, except that nothing else holds it.
 Put a new value and delete the old one.
+
+## 8. Changing the Connect app registry
+
+The registry is a data file, not a database table. To add, change or remove an
+app, edit `src/connect/registry.ts` (production) or `registry.staging.ts` in a
+pull request. A code owner must approve it, and the "Connect registry checks"
+CI step must pass. Deploy as usual: the Worker serves the file it was built
+with. Callers may cache an answer for 5 minutes (`max-age=300`), so a removed
+origin can stay accepted that long. Staging reads its own file because
+`CONNECT_REGISTRY = "staging"` is set in `wrangler.toml`.
