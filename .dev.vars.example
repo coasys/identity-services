@@ -14,7 +14,7 @@ CAPTCHA=off
 # CAPTCHA_PAGE_ORIGIN=http://127.0.0.1:8787
 # CAPTCHA_SITE_ORIGINS=http://localhost:5173
 
-# ── Vouching (docs/runbook.md) ──────────────────────────────────────
+# ── Vouching (coasys/ops deploy/identity-services.md) ──────────────────────────────────────
 # 32-byte Ed25519 seed, hex. Generate one: openssl rand -hex 32
 # The default in wrangler.toml is the identity store's public TEST key.
 # VOUCH_SIGNING_KEY=

@@ -1,13 +1,13 @@
 name: Deploy
 
 # One branch per environment, as in ad4m and WE:
-# Dev:        every push to `dev`. The dev host fetches it itself (docs/runbook.md, "Deploy");
+# Dev:        every push to `dev`. The dev host fetches it itself (coasys/ops deploy/identity-services.md, "Deploy");
 #             this workflow does not run. A manual run with environment=dev targets Cloudflare.
 # Staging:    every push to `staging`.
 # Production: every push to `main`. The merge to `main` is the release decision.
 # Each deploy runs CI first, applies D1 migrations, deploys the Worker and
 # runs infra/scripts/smoke.sh against it.
-# Rollback:   run this workflow by hand with action=rollback (see docs/runbook.md).
+# Rollback:   run this workflow by hand with action=rollback (see coasys/ops deploy/identity-services.md).
 
 on:
   push:
@@ -71,8 +71,9 @@ jobs:
             exit 1
           fi
           # Production code comes only from main.
-          if [[ "$environment" == production && "$action" == deploy && "$REF" != refs/heads/main ]]; then
-            echo "::error::production deploys only from main (got $REF); pick main under 'Use workflow from'"
+          # A rollback runs the workflow file of the chosen ref with the production secrets: main only.
+          if [[ "$environment" == production && "$REF" != refs/heads/main ]]; then
+            echo "::error::production deploys and rollbacks run only from main (got $REF); pick main under 'Use workflow from'"
             exit 1
           fi
           case "$environment" in
@@ -106,7 +107,6 @@ jobs:
     env:
       TARGET: ${{ needs.target.outputs.environment }}
       BASE_URL: ${{ needs.target.outputs.base_url }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -118,7 +118,7 @@ jobs:
         run: |
           left="$(awk -v env="$TARGET" '/^\[/ { insec = ($0 ~ ("^\\[\\[?env\\." env "[].]")) } insec && /REPLACE_WITH_/ { print FILENAME ":" FNR ": " $0 }' wrangler.toml)"
           if [[ -n "$left" ]]; then
-            echo "::error::wrangler.toml still has placeholders for $TARGET (docs/runbook.md, 'First setup'):"
+            echo "::error::wrangler.toml still has placeholders for $TARGET (coasys/ops deploy/identity-services.md, 'First setup'):"
             echo "$left"
             exit 1
           fi
@@ -137,9 +137,13 @@ jobs:
       # version still serving until the deploy below lands (and with the one a
       # rollback would return to).
       - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler d1 migrations apply DB --env "$TARGET" --remote
 
       - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           pnpm exec wrangler deploy --env "$TARGET" \
             --message "${GITHUB_REF_NAME}@${GITHUB_SHA::12} (run ${GITHUB_RUN_ID})"
@@ -156,7 +160,7 @@ jobs:
           {
             echo "### Deploy to $TARGET failed"
             echo "If the Worker was deployed but the smoke test failed, roll back:"
-            echo "run this workflow with environment=$TARGET, action=rollback (docs/runbook.md)."
+            echo "run this workflow with environment=$TARGET, action=rollback (coasys/ops deploy/identity-services.md)."
           } >>"$GITHUB_STEP_SUMMARY"
 
   rollback:
@@ -171,7 +175,6 @@ jobs:
       TARGET: ${{ needs.target.outputs.environment }}
       BASE_URL: ${{ needs.target.outputs.base_url }}
       VERSION_ID: ${{ inputs.version_id }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -188,11 +191,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Recent deployments
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler deployments list --env "$TARGET"
 
       # Returns the Worker code (and its vars) to an earlier version. It does not
       # undo D1 migrations or change secrets.
       - name: Roll back the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           args=(--env "$TARGET" --yes --message "rollback by ${GITHUB_ACTOR} (run ${GITHUB_RUN_ID})")
           if [[ -n "$VERSION_ID" ]]; then

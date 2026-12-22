@@ -15,7 +15,7 @@
  */
 import { canonicalEmail } from './canonical-email';
 import { codeMessage } from './code-mail';
-import { and, eq, lt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, lt, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import { vouchChecks, vouchSends, vouchTokens, vouches } from '../db/schema';
 import type { Env } from '../env';
@@ -44,6 +44,17 @@ const ALL_SENDS = 'all';
 const HOUR_MS = 60 * 60 * 1000;
 /** `email/start` answers after this delay unless `VOUCH_START_DELAY_MS` sets another. */
 export const DEFAULT_START_DELAY_MS = 1500;
+
+/** The seed of the identity store's public TEST vouching key (src/vouch/test-vectors.ts). Never deployed. */
+export const PUBLIC_TEST_SIGNING_SEED = '983db3eb86f708cc0c497c47fefa7e12ff3b0a3cebb63cda9f732884e55ae095';
+/** The `ENVIRONMENT` values (wrangler.toml) where the test key and the log mail sender are allowed. */
+const LOCAL_ENVIRONMENTS = ['development', 'dev'];
+
+/** A number from an env var: unset, empty or blank is the default, never 0. */
+export function envNumber(value: string | undefined, fallback: number): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  return Number(value);
+}
 
 export class VouchUnavailableError extends Error {
   constructor(message: string) {
@@ -86,14 +97,22 @@ export async function vouchConfig(env: Env): Promise<VouchConfig> {
   if (env.VOUCH_SECRET!.length < 32) {
     throw new VouchUnavailableError('VOUCH_SECRET must be at least 32 characters');
   }
+  // Fail closed: a deployed environment never signs with the public test key or logs codes.
+  const environment = env.ENVIRONMENT;
+  if (env.VOUCH_SIGNING_KEY!.trim().toLowerCase() === PUBLIC_TEST_SIGNING_SEED && environment !== 'development') {
+    throw new VouchUnavailableError('VOUCH_SIGNING_KEY is the public test key; it is allowed only in development');
+  }
+  if (env.EMAIL_SENDER === 'log' && !LOCAL_ENVIRONMENTS.includes(environment)) {
+    throw new VouchUnavailableError('EMAIL_SENDER=log is not allowed on staging or production');
+  }
   let key: VouchingKey;
   try {
     key = await cachedKey(env.VOUCH_SIGNING_KEY!);
   } catch (e) {
     throw new VouchUnavailableError((e as Error).message);
   }
-  const delay = Number(env.VOUCH_START_DELAY_MS ?? DEFAULT_START_DELAY_MS);
-  const total = Number(env.VOUCH_MAX_SENDS_PER_HOUR ?? DEFAULT_MAX_SENDS_TOTAL_PER_HOUR);
+  const delay = envNumber(env.VOUCH_START_DELAY_MS, DEFAULT_START_DELAY_MS);
+  const total = envNumber(env.VOUCH_MAX_SENDS_PER_HOUR, DEFAULT_MAX_SENDS_TOTAL_PER_HOUR);
   return {
     secret: env.VOUCH_SECRET!,
     key,
@@ -203,9 +222,9 @@ export class VouchService {
     const now = this.now();
     const addr = await emailHmac(this.config.secret, email);
 
-    // The address's own cap first, so an address past it does not count against the total.
-    if ((await this.countSend(addr, now)) > MAX_SENDS_PER_HOUR) return null;
-    const total = await this.countSend(ALL_SENDS, now);
+    // The total first: a send that the total cap refuses must not use up the address's own sends.
+    const all = await this.countSend(ALL_SENDS, now);
+    const total = all.count;
     if (total > this.config.maxSendsPerHour) {
       // One line for the first refused send of the hour, so an operator notices the cap.
       if (total === this.config.maxSendsPerHour + 1) {
@@ -217,6 +236,20 @@ export class VouchService {
           }),
         );
       }
+      return null;
+    }
+    if ((await this.countSend(addr, now)).count > MAX_SENDS_PER_HOUR) {
+      // Refused by the address's cap: this send goes out no mail, so it gives its place in the total back.
+      await this.db
+        .update(vouchSends)
+        .set({ count: sql`${vouchSends.count} - 1` })
+        .where(
+          and(
+            eq(vouchSends.emailHmac, ALL_SENDS),
+            eq(vouchSends.windowStart, all.windowStart),
+            gt(vouchSends.count, 0),
+          ),
+        );
       return null;
     }
 
@@ -235,7 +268,7 @@ export class VouchService {
 
   /** Counts one send in the hourly window of `key` (an address's HMAC, or every send) and answers
    * the count in the window, this one included; in one statement, so parallel sends cannot pass. */
-  private async countSend(key: string, now: number): Promise<number> {
+  private async countSend(key: string, now: number): Promise<{ count: number; windowStart: number }> {
     const [sends] = await this.db
       .insert(vouchSends)
       .values({ emailHmac: key, windowStart: now, count: 1 })
@@ -246,8 +279,8 @@ export class VouchService {
           windowStart: sql`CASE WHEN ${vouchSends.windowStart} <= ${now - HOUR_MS} THEN ${now} ELSE ${vouchSends.windowStart} END`,
         },
       })
-      .returning({ count: vouchSends.count });
-    return sends?.count ?? Number.POSITIVE_INFINITY;
+      .returning({ count: vouchSends.count, windowStart: vouchSends.windowStart });
+    return sends ?? { count: Number.POSITIVE_INFINITY, windowStart: now };
   }
 
   /** Checks `code`; a right one gives a one-use token for `did`. */
@@ -269,8 +302,17 @@ export class VouchService {
       if (!left || left.expiresAt <= now) return { kind: 'expired' };
       return { kind: 'tries' };
     }
+    // A claim names the check that was read (its code hash and expiry), so a newer code that `start`
+    // wrote since is never deleted, and only one of two parallel verifies can claim a check.
+    const claim = () =>
+      this.db
+        .delete(vouchChecks)
+        .where(
+          and(where, eq(vouchChecks.codeHash, check.codeHash), eq(vouchChecks.expiresAt, check.expiresAt)),
+        )
+        .returning({ did: vouchChecks.did });
     if (check.expiresAt <= now) {
-      await this.db.delete(vouchChecks).where(where);
+      await claim();
       return { kind: 'expired' };
     }
 
@@ -280,8 +322,8 @@ export class VouchService {
       return triesLeft > 0 ? { kind: 'code', triesLeft } : { kind: 'tries' };
     }
 
-    // The code is spent once right.
-    await this.db.delete(vouchChecks).where(where);
+    // The code is spent once right: only the verify that deletes the check gets a token.
+    if ((await claim()).length === 0) return { kind: 'expired' };
 
     const [vouch] = await this.db.select().from(vouches).where(eq(vouches.emailHmac, addr));
     if (vouch && vouch.did !== did) {
@@ -309,7 +351,11 @@ export class VouchService {
     const hash = await tokenHash(this.config.secret, token);
     const [row] = await this.db.select().from(vouchTokens).where(eq(vouchTokens.tokenHash, hash));
     if (!row || row.did !== did) return { kind: 'gone' };
-    if (row.note) return { kind: 'note', note: JSON.parse(row.note) as VouchNote };
+    if (row.note) {
+      const stored = JSON.parse(row.note) as VouchNote;
+      if (stored.voucher === this.config.key.did) return { kind: 'note', note: stored };
+      return this.resign(hash, row.emailHmac, did, stored);
+    }
     if (row.expiresAt <= now) return { kind: 'gone' };
 
     const [existing] = await this.db
@@ -317,15 +363,28 @@ export class VouchService {
       .from(vouches)
       .where(eq(vouches.emailHmac, row.emailHmac));
     let note: VouchNote;
+    // The note of the vouch this call wrote, to undo it if the token is gone by the end.
+    let insertedNote: string | null = null;
     if (existing) {
       if (existing.did !== did) return { kind: 'conflict' };
       note = JSON.parse(existing.note) as VouchNote;
+      // After a key rotation the stored note names the old key: sign it again with the current one.
+      if (note.voucher !== this.config.key.did) {
+        note = await signNote(did, METHOD_EMAIL, note.time, this.config.key);
+        await this.db
+          .update(vouches)
+          .set({ note: JSON.stringify(note) })
+          .where(and(eq(vouches.emailHmac, row.emailHmac), eq(vouches.did, did)));
+      }
     } else {
       const signed = await signNote(did, METHOD_EMAIL, Math.floor(now / 1000), this.config.key);
-      await this.db
+      insertedNote = JSON.stringify(signed);
+      const inserted = await this.db
         .insert(vouches)
-        .values({ emailHmac: row.emailHmac, did, note: JSON.stringify(signed), createdAt: now })
-        .onConflictDoNothing();
+        .values({ emailHmac: row.emailHmac, did, note: insertedNote, createdAt: now })
+        .onConflictDoNothing()
+        .returning({ did: vouches.did });
+      if (inserted.length === 0) insertedNote = null;
       // Another redeem for the same address may have won the insert.
       const [winner] = await this.db
         .select()
@@ -347,7 +406,50 @@ export class VouchService {
         .from(vouchTokens)
         .where(eq(vouchTokens.tokenHash, hash));
       if (again?.note) return { kind: 'note', note: JSON.parse(again.note) as VouchNote };
+      if (!again) {
+        // `remove` deleted the token after it was read: the identity must not own the address.
+        if (insertedNote !== null) {
+          await this.db
+            .delete(vouches)
+            .where(
+              and(eq(vouches.emailHmac, row.emailHmac), eq(vouches.did, did), eq(vouches.note, insertedNote)),
+            );
+        }
+        return { kind: 'gone' };
+      }
     }
+    return { kind: 'note', note };
+  }
+
+  /**
+   * A repeated redeem after a key rotation: the stored note names the old key. Signs the same
+   * claim again with the current key, stores it in the token row and in the vouch row, answers it.
+   */
+  private async resign(
+    hash: string,
+    addr: string,
+    did: string,
+    stored: VouchNote,
+  ): Promise<RedeemResult> {
+    const [vouch] = await this.db.select().from(vouches).where(eq(vouches.emailHmac, addr));
+    if (!vouch || vouch.did !== did) return { kind: 'gone' };
+    const current = JSON.parse(vouch.note) as VouchNote;
+    let note = current;
+    if (current.voucher !== this.config.key.did) {
+      note = await signNote(did, METHOD_EMAIL, stored.time, this.config.key);
+      await this.db
+        .update(vouches)
+        .set({ note: JSON.stringify(note) })
+        .where(and(eq(vouches.emailHmac, addr), eq(vouches.did, did), eq(vouches.note, vouch.note)));
+      // A parallel redeem may have signed first: answer what is stored now.
+      const [latest] = await this.db.select().from(vouches).where(eq(vouches.emailHmac, addr));
+      if (!latest || latest.did !== did) return { kind: 'gone' };
+      note = JSON.parse(latest.note) as VouchNote;
+    }
+    await this.db
+      .update(vouchTokens)
+      .set({ note: JSON.stringify(note) })
+      .where(eq(vouchTokens.tokenHash, hash));
     return { kind: 'note', note };
   }
 
@@ -357,12 +459,12 @@ export class VouchService {
    * stays there; this does not revoke it. Answers how many vouches it removed.
    */
   async remove(did: string): Promise<number> {
-    const removed = await this.db
-      .delete(vouches)
-      .where(eq(vouches.did, did))
-      .returning({ emailHmac: vouches.emailHmac });
-    await this.db.delete(vouchTokens).where(eq(vouchTokens.did, did));
-    await this.db.delete(vouchChecks).where(eq(vouchChecks.did, did));
+    // One batch: D1 runs it as one transaction, so a redeem never sees half of the removal.
+    const [removed] = await this.db.batch([
+      this.db.delete(vouches).where(eq(vouches.did, did)).returning({ emailHmac: vouches.emailHmac }),
+      this.db.delete(vouchTokens).where(eq(vouchTokens.did, did)),
+      this.db.delete(vouchChecks).where(eq(vouchChecks.did, did)),
+    ]);
     return removed.length;
   }
 

@@ -6,7 +6,7 @@
  * The rule merges two addresses only when the provider itself delivers both to one mailbox and
  * lets nobody else own the other. Anywhere else a `+` or a dot can belong to a different person,
  * and merging would lock that person out, so every domain not listed here is only lowercased.
- * docs/runbook.md ("One identity per address") states what this does not catch.
+ * docs/canonical-email.md ("One identity per address") states what this does not catch.
  */
 
 /**

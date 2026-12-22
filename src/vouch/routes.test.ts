@@ -589,3 +589,136 @@ describe('the deployed wiring (worker.fetch, log sender)', () => {
     expect(redeemed).toEqual({ kind: 'note', note: vector.note });
   });
 });
+
+describe('the total hourly cap and the address cap', () => {
+  const hmacOf = (email: string) => emailHmac(testEnv.VOUCH_SECRET!, email);
+  const sendsRow = async (key: string) =>
+    testEnv.DB.prepare('SELECT count FROM vouch_sends WHERE email_hmac = ?').bind(key).first<{ count: number }>();
+
+  it('does not use up the address sends when the total cap refuses', async () => {
+    const capped = { ...testEnv, VOUCH_MAX_SENDS_PER_HOUR: '1' };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await call('POST', '/email/start', { email: 'first@example.org', did: DID_A }, {}, capped);
+    for (let i = 0; i < 4; i++) {
+      await call('POST', '/email/start', { email: 'second@example.org', did: DID_A }, {}, capped);
+    }
+    expect(mail.sent.map((m) => m.to)).toEqual(['first@example.org']);
+    expect(await sendsRow(await hmacOf('second@example.org'))).toBeNull();
+    // The cap rises: the address still has all its own sends.
+    const open = { ...testEnv, VOUCH_MAX_SENDS_PER_HOUR: '100' };
+    for (let i = 0; i < MAX_SENDS_PER_HOUR + 1; i++) {
+      await call('POST', '/email/start', { email: 'second@example.org', did: DID_A }, {}, open);
+    }
+    expect(mail.sent.filter((m) => m.to === 'second@example.org')).toHaveLength(MAX_SENDS_PER_HOUR);
+  });
+
+  it('does not use up the total when the address cap refuses', async () => {
+    for (let i = 0; i < MAX_SENDS_PER_HOUR + 3; i++) await start(EMAIL, DID_A);
+    expect(mail.sent).toHaveLength(MAX_SENDS_PER_HOUR);
+    expect((await sendsRow('all'))?.count).toBe(MAX_SENDS_PER_HOUR);
+  });
+});
+
+describe('a repeated redeem after a key rotation', () => {
+  const NEW_SEED = '11'.repeat(32);
+
+  it('answers a note signed again with the current key, and keeps answering it', async () => {
+    const token = await tokenFor(EMAIL, DID_A);
+    const first = await redeem(token, DID_A);
+    expect(first.status).toBe(200);
+    expect(first.body.voucher).toBe(`did:key:${KEY}`);
+
+    const rotated = { ...testEnv, VOUCH_SIGNING_KEY: NEW_SEED };
+    const newKey = await (await import('./note')).vouchingKeyFromSeed(NEW_SEED);
+    const again = await call('POST', '/redeem', { token, did: DID_A }, { Authorization: `Bearer ${STORE}` }, rotated);
+    expect(again.status).toBe(200);
+    const note = again.body as VouchNote;
+    expect(note.voucher).toBe(newKey.did);
+    expect(note.did).toBe(DID_A);
+    expect(note.time).toBe((first.body as VouchNote).time);
+    expect(await verifyNote(note, [newKey.multikey])).toBe(true);
+    expect(await verifyNote(note, [KEY])).toBe(false);
+
+    // The same token again, same key: the same note. The vouch row holds it too.
+    const third = await call('POST', '/redeem', { token, did: DID_A }, { Authorization: `Bearer ${STORE}` }, rotated);
+    expect(third.body).toEqual(note);
+    const row = await testEnv.DB.prepare('SELECT note FROM vouches').first<{ note: string }>();
+    expect(JSON.parse(row!.note)).toEqual(note);
+    // A new token for the same DID gets the new note as well.
+    const next = await tokenFor(EMAIL, DID_A);
+    const viaNew = await call('POST', '/redeem', { token: next, did: DID_A }, { Authorization: `Bearer ${STORE}` }, rotated);
+    expect(viaNew.body).toEqual(note);
+  });
+});
+
+describe('vouchConfig outside development', () => {
+  const OTHER_SEED = '22'.repeat(32);
+  const deployed = (over: Partial<Env>): Env => ({ ...testEnv, VOUCH_SIGNING_KEY: OTHER_SEED, EMAIL_SENDER: 'http', ...over });
+
+  it('refuses the public test signing key', async () => {
+    for (const environment of ['dev', 'staging', 'production']) {
+      await expect(vouchConfig({ ...testEnv, ENVIRONMENT: environment })).rejects.toThrow(/public test key/);
+    }
+    await expect(vouchConfig(testEnv)).resolves.toBeTruthy();
+  });
+
+  it('refuses EMAIL_SENDER=log on staging and production', async () => {
+    for (const environment of ['staging', 'production', 'unknown']) {
+      await expect(vouchConfig(deployed({ ENVIRONMENT: environment, EMAIL_SENDER: 'log' }))).rejects.toThrow(
+        /EMAIL_SENDER=log/,
+      );
+    }
+    await expect(vouchConfig(deployed({ ENVIRONMENT: 'staging' }))).resolves.toBeTruthy();
+    await expect(vouchConfig(deployed({ ENVIRONMENT: 'production' }))).resolves.toBeTruthy();
+  });
+
+  it('answers 503 vouch-unavailable on the key route', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await call('GET', '/key', undefined, {}, { ...testEnv, ENVIRONMENT: 'production' });
+    expect(res.status).toBe(503);
+  });
+});
+
+describe('numeric settings', () => {
+  it('treat an empty value as unset', async () => {
+    const config = await vouchConfig({ ...testEnv, VOUCH_MAX_SENDS_PER_HOUR: '', VOUCH_START_DELAY_MS: '  ' });
+    expect(config.maxSendsPerHour).toBe(100);
+    expect(config.startDelayMs).toBe(1500);
+    const zero = await vouchConfig({ ...testEnv, VOUCH_MAX_SENDS_PER_HOUR: '0' });
+    expect(zero.maxSendsPerHour).toBe(0);
+  });
+});
+
+describe('the error handler', () => {
+  it('answers 400 with the validation shape for a body that is not JSON', async () => {
+    const res = await app.request(
+      'http://localhost/api/vouch/email/start',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' },
+      testEnv,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('VALIDATION');
+    expect(typeof body.error.message).toBe('string');
+  });
+
+  it('logs no SQL parameter of a database error', async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(' ')));
+    const failing = createOpenAPIApp();
+    failing.onError(errorHandler);
+    failing.get('/boom', () => {
+      const err = new Error('Failed query: select * from "vouches" params: HMAC123,did:scid:coasys:1:zQmSecret,HASH456', {
+        cause: Object.assign(new Error('D1_ERROR: SQLITE_BUSY params HMAC123'), { code: 'SQLITE_BUSY' }),
+      });
+      err.name = 'DrizzleQueryError';
+      throw err;
+    });
+    const res = await failing.request('http://localhost/boom', {}, testEnv);
+    expect(res.status).toBe(500);
+    const logged = lines.join('\n');
+    expect(logged).toContain('DrizzleQueryError');
+    expect(logged).toContain('SQLITE_BUSY');
+    for (const secret of ['HMAC123', 'zQmSecret', 'HASH456', 'select']) expect(logged).not.toContain(secret);
+  });
+});
