@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { purgeCaptcha } from './captcha/check';
+import { captchaPageHost } from './captcha/page';
 import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
@@ -13,6 +14,9 @@ const app = createOpenAPIApp();
 
 app.use('*', loggerMiddleware());
 app.onError(errorHandler);
+
+// The captcha widget page has a host of its own, which serves nothing else.
+app.use('*', captchaPageHost());
 
 const HealthResponseSchema = z
   .object({
