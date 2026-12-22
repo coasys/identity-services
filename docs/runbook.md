@@ -2,7 +2,8 @@
 
 Operating the identity-services Worker: deploys, rollbacks, secrets and the
 vouching service. Commands run from the repo root. `<env>` is `dev`, `staging`
-or `production`. Each Worker serves only the path `/api/*` of its coasys.id host.
+or `production`. Each Worker serves only the path `/api/*` of its coasys.id host, and
+the captcha widget page on a host of its own.
 
 | Env | Worker | Base URL | D1 | Deploys from |
 |-----|--------|----------|----|--------------|
@@ -11,7 +12,9 @@ or `production`. Each Worker serves only the path `/api/*` of its coasys.id host
 | Production | `coasys-identity-services-prod` | `https://coasys.id` | `identity-services-prod` | every pushed tag `v*` |
 
 The routes need the `coasys.id` zone on the Cloudflare account and a proxied
-DNS record for each host (`dev`, `staging` and the apex). The rest of each host
+DNS record for each host (`dev`, `staging` and the apex), and for each widget page host
+(`dev-check`, `staging-check` and `check`; a placeholder `AAAA 100::` is enough, since the
+Worker answers everything there). The rest of each host
 (the DID context under `/ns`, the offer page `/o`) is served by something else.
 
 Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
@@ -35,6 +38,10 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
 
    The deploy workflow refuses to deploy an environment that still has a
    `REPLACE_WITH_` value.
+
+   **Captcha.** Make one Turnstile widget per environment (`docs/captcha.md`, "What a human
+   creates"). Its site key replaces `REPLACE_WITH_<ENV>_TURNSTILE_SITE_KEY`; its secret key is the
+   secret `TURNSTILE_SECRET_KEY`. Without them `email/start` answers `503` and sends nothing.
 3. **Secrets.** Set each one with `npx wrangler secret put <NAME> --env <env>`.
    Vars in `[vars]` are not inherited by an environment, so every secret below
    must be set there.
@@ -46,6 +53,7 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
    | `VOUCH_STORE_CREDENTIAL` | the identity store's bearer for `/api/vouch/redeem` | `openssl rand -base64 48` |
    | `VOUCH_ADMIN_TOKEN` (optional) | an operator bearer for `DELETE /api/vouch/{did}` | `openssl rand -base64 48` |
    | `EMAIL_API_KEY` | the mail provider's API key | provider dashboard |
+   | `TURNSTILE_SECRET_KEY` | the secret key of this environment's Turnstile widget | Cloudflare dashboard |
 
    Pipe the value in so it stays out of shell history and the terminal:
    `openssl rand -hex 32 | npx wrangler secret put VOUCH_SIGNING_KEY --env <env>`.
@@ -83,7 +91,7 @@ Each run does the following, in order. A failed step stops the run.
 2. The placeholder check.
 3. `wrangler d1 migrations apply DB --env <env> --remote`.
 4. `wrangler deploy --env <env>`, with the ref and commit as its message.
-5. `infra/scripts/smoke.sh <base-url>`. On staging it adds `--email-start`.
+5. `infra/scripts/smoke.sh <base-url> --email-start`, with `SMOKE_CAPTCHA_PAGE` set to the widget page's origin.
 
 You can also deploy by hand: Actions → Deploy → Run workflow, choosing the ref
 (for production, a `v*` tag) and `action=deploy`. Do not run `wrangler deploy`
@@ -101,16 +109,21 @@ The deploy runs it too. It checks:
 - `GET /health` answers `db: "connected"` and `status: "healthy"`.
 - `GET /api/vouch/key` answers `{keyId: "did:key:" + publicKeyMultibase}` with a
   `z6Mk…` key, and that key is not the public dev/test key.
-- With `--email-start`: `POST /api/vouch/email/start` answers `202`, which proves
-  the mail settings load. The address it uses is `@example.invalid`, so use the
-  flag only where `EMAIL_SENDER` is `allowlist` or `log`.
+- With `--email-start`: `POST /api/vouch/email/start` without a captcha token answers
+  `400 captcha-required`, which proves that the vouching, mail and captcha settings load.
+  No mail leaves, so it is safe in production.
+- With `SMOKE_CAPTCHA_PAGE=https://[dev-|staging-]check.coasys.id`: the widget page answers there,
+  only the site may frame it, and the site's host does not serve it.
 
 Also check by hand after a release, or when something looks wrong:
 - `npx wrangler tail --env <env>`. Look for `vouch unavailable` (a missing or
   bad secret, which makes every vouch route answer 503),
   `vouch: sending the code failed` (for example `email API answered 422`: the
   provider refused; the line has the status code and no address),
-  and `email dropped` (staging: the address is not on the allow-list).
+  `email dropped` (staging: the address is not on the allow-list), and
+  `captcha unavailable` (Turnstile does not answer, or `invalid-input-secret`: a wrong
+  `TURNSTILE_SECRET_KEY`). `captcha invalid` with `hostname`, `action` or `binding` for real
+  people means that the site and this Worker do not agree on `docs/captcha.md`.
 - On staging, a full email check with an allow-listed address. You should get
   a code, `verify` should answer `{token}`, and the store's
   `POST /v1/notes/{scid}` (or a first publish with the token) should keep the
@@ -129,7 +142,8 @@ deployments, rolls back, and runs the smoke test. The CLI equivalent is
 `npx wrangler rollback [<version-id>] --env <env> --message "<why>"`.
 
 A rollback does not undo D1 migrations, and it does not touch D1 or other
-bindings. Cloudflare keeps only the last 100 versions for rollback. After any
+bindings. A version from before the captcha sends mail without one: after such a rollback set
+`EMAIL_SENDER` to `allowlist` or roll forward. Cloudflare keeps only the last 100 versions for rollback. After any
 rollback, run the smoke test and compare `GET /api/vouch/key` with the store's
 `VOUCH_KEYS`, since a rollback across a secret change may return to old values.
 
@@ -148,9 +162,43 @@ The routes, tables and wire contract are in `README.md` ("Vouching"). In short:
    bearer, and gets a signed note.
 3. The store trusts notes from the keys in its `VOUCH_KEYS`.
 
-D1 holds no address. `vouches` maps `HMAC-SHA256(VOUCH_SECRET, lowercase(address))`
+D1 holds no address. `vouches` maps `HMAC-SHA256(VOUCH_SECRET, canonicalEmail(address))`
 to the DID. Codes and tokens are stored only as HMACs. A cron trigger purges
 expired checks and tokens every hour.
+
+### One identity per address
+
+One mailbox vouches one identity, whatever alias is typed. The key, never the address a mail goes to,
+is made from a canonical form (`src/vouch/canonical-email.ts`):
+
+| Domain | Rule |
+|---|---|
+| `gmail.com`, `googlemail.com` | drop `+tag`, drop dots, one domain |
+| `outlook.com`, `hotmail.com`, `live.com`, `msn.com`, `icloud.com`, `me.com`, `mac.com`, `proton.me`, `protonmail.com`, `pm.me`, `fastmail.com`, `fastmail.fm` | drop `+tag` |
+| every other domain | trim and lowercase only |
+
+Elsewhere `john+x@` can be a mailbox of its own (the domain's operator decides), and merging it with
+`john@` would lock a real person out. So the rule accepts some duplicates rather than one wrong refusal.
+The hourly cap per address uses the same key.
+
+It does **not** catch: a person with several mailboxes; a domain with a catch-all; `+tag` at a company
+domain, also when Google or Microsoft hosts it; country domains such as `hotmail.fr`; aliases that look
+like other addresses (iCloud Hide My Email, Proton and Outlook aliases, `x@name.fastmail.com`,
+`me.com` against `icloud.com`); disposable mail domains. An email check is a minimal check.
+More can be added after the beta.
+
+**Rows from before this rule** keep their old key, `lowercase(trim(address))`. For an address that is
+its own canonical form nothing changes. An old row made with an alias (`j.ohn+x@gmail.com`) is no longer
+found, so that mailbox could vouch one more identity; a check in progress with such an address answers
+`expired` and is started again. The rows cannot be re-keyed, because addresses are not stored. There are
+no real users yet, so dev and staging can simply be cleared (the command in §6, step 3). Extending the
+domain list later has the same effect on the addresses it newly covers.
+
+**Disposable domains (proposal, not built).** The list
+[disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+(CC0, about 12,700 domains, 187 kB, updated daily) could be a file in this repository, checked before
+the send with the same `202` answer. The cost: a reviewed update every month or so, new domains that are always
+missing, and a real person refused now and then without knowing why. Recommended only if the log shows abuse.
 
 **Removing a vouch.** This frees an address so it can vouch another identity,
 for example after a user deletes their identity:

@@ -8,7 +8,7 @@ The public HTTP services of the Coasys identity stack, as one Cloudflare Worker 
 | Staging | `https://staging.coasys.id/api/` |
 | Development | `https://dev.coasys.id/api/` |
 
-The Worker serves only the path `/api/*` of each host. The rest of coasys.id stays free for the identity site, the DID context (`/ns/…`) and the offer page (`/o`).
+The Worker serves only the path `/api/*` of each host, and the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.coasys.id`, `dev-check.coasys.id`). The rest of coasys.id stays free for the identity site, the DID context (`/ns/…`) and the offer page (`/o`).
 
 Contents: email check and vouching (`/api/vouch`). The hosting index is a separate service and does not live here.
 
@@ -18,6 +18,7 @@ Not in scope: user accounts on executors, billing, executor provisioning.
 
 ```sh
 pnpm install
+cp .dev.vars.example .dev.vars   # sets CAPTCHA=off, which has no default
 pnpm dev                 # wrangler dev on http://localhost:8787
 pnpm lint                # oxlint
 pnpm typecheck           # tsc --noEmit
@@ -29,7 +30,7 @@ pnpm deploy:staging      # wrangler deploy --env staging
 pnpm deploy:production   # wrangler deploy --env production
 ```
 
-The API description is at `/api/openapi.json`, the reference page at `/api/docs`, health at `/api/health`.
+The API description is at `/api/openapi.json`, health at `/api/health`.
 
 ## Layout
 
@@ -39,6 +40,7 @@ src/openapi.ts            OpenAPIHono factory (validation errors in the error sh
 src/env.ts                Worker bindings, vars and secrets
 src/db/                   getDb and the Drizzle schema
 src/vouch/                vouching: routes, service, signed notes, tests, Rust test vectors
+src/captcha/              the captcha before email/start: config, provider (Turnstile), single use, widget page
 src/lib/errors.ts         AppError and its subclasses
 src/lib/email-sender.ts   mail senders (http, allowlist, log)
 src/middleware/           error handler, request logger, rate limiter
@@ -48,13 +50,14 @@ wrangler.toml             one Worker, envs dev, staging and production
 .github/workflows/        ci.yml, deploy.yml (dev by hand, staging from main, production by v* tag)
 infra/scripts/smoke.sh    post-deploy smoke test
 docs/runbook.md           deploys, rollback, secrets, rotations
+docs/captcha.md           the captcha: contract with the site, isolation, limits
 ```
 
 ## Vouching
 
 An email check that vouches one identity per address. The identity store admits a log that carries a vouching note. Routes under `/api/vouch` (the paths WE custody and ad4m call):
 
-- `POST /email/start {email, did}` always answers `202 {}` after the same fixed delay (`VOUCH_START_DELAY_MS`, default 1500), for known and unknown addresses alike. It mails a 6-digit code, valid 30 minutes; a new start replaces the code and resets the tries. Each address gets 5 mails an hour (more answer 202 and send nothing). `/email/*` is limited to 20 requests a minute per IP.
+- `POST /email/start {email, did, captcha: {token, nonce}}` first checks the captcha token on the server (`docs/captcha.md`): `400 {error:"captcha-required"}`, `403 {error:"captcha-invalid"}` or `503 {error:"captcha-unavailable"}`, and no mail. These answers do not depend on the address. With a good token it always answers `202 {}` after the same fixed delay (`VOUCH_START_DELAY_MS`, default 1500), for known and unknown addresses alike. It mails a 6-digit code, valid 30 minutes; a new start replaces the code and resets the tries. Each mailbox gets 5 mails an hour (more answer 202 and send nothing). `/email/*` is limited to 20 requests a minute per IP.
 - `POST /email/verify {email, did, code}` answers one of:
   - `200 {token}`: one-use, valid 30 minutes.
   - `400 {error:"code", triesLeft}`: a wrong code.
@@ -67,8 +70,9 @@ An email check that vouches one identity per address. The identity store admits 
   - `409 {error:"already-vouched"}`, `410 {error:"gone"}` (unknown, expired, spent, or issued for another DID), `401` (any other bearer).
 - `DELETE /{did}` takes the store credential or `VOUCH_ADMIN_TOKEN` and answers `{removed}`. It frees the address to vouch again; notes the store already keeps are not revoked.
 - **Notes** are byte-compatible with `ad4m_identity_core::sign_note`/`verify_note`: `{did, method:"email", time (unix s), voucher:"did:key:z6Mk…", sig}`, with `sig` = `z` + base58btc(Ed25519(JCS(note without sig + {"domain":"coasys:vouch"}))). `src/vouch/note.test.ts` checks this against notes printed by the Rust core (`src/vouch/test-vectors.ts`).
-- **Tables** (`src/db/schema.ts`, `migrations/0000_vouching.sql`) hold no address, code or token: `vouches` (`email_hmac` → did, note), `vouch_checks` (code HMAC, tries, expiry), `vouch_tokens` (token HMAC, expiry, note), `vouch_sends` (hourly mail counter). `email_hmac` = HMAC-SHA256(`VOUCH_SECRET`, trim+lowercase(email)). An hourly cron trigger (`scheduled` in `src/index.ts`) purges expired rows.
+- **Tables** (`src/db/schema.ts`, `migrations/0000_vouching.sql`) hold no address, code or token: `vouches` (`email_hmac` → did, note), `vouch_checks` (code HMAC, tries, expiry), `vouch_tokens` (token HMAC, expiry, note), `vouch_sends` (hourly mail counter), `captcha_spent` (SHA-256 of used captcha tokens). `email_hmac` = HMAC-SHA256(`VOUCH_SECRET`, canonicalEmail(email)): the aliases of one mailbox (`a.b+x@gmail.com`, `ab@googlemail.com`) share one key at providers known to have them, every other address is only trimmed and lowercased (`src/vouch/canonical-email.ts`). An hourly cron trigger (`scheduled` in `src/index.ts`) purges expired rows.
 - **Mail:** `EMAIL_SENDER` = `http` (`POST EMAIL_API_URL {from, to:[…], subject, text}`, Bearer `EMAIL_API_KEY`), `allowlist` (http, only to `EMAIL_ALLOWLIST` addresses or `@domains`; others are dropped silently) or `log` (dev and test: the mail, code included, goes to the log). With `EMAIL_SENDER` unset, `email/start` answers `503`.
+- **Captcha:** `CAPTCHA` = `turnstile` or `off`, no default; `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (secret), `CAPTCHA_PAGE_ORIGIN`, `CAPTCHA_SITE_ORIGINS`. Without a complete setting `email/start` answers `503`. `off` and the public test keys work only in development with `EMAIL_SENDER=log`.
 - **Config:** secrets `VOUCH_SIGNING_KEY` (64-hex Ed25519 seed), `VOUCH_SECRET` (at least 32 characters, **never rotate**), `VOUCH_STORE_CREDENTIAL`, `EMAIL_API_KEY`; optional `VOUCH_STORE_CREDENTIAL_PREVIOUS`, `VOUCH_ADMIN_TOKEN`; var `VOUCH_START_DELAY_MS`. If a required vouch value is missing or bad, every vouch route answers `503 {error:"vouch-unavailable"}`. `wrangler.toml` `[vars]` holds dev values only; its `VOUCH_SIGNING_KEY` is the identity store's public TEST key, which the smoke test refuses. `.dev.vars.example` lists the local overrides.
 
 ## Deploying

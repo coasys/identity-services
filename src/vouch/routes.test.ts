@@ -416,7 +416,7 @@ describe('DELETE /api/vouch/{did}', () => {
 });
 
 describe('what the database keeps', () => {
-  it('holds no address, no code and no token; the address only as HMAC-SHA256(VOUCH_SECRET, lowercase(email))', async () => {
+  it('holds no address, no code and no token; the address only as HMAC-SHA256(VOUCH_SECRET, canonicalEmail(email))', async () => {
     await start(EMAIL, DID_A);
     const code = mail.lastCode();
     const { body } = await verify(EMAIL, DID_A, code);
