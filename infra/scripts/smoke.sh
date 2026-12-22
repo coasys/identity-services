@@ -7,10 +7,11 @@
 #   1. GET /api/health answers 200 JSON with db "connected" and status "healthy".
 #   2. GET /api/vouch/key answers {keyId: "did:key:" + publicKeyMultibase} with
 #      an Ed25519 multikey (z6Mk…) that is NOT the public dev/test key.
-#   3. With --email-start: POST /api/vouch/email/start answers 202, which
-#      proves the mail sender is configured. Use it only where EMAIL_SENDER is
-#      "allowlist" or "log" (staging/dev): the address used is not on any
-#      allow-list, so no mail leaves; in production it would be sent.
+#   3. With --email-start: POST /api/vouch/email/start without a captcha token
+#      answers 400 captcha-required. The Worker reads its settings first, so this
+#      proves that vouching, mail and the captcha are configured. No mail leaves.
+#   4. With SMOKE_CAPTCHA_PAGE=<origin>: that origin serves the widget page, only
+#      <base-url> may frame it, and <base-url> does not serve it.
 #
 # Retries each check for up to SMOKE_TIMEOUT seconds (default 90), since a new
 # deployment can take a moment to reach every edge.
@@ -67,7 +68,17 @@ check_key() {
 check_email_start() {
   fetch POST /api/vouch/email/start \
     '{"email":"smoke-test@example.invalid","did":"did:scid:coasys:1:zQmSmokeTest"}'
-  [[ "$status" == 202 ]]
+  [[ "$status" == 400 ]] && jq -e '.error == "captcha-required"' "$body" >/dev/null
+}
+
+check_captcha_page() {
+  local headers
+  status="$(curl -s -o "$body" -w '%{http_code}' --max-time 20 "$SMOKE_CAPTCHA_PAGE/")" || true
+  [[ "$status" == 200 ]] || return 1
+  headers="$(curl -s -o /dev/null -D - --max-time 20 "$SMOKE_CAPTCHA_PAGE/" | tr -d '\r')"
+  grep -qiF "frame-ancestors $BASE_URL;" <<<"$headers" || return 1
+  curl -s --max-time 20 "$BASE_URL/" >"$body" || true
+  ! grep -qF 'challenges.cloudflare.com' "$body"
 }
 
 retry "GET /api/health" check_health
@@ -80,5 +91,8 @@ fi
 echo "     vouching key $key"
 if [[ "$EMAIL_START" == --email-start ]]; then
   retry "POST /api/vouch/email/start" check_email_start
+fi
+if [[ -n "${SMOKE_CAPTCHA_PAGE:-}" ]]; then
+  retry "captcha page $SMOKE_CAPTCHA_PAGE" check_captcha_page
 fi
 echo "smoke test passed: $BASE_URL"
