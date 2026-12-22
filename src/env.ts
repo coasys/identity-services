@@ -12,6 +12,7 @@ export interface Env {
   EMAIL_SENDER?: string; // 'http' | 'allowlist' | 'log'
   EMAIL_API_URL?: string;
   EMAIL_API_KEY?: string; // secret
+  EMAIL_API_STYLE?: string; // 'json' (default) | 'mailgun'
   EMAIL_FROM?: string;
   EMAIL_ALLOWLIST?: string; // staging: comma-separated addresses and @domains
 }

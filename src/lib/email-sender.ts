@@ -6,6 +6,9 @@
  *   the request shape of most transactional email APIs (Resend's
  *   `POST /emails`, for one); any provider that accepts it works by setting
  *   the URL and key, no code change.
+ * - `HttpEmailSender` with `EMAIL_API_STYLE=mailgun`: Mailgun's `POST /v3/<domain>/messages`,
+ *   which takes a form (`from`, `to`, `subject`, `text`) with HTTP Basic auth `api:<EMAIL_API_KEY>`
+ *   (EU region: `https://api.eu.mailgun.net/v3/<domain>/messages`; set the URL).
  * - `AllowListEmailSender`: staging. Only addresses on `EMAIL_ALLOWLIST`
  *   (exact addresses, or `@domain` for a whole domain) reach the inner
  *   sender; the rest are dropped with a log line that does not name them.
@@ -34,27 +37,22 @@ export class EmailConfigError extends Error {
   }
 }
 
+/** How the HTTP email API takes a message: `json` (Resend-like) or `mailgun` (form, Basic auth). */
+export type EmailApiStyle = 'json' | 'mailgun';
+
 export class HttpEmailSender implements EmailSender {
   constructor(
     private readonly apiUrl: string,
     private readonly apiKey: string,
     private readonly from: string,
     private readonly fetcher: typeof fetch = fetch,
+    private readonly style: EmailApiStyle = 'json',
   ) {}
 
   async send(message: EmailMessage): Promise<void> {
     const response = await this.fetcher(this.apiUrl, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: this.from,
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-      }),
+      ...(this.style === 'mailgun' ? this.mailgunRequest(message) : this.jsonRequest(message)),
     });
     if (!response.ok) {
       // The provider's answer may echo the address; keep only the status.
@@ -62,6 +60,34 @@ export class HttpEmailSender implements EmailSender {
       throw new Error(`email API answered ${response.status}`);
     }
     await response.body?.cancel();
+  }
+
+  private jsonRequest(message: EmailMessage): { headers: Record<string, string>; body: string } {
+    return {
+      headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: this.from,
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+      }),
+    };
+  }
+
+  /** Mailgun: a urlencoded form and `Authorization: Basic base64("api:<key>")`. */
+  private mailgunRequest(message: EmailMessage): { headers: Record<string, string>; body: string } {
+    return {
+      headers: {
+        Authorization: `Basic ${btoa(`api:${this.apiKey}`)}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        from: this.from,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+      }).toString(),
+    };
   }
 }
 
@@ -117,6 +143,7 @@ export interface EmailEnv {
   EMAIL_SENDER?: string;
   EMAIL_API_URL?: string;
   EMAIL_API_KEY?: string;
+  EMAIL_API_STYLE?: string;
   EMAIL_FROM?: string;
   EMAIL_ALLOWLIST?: string;
 }
@@ -138,7 +165,11 @@ function httpSender(env: EmailEnv): HttpEmailSender {
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
     throw new EmailConfigError('EMAIL_API_URL must be https (http only on localhost)');
   }
-  return new HttpEmailSender(url.toString(), env.EMAIL_API_KEY!, env.EMAIL_FROM!);
+  const style = env.EMAIL_API_STYLE ?? 'json';
+  if (style !== 'json' && style !== 'mailgun') {
+    throw new EmailConfigError('EMAIL_API_STYLE must be json or mailgun');
+  }
+  return new HttpEmailSender(url.toString(), env.EMAIL_API_KEY!, env.EMAIL_FROM!, fetch, style);
 }
 
 /** The sender `EMAIL_SENDER` names, built from the environment. */

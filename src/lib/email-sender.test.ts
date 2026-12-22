@@ -46,10 +46,47 @@ describe('HttpEmailSender', () => {
     });
   });
 
+  it('POSTs a form with Basic api:<key> in the Mailgun style', async () => {
+    const requests: Request[] = [];
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(input, init));
+      return new Response('{"id":"<1@mg>"}', { status: 200 });
+    }) as typeof fetch;
+    await new HttpEmailSender(
+      'https://api.mailgun.net/v3/mg.example.org/messages',
+      'key-2',
+      'Coasys <no-reply@mg.example.org>',
+      fetcher,
+      'mailgun',
+    ).send(MESSAGE);
+    const req = requests[0]!;
+    expect(req.method).toBe('POST');
+    expect(req.headers.get('Authorization')).toBe(`Basic ${btoa('api:key-2')}`);
+    expect(req.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
+    const form = new URLSearchParams(await req.text());
+    expect(Object.fromEntries(form)).toEqual({
+      from: 'Coasys <no-reply@mg.example.org>',
+      to: 'person@example.org',
+      subject: 'Code',
+      text: 'Your code is 123456.',
+    });
+  });
+
   it('throws on a refusal, naming only the status', async () => {
     const fetcher = (async () => new Response('bad person@example.org', { status: 422 })) as typeof fetch;
     const sender = new HttpEmailSender('https://mail.example/emails', 'k', 'f@example.org', fetcher);
     await expect(sender.send(MESSAGE)).rejects.toThrow(/^email API answered 422$/);
+  });
+});
+
+describe('EMAIL_API_STYLE', () => {
+  const base = { EMAIL_SENDER: 'http', EMAIL_API_URL: 'https://api.mailgun.net/v3/mg.example.org/messages', EMAIL_API_KEY: 'k', EMAIL_FROM: 'f@example.org' };
+  it('accepts json (the default) and mailgun', () => {
+    expect(emailSenderFromEnv(base)).toBeInstanceOf(HttpEmailSender);
+    expect(emailSenderFromEnv({ ...base, EMAIL_API_STYLE: 'mailgun' })).toBeInstanceOf(HttpEmailSender);
+  });
+  it('refuses any other style', () => {
+    expect(() => emailSenderFromEnv({ ...base, EMAIL_API_STYLE: 'sendgrid' })).toThrow(EmailConfigError);
   });
 });
 

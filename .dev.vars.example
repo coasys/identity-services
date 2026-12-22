@@ -26,6 +26,9 @@
 # "Authorization: Bearer EMAIL_API_KEY" (e.g. https://api.resend.com/emails)
 # EMAIL_API_URL=
 # EMAIL_API_KEY=
+# json (default: Bearer key, JSON body) or mailgun (Basic api:<key>, form body; EMAIL_API_URL
+# is https://api.mailgun.net/v3/<domain>/messages, or api.eu.mailgun.net for the EU region)
+# EMAIL_API_STYLE=json
 # EMAIL_FROM=Coasys <no-reply@example.org>
 # Comma-separated addresses or @domains (allowlist only)
 # EMAIL_ALLOWLIST=you@example.org,@example.org
