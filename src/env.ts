@@ -8,6 +8,7 @@ export interface Env {
   VOUCH_STORE_CREDENTIAL_PREVIOUS?: string; // secret, optional: the old store bearer, still accepted while a rotation is under way
   VOUCH_ADMIN_TOKEN?: string; // secret, optional: bearer an operator sends to DELETE /api/vouch/{did}
   VOUCH_START_DELAY_MS?: string; // fixed answer time of email/start (default 1500)
+  VOUCH_MAX_SENDS_PER_HOUR?: string; // codes mailed in total per hour, all addresses together (default 100)
   // Outgoing mail: see lib/email-sender.ts
   EMAIL_SENDER?: string; // 'http' | 'allowlist' | 'log'
   EMAIL_API_URL?: string;
