@@ -521,7 +521,7 @@ describe('the deployed wiring (worker.fetch, log sender)', () => {
     expect(redeemed.status).toBe(200);
     expect(await verifyNote((await redeemed.json()) as VouchNote, [KEY])).toBe(true);
 
-    const spec = (await (await fetchWorker('GET', '/openapi.json')).json()) as {
+    const spec = (await (await fetchWorker('GET', '/api/openapi.json')).json()) as {
       paths: Record<string, unknown>;
     };
     for (const path of ['/api/vouch/email/start', '/api/vouch/email/verify', '/api/vouch/key', '/api/vouch/redeem', '/api/vouch/{did}']) {

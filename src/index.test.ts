@@ -1,9 +1,9 @@
 import { SELF } from 'cloudflare:test';
 import { describe, it, expect } from 'vitest';
 
-describe('GET /health', () => {
+describe('GET /api/health', () => {
   it('reports healthy with a connected database', async () => {
-    const res = await SELF.fetch('http://localhost/health');
+    const res = await SELF.fetch('http://localhost/api/health');
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.status).toBe('healthy');
@@ -15,16 +15,16 @@ describe('GET /health', () => {
 
 describe('OpenAPI', () => {
   it('lists the routes', async () => {
-    const res = await SELF.fetch('http://localhost/openapi.json');
+    const res = await SELF.fetch('http://localhost/api/openapi.json');
     expect(res.status).toBe(200);
     const doc = (await res.json()) as any;
     expect(doc.openapi).toBe('3.1.0');
-    expect(Object.keys(doc.paths)).toContain('/health');
-    expect(doc.paths['/health'].get.responses['503']).toBeTruthy();
+    expect(Object.keys(doc.paths)).toContain('/api/health');
+    expect(doc.paths['/api/health'].get.responses['503']).toBeTruthy();
   });
 
   it('serves the reference page', async () => {
-    const res = await SELF.fetch('http://localhost/docs');
+    const res = await SELF.fetch('http://localhost/api/docs');
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/html');
   });

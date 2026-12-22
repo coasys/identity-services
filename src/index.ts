@@ -25,7 +25,7 @@ const HealthResponseSchema = z
 
 const healthRoute = createRoute({
   method: 'get',
-  path: '/health',
+  path: '/api/health',
   tags: ['Health'],
   summary: 'Health check',
   description: 'Reports whether the Worker can reach its D1 database.',
@@ -58,10 +58,11 @@ app.openapi(healthRoute, async (c) => {
   return db === 'connected' ? c.json(body, 200) : c.json(body, 503);
 });
 
-// Feature routes are mounted here (hosting index and app registry follow).
+// Every route sits under /api: the Worker serves only that path of coasys.id, so the
+// rest of the domain (the DID context under /ns, the offer page /o) stays free.
 app.route('/api/vouch', createVouchRoutes());
 
-app.doc31('/openapi.json', {
+app.doc31('/api/openapi.json', {
   openapi: '3.1.0',
   info: {
     title: 'Coasys Identity Services API',
@@ -74,12 +75,13 @@ app.doc31('/openapi.json', {
   ],
   servers: [
     { url: 'http://localhost:8787', description: 'Local development' },
-    { url: 'https://api-staging.coasys.app', description: 'Staging' },
-    { url: 'https://api.coasys.app', description: 'Production' },
+    { url: 'https://dev.coasys.id', description: 'Development' },
+    { url: 'https://staging.coasys.id', description: 'Staging' },
+    { url: 'https://coasys.id', description: 'Production' },
   ],
 });
 
-app.get('/docs', apiReference({ spec: { url: '/openapi.json' }, theme: 'default' }));
+app.get('/api/docs', apiReference({ spec: { url: '/api/openapi.json' }, theme: 'default' }));
 
 export default {
   fetch: app.fetch,

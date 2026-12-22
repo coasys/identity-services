@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## What this is
-One Cloudflare Worker serving the identity stack's public services: email check and vouching, the hosting index, the Connect app registry, later account records. It answers on `api.coasys.app` (production) and `api-staging.coasys.app` (staging).
+One Cloudflare Worker serving the identity stack's public services: today the email check and vouching. It answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev); the rest of each host stays free for the identity site, the DID context (`/ns`) and the offer page (`/o`). The hosting index is a separate service.
 
 It is not a user-account service for executors, not billing, and not executor provisioning.
 
@@ -12,7 +12,7 @@ It is not a user-account service for executors, not billing, and not executor pr
 See README.md. A feature owns its own folder under `src/` (routes, service logic, tests) and mounts its routes in `src/index.ts`. Shared pieces stay small: `src/lib/errors.ts`, `src/openapi.ts`, `src/middleware/`.
 
 ## Conventions
-- Create routers with `createOpenAPIApp()` and `createRoute`, so every route is in `/openapi.json`.
+- Create routers with `createOpenAPIApp()` and `createRoute`, so every route is in `/api/openapi.json`.
 - Throw `AppError` subclasses; `errorHandler` turns them into `{ error: { code, message }, correlationId }`.
 - Rate limiters are built with `rateLimit({ max, windowSeconds, keyFn })` and live next to the route that uses them. Use `getClientIp` for IP keys.
 - A feature adds its own tables to `src/db/schema.ts`, runs `pnpm db:generate`, and commits the SQL in `migrations/`.

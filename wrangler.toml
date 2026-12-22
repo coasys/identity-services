@@ -24,11 +24,40 @@ VOUCH_START_DELAY_MS = "1500"
 # Dev mail goes to the worker log (codes included)
 EMAIL_SENDER = "log"
 
-# ── Staging ──────────────────────────────────────────────────────────
+# Each deployed environment serves only /api/* of its coasys.id host, so the rest of
+# the domain (the DID context under /ns, the offer page /o) stays free.
+
+# ── Development (the development universe: dev.coasys.id) ───────────
+
+[env.dev]
+name = "coasys-identity-services-dev"
+routes = [{ pattern = "dev.coasys.id/api/*", zone_name = "coasys.id" }]
+
+# Secrets (wrangler secret put --env dev): as staging, see docs/runbook.md. Dev keys
+# and mail settings may be made by the team; staging and production ones only by
+# the humans who hold them.
+[env.dev.vars]
+ENVIRONMENT = "dev"
+VOUCH_START_DELAY_MS = "1500"
+EMAIL_SENDER = "http"
+EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
+EMAIL_FROM = "REPLACE_WITH_DEV_EMAIL_FROM"
+
+[env.dev.triggers]
+crons = ["17 * * * *"]
+
+[[env.dev.d1_databases]]
+binding = "DB"
+database_name = "identity-services-dev"
+# OPERATOR: replace with the id from `wrangler d1 create identity-services-dev`
+database_id = "REPLACE_WITH_DEV_DB_ID"
+migrations_dir = "migrations"
+
+# ── Staging (the staging universe: staging.coasys.id) ────────────────
 
 [env.staging]
 name = "coasys-identity-services-staging"
-routes = [{ pattern = "api-staging.coasys.app", custom_domain = true }]
+routes = [{ pattern = "staging.coasys.id/api/*", zone_name = "coasys.id" }]
 
 # Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
 # VOUCH_STORE_CREDENTIAL EMAIL_API_KEY; optional VOUCH_ADMIN_TOKEN and
@@ -53,11 +82,11 @@ database_name = "identity-services-staging"
 database_id = "REPLACE_WITH_STAGING_DB_ID"
 migrations_dir = "migrations"
 
-# ── Production ───────────────────────────────────────────────────────
+# ── Production (the production universe: coasys.id) ──────────────────
 
 [env.production]
 name = "coasys-identity-services-prod"
-routes = [{ pattern = "api.coasys.app", custom_domain = true }]
+routes = [{ pattern = "coasys.id/api/*", zone_name = "coasys.id" }]
 
 # Secrets (wrangler secret put --env production): as staging, see docs/runbook.md.
 [env.production.vars]

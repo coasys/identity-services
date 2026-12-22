@@ -4,7 +4,7 @@
 #   infra/scripts/smoke.sh <base-url> [--email-start]
 #
 # Checks:
-#   1. GET /health answers 200 JSON with db "connected" and status "healthy".
+#   1. GET /api/health answers 200 JSON with db "connected" and status "healthy".
 #   2. GET /api/vouch/key answers {keyId: "did:key:" + publicKeyMultibase} with
 #      an Ed25519 multikey (z6Mk…) that is NOT the public dev/test key.
 #   3. With --email-start: POST /api/vouch/email/start answers 202, which
@@ -52,7 +52,7 @@ retry() {
 }
 
 check_health() {
-  fetch GET /health
+  fetch GET /api/health
   [[ "$status" == 200 ]] || return 1
   jq -e '.db == "connected" and .status == "healthy"' "$body" >/dev/null
 }
@@ -70,7 +70,7 @@ check_email_start() {
   [[ "$status" == 202 ]]
 }
 
-retry "GET /health" check_health
+retry "GET /api/health" check_health
 retry "GET /api/vouch/key" check_key
 key="$(jq -r .publicKeyMultibase "$body")"
 if [[ "$key" == "$DEV_MULTIKEY" && "${SMOKE_ALLOW_DEV_KEY:-}" != 1 ]]; then

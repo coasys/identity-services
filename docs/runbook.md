@@ -1,22 +1,27 @@
 # Runbook
 
 Operating the identity-services Worker: deploys, rollbacks, secrets and the
-vouching service. Commands run from the repo root. `<env>` is `staging` or
-`production`.
+vouching service. Commands run from the repo root. `<env>` is `dev`, `staging`
+or `production`. Each Worker serves only the path `/api/*` of its coasys.id host.
 
 | Env | Worker | Base URL | D1 | Deploys from |
 |-----|--------|----------|----|--------------|
-| Staging | `coasys-identity-services-staging` | `https://api-staging.coasys.app` | `identity-services-staging` | every push to `main` |
-| Production | `coasys-identity-services-prod` | `https://api.coasys.app` | `identity-services-prod` | every pushed tag `v*` |
+| Dev | `coasys-identity-services-dev` | `https://dev.coasys.id` | `identity-services-dev` | a manual run of the deploy workflow |
+| Staging | `coasys-identity-services-staging` | `https://staging.coasys.id` | `identity-services-staging` | every push to `main` |
+| Production | `coasys-identity-services-prod` | `https://coasys.id` | `identity-services-prod` | every pushed tag `v*` |
+
+The routes need the `coasys.id` zone on the Cloudflare account and a proxied
+DNS record for each host (`dev`, `staging` and the apex). The rest of each host
+(the DID context under `/ns`, the offer page `/o`) is served by something else.
 
 Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
 `.github/workflows/deploy.yml` (CI, then migrate, deploy, smoke test; or a rollback).
 
 ## 1. First setup (once per environment)
 
-1. **D1.** `npx wrangler d1 create identity-services-<staging|prod>`. Put the printed
-   `database_id` in `wrangler.toml` in place of `REPLACE_WITH_STAGING_DB_ID` or
-   `REPLACE_WITH_PROD_DB_ID`.
+1. **D1.** `npx wrangler d1 create identity-services-<dev|staging|prod>`. Put the printed
+   `database_id` in `wrangler.toml` in place of `REPLACE_WITH_DEV_DB_ID`,
+   `REPLACE_WITH_STAGING_DB_ID` or `REPLACE_WITH_PROD_DB_ID`.
 2. **Mail.** Fill the `[env.<env>.vars]` placeholders in `wrangler.toml`:
    - `EMAIL_API_URL`: an HTTPS endpoint that takes
      `POST {from, to: [address], subject, text}` with
@@ -47,14 +52,14 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
    Optional vars: `VOUCH_START_DELAY_MS` sets the fixed answer time of
    `email/start`, 1500 by default. It must stay well below the app's
    30-second timeout.
-4. **GitHub.** Create the environments `staging` and `production` under
+4. **GitHub.** Create the environments `dev`, `staging` and `production` under
    Settings → Environments. Give each the secrets `CLOUDFLARE_API_TOKEN` (a
    token with the "Edit Cloudflare Workers" and D1 edit rights) and
    `CLOUDFLARE_ACCOUNT_ID`. Give `production` required reviewers, and limit
    its deployment tags to `v*`.
 5. **Identity store.** Point the store at this environment. It reads
    `VOUCH_URL`, `VOUCH_CREDENTIAL` and `VOUCH_KEYS`:
-   - `VOUCH_URL=https://api[-staging].coasys.app`
+   - `VOUCH_URL=https://[dev.|staging.]coasys.id`
    - `VOUCH_CREDENTIAL=<VOUCH_STORE_CREDENTIAL>`
    - `VOUCH_KEYS=<publicKeyMultibase>` from `GET /api/vouch/key`, after the first deploy.
 
@@ -88,7 +93,7 @@ return to. Add columns and tables; drop them only in a later release.
 
 ## 3. What to check
 
-Run `infra/scripts/smoke.sh https://api[-staging].coasys.app [--email-start]`.
+Run `infra/scripts/smoke.sh https://[dev.|staging.]coasys.id [--email-start]`.
 The deploy runs it too. It checks:
 - `GET /health` answers `db: "connected"` and `status: "healthy"`.
 - `GET /api/vouch/key` answers `{keyId: "did:key:" + publicKeyMultibase}` with a
@@ -149,7 +154,7 @@ for example after a user deletes their identity:
 
 ```bash
 curl -X DELETE -H "Authorization: Bearer $VOUCH_ADMIN_TOKEN" \
-  "https://api.coasys.app/api/vouch/$(jq -rn --arg d 'did:scid:…' '$d|@uri')"
+  "https://coasys.id/api/vouch/$(jq -rn --arg d 'did:scid:…' '$d|@uri')"
 ```
 
 The identity store may call it too, with its own credential. The route answers
@@ -166,7 +171,7 @@ it signed stop counting.
 1. Generate the new seed and keep a copy: `openssl rand -hex 32`.
 2. Work out its multikey before switching. One way: set it on staging first
    (`npx wrangler secret put VOUCH_SIGNING_KEY --env staging`) and read
-   `GET https://api-staging.coasys.app/api/vouch/key`. Do not reuse a
+   `GET https://staging.coasys.id/api/vouch/key`. Do not reuse a
    production key on staging afterwards. Generate staging its own key again.
 3. Add the new multikey to the store's `VOUCH_KEYS` (`old,new`) and restart the
    store. The store now accepts notes from either key.

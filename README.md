@@ -4,10 +4,13 @@ The public HTTP services of the Coasys identity stack, as one Cloudflare Worker 
 
 | Environment | URL |
 |---|---|
-| Production | `https://api.coasys.app` |
-| Staging | `https://api-staging.coasys.app` |
+| Production | `https://coasys.id/api/` |
+| Staging | `https://staging.coasys.id/api/` |
+| Development | `https://dev.coasys.id/api/` |
 
-Contents: email check and vouching (`/api/vouch`). Planned, added route by route: the hosting index, the Connect app registry, later account records.
+The Worker serves only the path `/api/*` of each host. The rest of coasys.id stays free for the identity site, the DID context (`/ns/…`) and the offer page (`/o`).
+
+Contents: email check and vouching (`/api/vouch`). The hosting index is a separate service and does not live here.
 
 Not in scope: user accounts on executors, billing, executor provisioning.
 
@@ -21,11 +24,12 @@ pnpm typecheck           # tsc --noEmit
 pnpm test                # vitest in workerd (Workers pool), local D1
 pnpm db:generate         # drizzle-kit: SQL migration from src/db/schema.ts
 pnpm db:migrate:local    # apply migrations to the local D1
+pnpm deploy:dev          # wrangler deploy --env dev
 pnpm deploy:staging      # wrangler deploy --env staging
 pnpm deploy:production   # wrangler deploy --env production
 ```
 
-The API description is at `/openapi.json`, the reference page at `/docs`, health at `/health`.
+The API description is at `/api/openapi.json`, the reference page at `/api/docs`, health at `/api/health`.
 
 ## Layout
 
@@ -40,8 +44,8 @@ src/lib/email-sender.ts   mail senders (http, allowlist, log)
 src/middleware/           error handler, request logger, rate limiter
 src/test-setup.ts         applies migrations/ to the test D1
 migrations/               D1 SQL migrations (drizzle-kit output)
-wrangler.toml             one Worker, envs staging and production
-.github/workflows/        ci.yml, deploy.yml (staging from main, production by v* tag)
+wrangler.toml             one Worker, envs dev, staging and production
+.github/workflows/        ci.yml, deploy.yml (dev by hand, staging from main, production by v* tag)
 infra/scripts/smoke.sh    post-deploy smoke test
 docs/runbook.md           deploys, rollback, secrets, rotations
 ```
@@ -69,6 +73,6 @@ An email check that vouches one identity per address. The identity store admits 
 
 ## Deploying
 
-Staging deploys on every push to `main`; production deploys on a pushed tag `v*`. Each deploy runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.
+Dev deploys when the workflow runs by hand with `environment=dev`; staging deploys on every push to `main`; production deploys on a pushed tag `v*`. Each deploy runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.
 
 Before the first deploy, create each D1 database (`wrangler d1 create ...`) and replace the `REPLACE_WITH_*` placeholders in `wrangler.toml` (the deploy refuses while any remain for its environment). Secrets are set with `wrangler secret put <NAME> --env <env>`; none are stored in the repo.

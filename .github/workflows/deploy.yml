@@ -1,5 +1,6 @@
 name: Deploy
 
+# Dev:        a manual run with environment=dev.
 # Staging:    every push to `main`.
 # Production: every pushed tag `v*` (e.g. v0.4.0), never a branch.
 # Each deploy runs CI first, applies D1 migrations, deploys the Worker and
@@ -17,7 +18,7 @@ on:
         required: true
         default: staging
         type: choice
-        options: [staging, production]
+        options: [dev, staging, production]
       action:
         description: deploy = test, migrate, deploy, smoke test the selected ref; rollback = return the Worker to an earlier version
         required: true
@@ -70,8 +71,9 @@ jobs:
             exit 1
           fi
           case "$environment" in
-            staging) base_url=https://api-staging.coasys.app ;;
-            production) base_url=https://api.coasys.app ;;
+            dev) base_url=https://dev.coasys.id ;;
+            staging) base_url=https://staging.coasys.id ;;
+            production) base_url=https://coasys.id ;;
             *) echo "::error::unknown environment $environment"; exit 1 ;;
           esac
           {
