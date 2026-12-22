@@ -77,6 +77,21 @@ describe('HttpEmailSender', () => {
     const sender = new HttpEmailSender('https://mail.example/emails', 'k', 'f@example.org', fetcher);
     await expect(sender.send(MESSAGE)).rejects.toThrow(/^email API answered 422$/);
   });
+
+  it('calls the global fetch without another this, as workerd requires', async () => {
+    // workerd throws "Illegal invocation" when fetch runs with a `this` other than the global.
+    const strictFetch = vi.fn(function (this: unknown) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+    vi.stubGlobal('fetch', strictFetch);
+    try {
+      await new HttpEmailSender('https://mail.example/emails', 'k', 'f@example.org').send(MESSAGE);
+      expect(strictFetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('EMAIL_API_STYLE', () => {

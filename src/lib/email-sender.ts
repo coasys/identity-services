@@ -45,7 +45,9 @@ export class HttpEmailSender implements EmailSender {
     private readonly apiUrl: string,
     private readonly apiKey: string,
     private readonly from: string,
-    private readonly fetcher: typeof fetch = fetch,
+    // A wrapper, never `fetch` itself: called as `this.fetcher(...)` the global gets another
+    // `this`, which workerd refuses ("Illegal invocation").
+    private readonly fetcher: typeof fetch = (input, init) => fetch(input, init),
     private readonly style: EmailApiStyle = 'json',
   ) {}
 
@@ -169,7 +171,7 @@ function httpSender(env: EmailEnv): HttpEmailSender {
   if (style !== 'json' && style !== 'mailgun') {
     throw new EmailConfigError('EMAIL_API_STYLE must be json or mailgun');
   }
-  return new HttpEmailSender(url.toString(), env.EMAIL_API_KEY!, env.EMAIL_FROM!, fetch, style);
+  return new HttpEmailSender(url.toString(), env.EMAIL_API_KEY!, env.EMAIL_FROM!, undefined, style);
 }
 
 /** The sender `EMAIL_SENDER` names, built from the environment. */
