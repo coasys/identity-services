@@ -23,15 +23,20 @@ VOUCH_STORE_CREDENTIAL = "dev-store-credential"
 VOUCH_START_DELAY_MS = "1500"
 # Dev mail goes to the worker log (codes included)
 EMAIL_SENDER = "log"
+# CAPTCHA is not set here on purpose: there is no default. `.dev.vars` says `off` or uses the test keys.
 
 # Each deployed environment serves only /api/* of its coasys.id host, so the rest of
-# the domain (the DID context under /ns, the offer page /o) stays free.
+# the domain (the DID context under /ns, the offer page /o) stays free, and the captcha
+# widget page on a host of its own.
 
 # ── Development (the development universe: dev.coasys.id) ───────────
 
 [env.dev]
 name = "coasys-identity-services-dev"
-routes = [{ pattern = "dev.coasys.id/api/*", zone_name = "coasys.id" }]
+routes = [
+  { pattern = "dev.coasys.id/api/*", zone_name = "coasys.id" },
+  { pattern = "dev-check.coasys.id/*", zone_name = "coasys.id" },
+]
 
 # Secrets (wrangler secret put --env dev): as staging, see coasys/ops deploy/identity-services.md. Dev keys
 # and mail settings may be made by the team; staging and production ones only by
@@ -42,6 +47,11 @@ VOUCH_START_DELAY_MS = "1500"
 EMAIL_SENDER = "http"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_DEV_EMAIL_FROM"
+# The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
+CAPTCHA = "turnstile"
+TURNSTILE_SITE_KEY = "REPLACE_WITH_DEV_TURNSTILE_SITE_KEY"
+CAPTCHA_PAGE_ORIGIN = "https://dev-check.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://dev.coasys.id"
 
 [env.dev.triggers]
 crons = ["17 * * * *"]
@@ -57,10 +67,13 @@ migrations_dir = "migrations"
 
 [env.staging]
 name = "coasys-identity-services-staging"
-routes = [{ pattern = "staging.coasys.id/api/*", zone_name = "coasys.id" }]
+routes = [
+  { pattern = "staging.coasys.id/api/*", zone_name = "coasys.id" },
+  { pattern = "staging-check.coasys.id/*", zone_name = "coasys.id" },
+]
 
 # Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
-# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY; optional VOUCH_ADMIN_TOKEN and
+# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY TURNSTILE_SECRET_KEY; optional VOUCH_ADMIN_TOKEN and
 # VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See coasys/ops runbooks/identity-services-keys.md.
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -70,6 +83,11 @@ EMAIL_SENDER = "allowlist"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
 EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
+# The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
+CAPTCHA = "turnstile"
+TURNSTILE_SITE_KEY = "REPLACE_WITH_STAGING_TURNSTILE_SITE_KEY"
+CAPTCHA_PAGE_ORIGIN = "https://staging-check.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://staging.coasys.id"
 
 # Purge expired vouching rows hourly
 [env.staging.triggers]
@@ -86,7 +104,10 @@ migrations_dir = "migrations"
 
 [env.production]
 name = "coasys-identity-services-prod"
-routes = [{ pattern = "coasys.id/api/*", zone_name = "coasys.id" }]
+routes = [
+  { pattern = "coasys.id/api/*", zone_name = "coasys.id" },
+  { pattern = "check.coasys.id/*", zone_name = "coasys.id" },
+]
 
 # Secrets (wrangler secret put --env production): as staging, see coasys/ops deploy/identity-services.md.
 [env.production.vars]
@@ -95,6 +116,11 @@ VOUCH_START_DELAY_MS = "1500"
 EMAIL_SENDER = "http"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_PRODUCTION_EMAIL_FROM"
+# The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
+CAPTCHA = "turnstile"
+TURNSTILE_SITE_KEY = "REPLACE_WITH_PRODUCTION_TURNSTILE_SITE_KEY"
+CAPTCHA_PAGE_ORIGIN = "https://check.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://coasys.id"
 
 [env.production.triggers]
 crons = ["17 * * * *"]

@@ -48,6 +48,7 @@ jobs:
       environment: ${{ steps.resolve.outputs.environment }}
       action: ${{ steps.resolve.outputs.action }}
       base_url: ${{ steps.resolve.outputs.base_url }}
+      captcha_page: ${{ steps.resolve.outputs.captcha_page }}
     steps:
       - id: resolve
         env:
@@ -76,15 +77,16 @@ jobs:
             exit 1
           fi
           case "$environment" in
-            dev) base_url=https://dev.coasys.id ;;
-            staging) base_url=https://staging.coasys.id ;;
-            production) base_url=https://coasys.id ;;
+            dev) base_url=https://dev.coasys.id; captcha_page=https://dev-check.coasys.id ;;
+            staging) base_url=https://staging.coasys.id; captcha_page=https://staging-check.coasys.id ;;
+            production) base_url=https://coasys.id; captcha_page=https://check.coasys.id ;;
             *) echo "::error::unknown environment $environment"; exit 1 ;;
           esac
           {
             echo "environment=$environment"
             echo "action=$action"
             echo "base_url=$base_url"
+            echo "captcha_page=$captcha_page"
           } >>"$GITHUB_OUTPUT"
           echo "$action $REF → $environment ($base_url)" >>"$GITHUB_STEP_SUMMARY"
 
@@ -146,14 +148,11 @@ jobs:
           pnpm exec wrangler deploy --env "$TARGET" \
             --message "${GITHUB_REF_NAME}@${GITHUB_SHA::12} (run ${GITHUB_RUN_ID})"
 
-      # Staging sends EMAIL_SENDER=allowlist, so the email start check mails no one.
+      # The email start check sends no captcha token, so it mails no one in any environment.
       - name: Smoke test
-        run: |
-          if [[ "$TARGET" == staging ]]; then
-            infra/scripts/smoke.sh "$BASE_URL" --email-start
-          else
-            infra/scripts/smoke.sh "$BASE_URL"
-          fi
+        env:
+          SMOKE_CAPTCHA_PAGE: ${{ needs.target.outputs.captcha_page }}
+        run: infra/scripts/smoke.sh "$BASE_URL" --email-start
 
       - name: On failure
         if: failure()

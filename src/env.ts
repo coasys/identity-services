@@ -16,6 +16,12 @@ export interface Env {
   EMAIL_API_STYLE?: string; // 'json' (default) | 'mailgun'
   EMAIL_FROM?: string;
   EMAIL_ALLOWLIST?: string; // staging: comma-separated addresses and @domains
+  // Captcha before email/start: see captcha/provider.ts
+  CAPTCHA?: string; // 'turnstile' | 'off' (development with EMAIL_SENDER=log only); no default
+  TURNSTILE_SITE_KEY?: string; // public
+  TURNSTILE_SECRET_KEY?: string; // secret
+  CAPTCHA_PAGE_ORIGIN?: string; // the widget page's own origin, e.g. https://check.coasys.id
+  CAPTCHA_SITE_ORIGINS?: string; // comma-separated origins that may frame it, e.g. https://coasys.id
 }
 
 export type AppEnv = {

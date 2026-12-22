@@ -1,7 +1,18 @@
 # Local overrides for `wrangler dev`. Copy to .dev.vars (git-ignored);
-# values here replace the [vars] in wrangler.toml. Everything below is optional:
-# wrangler.toml already has working dev values. Never put real secrets in
+# values here replace the [vars] in wrangler.toml. Only CAPTCHA is needed: for the
+# rest wrangler.toml already has working dev values. Never put real secrets in
 # wrangler.toml; staging/production take them from `wrangler secret put`.
+
+# ── Captcha (docs/captcha.md) ───────────────────────────────────────
+# off = no captcha; works only with ENVIRONMENT=development and EMAIL_SENDER=log.
+CAPTCHA=off
+# Or see the widget with Turnstile's public test keys (same limits as off):
+# CAPTCHA=turnstile
+# TURNSTILE_SITE_KEY=1x00000000000000000000AA
+# TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# The page must have another origin than the site: 127.0.0.1 and localhost differ.
+# CAPTCHA_PAGE_ORIGIN=http://127.0.0.1:8787
+# CAPTCHA_SITE_ORIGINS=http://localhost:5173
 
 # ── Vouching (coasys/ops deploy/identity-services.md) ──────────────────────────────────────
 # 32-byte Ed25519 seed, hex. Generate one: openssl rand -hex 32
@@ -29,6 +40,6 @@
 # json (default: Bearer key, JSON body) or mailgun (Basic api:<key>, form body; EMAIL_API_URL
 # is https://api.mailgun.net/v3/<domain>/messages, or api.eu.mailgun.net for the EU region)
 # EMAIL_API_STYLE=json
-# EMAIL_FROM=Coasys <no-reply@example.org>
+# EMAIL_FROM=Coasys ID <no-reply@example.org>
 # Comma-separated addresses or @domains (allowlist only)
 # EMAIL_ALLOWLIST=you@example.org,@example.org

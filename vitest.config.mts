@@ -18,6 +18,8 @@ export default defineConfig({
           VOUCH_ADMIN_TOKEN: 'test-vouch-admin-token',
           VOUCH_START_DELAY_MS: '200',
           EMAIL_SENDER: 'log',
+          // Captcha tests build their own provider; the others run without one
+          CAPTCHA: 'off',
         },
       },
     }),

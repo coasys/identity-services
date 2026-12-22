@@ -1,4 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { purgeCaptcha } from './captcha/check';
+import { captchaPageHost } from './captcha/page';
 import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
@@ -12,6 +14,9 @@ const app = createOpenAPIApp();
 
 app.use('*', loggerMiddleware());
 app.onError(errorHandler);
+
+// The captcha widget page has a host of its own, which serves nothing else.
+app.use('*', captchaPageHost());
 
 const HealthResponseSchema = z
   .object({
@@ -82,8 +87,9 @@ app.doc31('/api/openapi.json', {
 
 export default {
   fetch: app.fetch,
-  // Cron: drop expired checks, unredeemed expired tokens and old send counters.
+  // Cron: drop expired checks, unredeemed expired tokens, old send counters and used captcha tokens.
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(purgeVouching(env));
+    ctx.waitUntil(purgeCaptcha(env));
   },
 };

@@ -1,5 +1,8 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { checkCaptcha } from '../captcha/check';
+import { captchaFromEnv } from '../captcha/config';
+import { CaptchaConfigError, type CaptchaProvider } from '../captcha/provider';
 import type { AppEnv, Env } from '../env';
 import { EmailConfigError, emailSenderFromEnv, type EmailSender } from '../lib/email-sender';
 import { getClientIp, rateLimit } from '../middleware/rate-limit';
@@ -33,7 +36,19 @@ const DidSchema = z
 
 const EmailSchema = z.string().trim().max(254).email().openapi({ example: 'person@example.org' });
 
-const StartBodySchema = z.object({ email: EmailSchema, did: DidSchema }).openapi('VouchStartBody');
+const CaptchaSchema = z
+  .object({
+    token: z.string().min(1).max(2048).openapi({ description: 'The token the widget page posted' }),
+    nonce: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{22,64}$/)
+      .openapi({ description: 'The random nonce the token was made with (base64url, new for each token)' }),
+  })
+  .openapi('CaptchaAnswer');
+
+const StartBodySchema = z
+  .object({ email: EmailSchema, did: DidSchema, captcha: CaptchaSchema.optional() })
+  .openapi('VouchStartBody');
 
 const VerifyBodySchema = z
   .object({
@@ -82,7 +97,7 @@ const json = <T extends z.ZodTypeAny>(schema: T, description: string) => ({
 // ── Helpers ────────────────────────────────────────────────────────
 
 const unavailable = (c: Context<AppEnv>, e: unknown) => {
-  if (e instanceof VouchUnavailableError || e instanceof EmailConfigError) {
+  if (e instanceof VouchUnavailableError || e instanceof EmailConfigError || e instanceof CaptchaConfigError) {
     console.error(JSON.stringify({ level: 'error', msg: 'vouch unavailable', error: e.message }));
     return c.json({ error: 'vouch-unavailable' }, 503);
   }
@@ -120,11 +135,16 @@ const startRoute = createRoute({
   tags: ['Vouch'],
   summary: 'Send an email check code',
   description:
-    'Sends a 6-digit code, valid 30 minutes, to the address. Always answers 202 after the same fixed delay, for every address, so the answer does not tell whether the address vouches an identity.',
+    'Sends a 6-digit code, valid 30 minutes, to the address. Needs a captcha token, checked before anything else. With a good one it always answers 202 after the same fixed delay, for every address, so the answer does not tell whether the address vouches an identity.',
   request: { body: { content: { 'application/json': { schema: StartBodySchema } }, required: true } },
   responses: {
     202: json(EmptySchema, 'A code is on its way (if the address exists)'),
-    503: json(VouchErrorSchema, 'Vouching or mail is not configured'),
+    400: json(VouchErrorSchema, '`captcha-required`: no captcha token'),
+    403: json(VouchErrorSchema, '`captcha-invalid`: the token is forged, expired, used, or for another DID; get a new one'),
+    503: json(
+      VouchErrorSchema,
+      '`captcha-unavailable`: the captcha provider does not answer, try again later; `vouch-unavailable`: vouching, mail or the captcha is not configured',
+    ),
   },
 });
 
@@ -190,26 +210,36 @@ const removeRoute = createRoute({
 
 /**
  * The vouching routes, mounted at `/api/vouch`. `senderFor` builds the
- * mail sender from the environment (`EMAIL_SENDER`); tests pass their own.
+ * mail sender from the environment (`EMAIL_SENDER`), `captchaFor` the captcha
+ * provider (`CAPTCHA`); tests pass their own.
  */
 export function createVouchRoutes(
   senderFor: (env: Env) => EmailSender = emailSenderFromEnv,
+  captchaFor: (env: Env) => CaptchaProvider | null = captchaFromEnv,
 ) {
   const routes = createOpenAPIApp();
 
   routes.use('/email/*', vouchEmailRateLimit);
 
   routes.openapi(startRoute, async (c) => {
-    const started = Date.now();
-    const { email, did } = c.req.valid('json');
+    const { email, did, captcha } = c.req.valid('json');
     let config: VouchConfig;
     let sender: EmailSender;
+    let provider: CaptchaProvider | null;
     try {
       config = await vouchConfig(c.env);
       sender = senderFor(c.env);
+      provider = captchaFor(c.env);
     } catch (e) {
       return unavailable(c, e);
     }
+    // Before anything that depends on the address: a refusal here says nothing about it.
+    const refusal = await checkCaptcha(c.env, provider, captcha, did);
+    if (refusal === 'captcha-required') return c.json({ error: refusal }, 400);
+    if (refusal === 'captcha-invalid') return c.json({ error: refusal }, 403);
+    if (refusal) return c.json({ error: refusal }, 503);
+
+    const started = Date.now();
     // The same steps for every address; the mail goes out after the answer.
     const mail = await new VouchService(c.env, config).start(email, did);
     if (mail) {
