@@ -35,6 +35,11 @@ export const TOKEN_TTL_MS = 30 * 60 * 1000;
 export const MAX_TRIES = 5;
 /** Codes sent to one address per hour; past it `start` still answers 202 and sends nothing. */
 export const MAX_SENDS_PER_HOUR = 5;
+/** Codes sent in total per hour unless `VOUCH_MAX_SENDS_PER_HOUR` sets another: it bounds what the
+ * mail account pays for when many addresses are asked for. Past it `start` answers as above. */
+export const DEFAULT_MAX_SENDS_TOTAL_PER_HOUR = 100;
+/** The `vouch_sends` row that counts every send; an address's row key is a hex HMAC, never this. */
+const ALL_SENDS = 'all';
 const HOUR_MS = 60 * 60 * 1000;
 /** `email/start` answers after this delay unless `VOUCH_START_DELAY_MS` sets another. */
 export const DEFAULT_START_DELAY_MS = 1500;
@@ -53,6 +58,8 @@ export interface VouchConfig {
   storeCredentials: string[];
   adminToken: string | null;
   startDelayMs: number;
+  /** Codes mailed in total per hour. */
+  maxSendsPerHour: number;
 }
 
 const keyCache = new Map<string, Promise<VouchingKey>>();
@@ -85,6 +92,7 @@ export async function vouchConfig(env: Env): Promise<VouchConfig> {
     throw new VouchUnavailableError((e as Error).message);
   }
   const delay = Number(env.VOUCH_START_DELAY_MS ?? DEFAULT_START_DELAY_MS);
+  const total = Number(env.VOUCH_MAX_SENDS_PER_HOUR ?? DEFAULT_MAX_SENDS_TOTAL_PER_HOUR);
   return {
     secret: env.VOUCH_SECRET!,
     key,
@@ -93,6 +101,7 @@ export async function vouchConfig(env: Env): Promise<VouchConfig> {
     ),
     adminToken: env.VOUCH_ADMIN_TOKEN || null,
     startDelayMs: Number.isFinite(delay) && delay >= 0 ? delay : DEFAULT_START_DELAY_MS,
+    maxSendsPerHour: Number.isInteger(total) && total >= 0 ? total : DEFAULT_MAX_SENDS_TOTAL_PER_HOUR,
   };
 }
 
@@ -193,20 +202,9 @@ export class VouchService {
     const now = this.now();
     const addr = await emailHmac(this.config.secret, email);
 
-    const [sends] = await this.db
-      .insert(vouchSends)
-      .values({ emailHmac: addr, windowStart: now, count: 1 })
-      .onConflictDoUpdate({
-        target: vouchSends.emailHmac,
-        set: {
-          count: sql`CASE WHEN ${vouchSends.windowStart} <= ${now - HOUR_MS} THEN 1 ELSE ${vouchSends.count} + 1 END`,
-          windowStart: sql`CASE WHEN ${vouchSends.windowStart} <= ${now - HOUR_MS} THEN ${now} ELSE ${vouchSends.windowStart} END`,
-        },
-      })
-      .returning({ count: vouchSends.count });
-    if (!sends || sends.count > MAX_SENDS_PER_HOUR) {
-      return null;
-    }
+    // The address's own cap first, so an address past it does not count against the total.
+    if ((await this.countSend(addr, now)) > MAX_SENDS_PER_HOUR) return null;
+    if ((await this.countSend(ALL_SENDS, now)) > this.config.maxSendsPerHour) return null;
 
     const code = newCode();
     const hash = await codeHash(this.config.secret, addr, did, code);
@@ -219,6 +217,23 @@ export class VouchService {
         set: { codeHash: hash, tries: 0, expiresAt: now + CODE_TTL_MS },
       });
     return { to: email.trim(), code };
+  }
+
+  /** Counts one send in the hourly window of `key` (an address's HMAC, or every send) and answers
+   * the count in the window, this one included; in one statement, so parallel sends cannot pass. */
+  private async countSend(key: string, now: number): Promise<number> {
+    const [sends] = await this.db
+      .insert(vouchSends)
+      .values({ emailHmac: key, windowStart: now, count: 1 })
+      .onConflictDoUpdate({
+        target: vouchSends.emailHmac,
+        set: {
+          count: sql`CASE WHEN ${vouchSends.windowStart} <= ${now - HOUR_MS} THEN 1 ELSE ${vouchSends.count} + 1 END`,
+          windowStart: sql`CASE WHEN ${vouchSends.windowStart} <= ${now - HOUR_MS} THEN ${now} ELSE ${vouchSends.windowStart} END`,
+        },
+      })
+      .returning({ count: vouchSends.count });
+    return sends?.count ?? Number.POSITIVE_INFINITY;
   }
 
   /** Checks `code`; a right one gives a one-use token for `did`. */
