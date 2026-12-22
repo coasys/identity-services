@@ -118,7 +118,9 @@ POST /api/vouch/email/start
 | `503 {"error":"vouch-unavailable"}` | The service is not configured. |
 | `429 {"error":{"code":"RATE_LIMITED",…}}` | Wait for `Retry-After` seconds. |
 
-After **every** `email/start`, whatever the answer, the token is gone: a new one needs a new nonce and a new `init`.
+After **every** `email/start`, whatever the answer, the site drops the token: the next one needs a new nonce and a new `init`.
+This is a rule for the site, not a promise of the server. The server spends a token when Cloudflare has accepted it; a
+`400`, a `429` or a `503 captcha-unavailable` leaves it unspent until it is 300 seconds old.
 That includes "Send a new code" and "Change email", so the code screen needs the frame too. `email/verify` needs no captcha.
 
 ### What the person sees
