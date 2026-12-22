@@ -8,11 +8,9 @@
 #   2. GET /api/vouch/key answers {keyId: "did:key:" + publicKeyMultibase} with
 #      an Ed25519 multikey (z6Mk…) that is NOT the public dev/test key.
 #   3. With --email-start: POST /api/vouch/email/start answers 202, which
-#      proves the mail sender is configured, not that a mail is delivered: the
-#      202 comes before and whatever the delivery. With EMAIL_SENDER "allowlist"
-#      or "log" no mail leaves (the address is on no allow-list). With
-#      EMAIL_SENDER "http" the call goes to the real mail API (to
-#      smoke-test@example.invalid) and uses one send of the hourly total cap.
+#      proves the mail sender is configured. Use it only where EMAIL_SENDER is
+#      "allowlist" or "log" (staging/dev): the address used is not on any
+#      allow-list, so no mail leaves; in production it would be sent.
 #
 # Retries each check for up to SMOKE_TIMEOUT seconds (default 90), since a new
 # deployment can take a moment to reach every edge.
