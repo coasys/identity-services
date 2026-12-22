@@ -1,7 +1,7 @@
 import type { EmailMessage } from '../lib/email-sender';
 
 /**
- * The mail with the code, in the look of coasys.id: lavender on indigo, and indigo on a pale page.
+ * The mail with the code, in the look of coasys.id: the code on deep mint, on navy or on a pale page.
  *
  * Mail clients keep only simple HTML: tables, inline styles, no script. The light colours are
  * inline, so a client that drops the `<style>` block still shows a readable mail; the block adds
@@ -13,12 +13,12 @@ const FONT = "'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',Roboto,He
 const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,monospace";
 
 const DARK = `@media (prefers-color-scheme:dark){
-.page{background:#131533!important}
+.page{background:#0d0f26!important}
 .card{background:#1b1e45!important;border-color:#373b63!important}
 .text{color:#ffffff!important}
 .muted,.muted a{color:#c7c9dc!important}
-.accent{color:#b8c3ff!important}
-.code{background:#131533!important;border-color:#b8c3ff!important;color:#ffffff!important}
+.accent{color:#4fd6a0!important}
+.code{background:#4fd6a0!important;color:#131533!important}
 }`;
 
 function html(code: string): string {
@@ -32,15 +32,15 @@ function html(code: string): string {
 <title>Your Coasys ID code</title>
 <style>${DARK}</style>
 </head>
-<body class="page" style="margin:0;padding:0;background:#f1f2fa">
-<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f1f2fa">
+<body class="page" style="margin:0;padding:0;background:#f0f6f3">
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f0f6f3">
 <tr><td align="center" style="padding:40px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px">
-<tr><td class="text" style="padding:0 4px 20px;font-family:${FONT};font-size:24px;font-weight:700;letter-spacing:-0.5px;color:#1b1d2a">coasys<span class="accent" style="padding-left:6px;font-size:16px;letter-spacing:0;color:#4a4f8a">ID</span></td></tr>
-<tr><td class="card" style="padding:32px 28px;background:#ffffff;border:1px solid #d9dbef;border-radius:18px">
-<h1 class="text" style="margin:0 0 20px;font-family:${FONT};font-size:26px;line-height:1.2;font-weight:400;color:#1b1d2a">Here is your code</h1>
+<tr><td class="text" style="padding:0 4px 20px;font-family:${FONT};font-size:24px;font-weight:700;letter-spacing:-0.5px;color:#131533">coasys<span class="accent" style="padding-left:6px;font-size:16px;letter-spacing:0;color:#12704c">ID</span></td></tr>
+<tr><td class="card" style="padding:32px 28px;background:#ffffff;border:1px solid #d3e4dc;border-radius:18px">
+<h1 class="text" style="margin:0 0 20px;font-family:${FONT};font-size:26px;line-height:1.2;font-weight:400;color:#131533">Here is your code</h1>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr><td class="code" align="center" style="padding:20px 8px;background:#f1f2fa;border:2px solid #4a4f8a;border-radius:12px;font-family:${MONO};font-size:36px;line-height:1;font-weight:700;letter-spacing:8px;color:#1b1d2a">${code}</td></tr>
+<tr><td class="code" align="center" style="padding:20px 8px;background:#4fd6a0;border-radius:12px;font-family:${MONO};font-size:36px;line-height:1;font-weight:700;letter-spacing:8px;color:#131533">${code}</td></tr>
 </table>
 <p class="muted" style="margin:20px 0 0;font-family:${FONT};font-size:16px;line-height:1.5;color:#555a6b">Type it on the page you came from. It works for 30 minutes.</p>
 </td></tr>
