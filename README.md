@@ -47,7 +47,7 @@ migrations/               D1 SQL migrations (drizzle-kit output)
 wrangler.toml             one Worker, envs dev, staging and production
 .github/workflows/        ci.yml, deploy.yml (staging from `staging`, production from `main`)
 infra/scripts/smoke.sh    post-deploy smoke test
-docs/runbook.md           deploys, rollback, secrets, rotations
+(no docs/ folder)         deploys, rollback, secrets, rotations: https://github.com/coasys/ops/blob/main/deploy/identity-services.md
 ```
 
 ## Vouching
@@ -75,6 +75,6 @@ An email check that vouches one identity per address. The identity store admits 
 
 ## Deploying
 
-Each environment follows one branch: `dev`, `staging`, `main` (production). Pull requests target `dev`. The dev host fetches `dev` itself; a push to `staging` or `main` starts the deploy workflow. Each run of it runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.
+Each environment follows one branch: `dev`, `staging`, `main` (production). Pull requests target `dev`. The dev host fetches `dev` itself; a push to `staging` or `main` starts the deploy workflow. Each run of it runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets and rollback are in https://github.com/coasys/ops/blob/main/deploy/identity-services.md. Key and credential rotations are in https://github.com/coasys/ops/blob/main/runbooks/identity-services-keys.md.
 
 Before the first deploy, create each D1 database (`wrangler d1 create ...`) and replace the `REPLACE_WITH_*` placeholders in `wrangler.toml` (the deploy refuses while any remain for its environment). Secrets are set with `wrangler secret put <NAME> --env <env>`; none are stored in the repo.

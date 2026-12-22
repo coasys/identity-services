@@ -33,7 +33,7 @@ EMAIL_SENDER = "log"
 name = "coasys-identity-services-dev"
 routes = [{ pattern = "dev.coasys.id/api/*", zone_name = "coasys.id" }]
 
-# Secrets (wrangler secret put --env dev): as staging, see docs/runbook.md. Dev keys
+# Secrets (wrangler secret put --env dev): as staging, see coasys/ops deploy/identity-services.md. Dev keys
 # and mail settings may be made by the team; staging and production ones only by
 # the humans who hold them.
 [env.dev.vars]
@@ -61,7 +61,7 @@ routes = [{ pattern = "staging.coasys.id/api/*", zone_name = "coasys.id" }]
 
 # Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
 # VOUCH_STORE_CREDENTIAL EMAIL_API_KEY; optional VOUCH_ADMIN_TOKEN and
-# VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See docs/runbook.md.
+# VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See coasys/ops runbooks/identity-services-keys.md.
 [env.staging.vars]
 ENVIRONMENT = "staging"
 VOUCH_START_DELAY_MS = "1500"
@@ -88,7 +88,7 @@ migrations_dir = "migrations"
 name = "coasys-identity-services-prod"
 routes = [{ pattern = "coasys.id/api/*", zone_name = "coasys.id" }]
 
-# Secrets (wrangler secret put --env production): as staging, see docs/runbook.md.
+# Secrets (wrangler secret put --env production): as staging, see coasys/ops deploy/identity-services.md.
 [env.production.vars]
 ENVIRONMENT = "production"
 VOUCH_START_DELAY_MS = "1500"

@@ -19,7 +19,7 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 - Tests run in workerd through `@cloudflare/vitest-pool-workers`; import `cloudflare:test` for `env`, `SELF`, `createExecutionContext`.
 
 ## Vouching
-Routes, tables, mail and config are in README.md ("Vouching"); operations in `docs/runbook.md`. Code is in `src/vouch/`. The `/api/vouch/...` paths are a contract with WE custody and ad4m: do not rename them. Notes must stay byte-compatible with the Rust core; `src/vouch/test-vectors.ts` holds its output. `VOUCH_SECRET` must never be rotated.
+Routes, tables, mail and config are in README.md ("Vouching"); operations in https://github.com/coasys/ops/blob/main/deploy/identity-services.md and https://github.com/coasys/ops/blob/main/runbooks/identity-services-keys.md. Code is in `src/vouch/`. The `/api/vouch/...` paths are a contract with WE custody and ad4m: do not rename them. Notes must stay byte-compatible with the Rust core; `src/vouch/test-vectors.ts` holds its output. `VOUCH_SECRET` must never be rotated.
 
 ## Gotchas
 - The Worker serves no HTML and loads no script from another origin: a phone keeps its master key on `coasys.id`. Do not add a docs page (`/api/docs`) that loads a CDN script.

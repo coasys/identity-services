@@ -3,7 +3,7 @@
 # wrangler.toml already has working dev values. Never put real secrets in
 # wrangler.toml; staging/production take them from `wrangler secret put`.
 
-# ── Vouching (docs/runbook.md) ──────────────────────────────────────
+# ── Vouching (coasys/ops deploy/identity-services.md) ──────────────────────────────────────
 # 32-byte Ed25519 seed, hex. Generate one: openssl rand -hex 32
 # The default in wrangler.toml is the identity store's public TEST key.
 # VOUCH_SIGNING_KEY=

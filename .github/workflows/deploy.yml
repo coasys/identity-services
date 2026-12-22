@@ -1,13 +1,13 @@
 name: Deploy
 
 # One branch per environment, as in ad4m and WE:
-# Dev:        every push to `dev`. The dev host fetches it itself (docs/runbook.md, "Deploy");
+# Dev:        every push to `dev`. The dev host fetches it itself (coasys/ops deploy/identity-services.md, "Deploy");
 #             this workflow does not run. A manual run with environment=dev targets Cloudflare.
 # Staging:    every push to `staging`.
 # Production: every push to `main`. The merge to `main` is the release decision.
 # Each deploy runs CI first, applies D1 migrations, deploys the Worker and
 # runs infra/scripts/smoke.sh against it.
-# Rollback:   run this workflow by hand with action=rollback (see docs/runbook.md).
+# Rollback:   run this workflow by hand with action=rollback (see coasys/ops deploy/identity-services.md).
 
 on:
   push:
@@ -116,7 +116,7 @@ jobs:
         run: |
           left="$(awk -v env="$TARGET" '/^\[/ { insec = ($0 ~ ("^\\[\\[?env\\." env "[].]")) } insec && /REPLACE_WITH_/ { print FILENAME ":" FNR ": " $0 }' wrangler.toml)"
           if [[ -n "$left" ]]; then
-            echo "::error::wrangler.toml still has placeholders for $TARGET (docs/runbook.md, 'First setup'):"
+            echo "::error::wrangler.toml still has placeholders for $TARGET (coasys/ops deploy/identity-services.md, 'First setup'):"
             echo "$left"
             exit 1
           fi
@@ -161,7 +161,7 @@ jobs:
           {
             echo "### Deploy to $TARGET failed"
             echo "If the Worker was deployed but the smoke test failed, roll back:"
-            echo "run this workflow with environment=$TARGET, action=rollback (docs/runbook.md)."
+            echo "run this workflow with environment=$TARGET, action=rollback (coasys/ops deploy/identity-services.md)."
           } >>"$GITHUB_STEP_SUMMARY"
 
   rollback:

@@ -74,7 +74,7 @@ retry "GET /api/health" check_health
 retry "GET /api/vouch/key" check_key
 key="$(jq -r .publicKeyMultibase "$body")"
 if [[ "$key" == "$DEV_MULTIKEY" && "${SMOKE_ALLOW_DEV_KEY:-}" != 1 ]]; then
-  echo "FAIL vouching key is the public dev/test key; set VOUCH_SIGNING_KEY (see docs/runbook.md)" >&2
+  echo "FAIL vouching key is the public dev/test key; set VOUCH_SIGNING_KEY (see coasys/ops runbooks/identity-services-keys.md)" >&2
   exit 1
 fi
 echo "     vouching key $key"
