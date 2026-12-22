@@ -40,6 +40,6 @@ CAPTCHA=off
 # json (default: Bearer key, JSON body) or mailgun (Basic api:<key>, form body; EMAIL_API_URL
 # is https://api.mailgun.net/v3/<domain>/messages, or api.eu.mailgun.net for the EU region)
 # EMAIL_API_STYLE=json
-# EMAIL_FROM=Coasys <no-reply@example.org>
+# EMAIL_FROM=Coasys ID <no-reply@example.org>
 # Comma-separated addresses or @domains (allowlist only)
 # EMAIL_ALLOWLIST=you@example.org,@example.org

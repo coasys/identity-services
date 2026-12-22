@@ -32,7 +32,7 @@ Workflows: `.github/workflows/ci.yml` (lint, typecheck, tests, gitleaks) and
    - `EMAIL_API_STYLE` (optional): `json` (the default) or `mailgun`. With `mailgun`, `EMAIL_API_URL` is
      `https://api.mailgun.net/v3/<domain>/messages` (`api.eu.mailgun.net` for the EU region), `EMAIL_API_KEY` is the
      Mailgun API key, and the request is a form with `Authorization: Basic base64("api:<key>")`.
-   - `EMAIL_FROM`: a sender address the provider has verified.
+   - `EMAIL_FROM`: `Coasys ID <address>`, with an address the provider has verified. The name is what people see in their inbox.
    - `EMAIL_ALLOWLIST` (staging only): comma-separated addresses or `@domains`.
      Staging mails only these; every other address still gets `202` and no mail.
 
