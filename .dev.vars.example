@@ -18,20 +18,6 @@
 # Fixed answer time of POST /api/vouch/email/start, in ms (default 1500, below 30000)
 # VOUCH_START_DELAY_MS=1500
 
-# ── Hosting index (docs/runbook.md) ─────────────────────────────────
-# 32-byte Ed25519 seed, base64url. Generate one: openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
-# The default in wrangler.toml is a public TEST seed.
-# INDEX_SIGNING_KEY=
-# Shared store base URL and the multikeys its heads are signed with (comma-separated)
-# STORE_URL=http://localhost:8788
-# STORE_HEAD_KEYS=
-# Origins allowed CORS on GET /v1/index/hosts (comma-separated)
-# INDEX_APP_ORIGINS=http://localhost:3100
-# 'false' turns off the free-access listing rule
-# CLOSED_BETA_FREE=true
-# 'staging' lists hosts from allowlist.staging.ts instead of the production list
-# INDEX_ALLOWLIST=staging
-
 # ── Mail ────────────────────────────────────────────────────────────
 # log = write mails (codes included) to the worker log; http = send via an
 # HTTP email API; allowlist = http, but only to EMAIL_ALLOWLIST.

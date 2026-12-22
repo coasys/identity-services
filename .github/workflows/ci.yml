@@ -38,9 +38,6 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Allow-list checks
-        run: pnpm exec vitest run src/hosting-index/allowlist.test.ts
-
       - name: Connect registry checks
         run: pnpm exec vitest run src/connect/registry.test.ts
 

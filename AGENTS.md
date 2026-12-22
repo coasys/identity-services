@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## What this is
-One Cloudflare Worker serving the identity stack's public services: email check and vouching, the hosting index, the Connect app registry, later account records. It answers on `api.coasys.app` (production) and `api-staging.coasys.app` (staging).
+One Cloudflare Worker serving the identity stack's public services: email check and vouching, the Connect app registry, later account records. The host directory is not here: it is the hosting index (coasys/adam-executor-index). It answers on `api.coasys.app` (production) and `api-staging.coasys.app` (staging).
 
 It is not a user-account service for executors, not billing, and not executor provisioning.
 
@@ -21,11 +21,8 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 ## Vouching
 Routes, tables, mail and config are in README.md ("Vouching"); operations in `docs/runbook.md`. Code is in `src/vouch/`. The `/api/vouch/...` paths are a contract with WE custody and ad4m: do not rename them. Notes must stay byte-compatible with the Rust core; `src/vouch/test-vectors.ts` holds its output. `VOUCH_SECRET` must never be rotated.
 
-## Hosting index
-Code is in `src/hosting-index/`; routes, tables and config are in README.md ("Hosting index"), operations in `docs/runbook.md` §8. The `/v1/index/...` paths are a contract with ad4m (`hosting/index_client.rs`) and WE's host list: do not rename them. The allow lists (`allowlist.ts`, `allowlist.staging.ts`) change only by a code-owner-reviewed commit (`.github/CODEOWNERS`); `allowlist.test.ts` runs as its own CI step. `src/hosting-index/fixtures.ts` holds the test world (fake store, signers, app). Tests reset the index tables with `resetIndexTables()`.
-
 ## Connect app registry
-Code is in `src/connect/`; the route and rules are in README.md ("Connect app registry"), operations in `docs/runbook.md` §9. `/v1/connect/apps/{appId}` is a contract with ad4m's Connect checks and the WE Connect frame. `registry.ts` and `registry.staging.ts` change only by a code-owner-reviewed commit; `registry.test.ts` runs as its own CI step.
+Code is in `src/connect/`; the route and rules are in README.md ("Connect app registry"), operations in `docs/runbook.md` §8. `/v1/connect/apps/{appId}` is a contract with ad4m's Connect checks and the WE Connect frame. `registry.ts` and `registry.staging.ts` change only by a code-owner-reviewed commit (`.github/CODEOWNERS`); `registry.test.ts` runs as its own CI step.
 
 ## Gotchas
 - Deploys: staging from `main`, production by tag `v*`, both through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.

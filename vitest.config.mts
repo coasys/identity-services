@@ -18,12 +18,6 @@ export default defineConfig({
           VOUCH_ADMIN_TOKEN: 'test-vouch-admin-token',
           VOUCH_START_DELAY_MS: '200',
           EMAIL_SENDER: 'log',
-          // Hosting index: a fixed test seed, a fake store, and the app origins the tests use
-          INDEX_SIGNING_KEY: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
-          STORE_URL: 'https://store.test',
-          STORE_HEAD_KEYS: '',
-          INDEX_APP_ORIGINS: 'https://app.coasys.test,https://coasys.test',
-          CLOSED_BETA_FREE: 'true',
         },
       },
     }),
