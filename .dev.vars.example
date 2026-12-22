@@ -1,0 +1,34 @@
+# Local overrides for `wrangler dev`. Copy to .dev.vars (git-ignored);
+# values here replace the [vars] in wrangler.toml. Everything below is optional:
+# wrangler.toml already has working dev values. Never put real secrets in
+# wrangler.toml; staging/production take them from `wrangler secret put`.
+
+# ── Vouching (coasys/ops deploy/identity-services.md) ──────────────────────────────────────
+# 32-byte Ed25519 seed, hex. Generate one: openssl rand -hex 32
+# The default in wrangler.toml is the identity store's public TEST key.
+# VOUCH_SIGNING_KEY=
+# HMAC key for email addresses, at least 32 characters: openssl rand -base64 48
+# VOUCH_SECRET=
+# Bearer the identity store sends to POST /api/vouch/redeem and DELETE /api/vouch/{did}
+# VOUCH_STORE_CREDENTIAL=
+# The old store bearer, still accepted while the store switches (rotation only)
+# VOUCH_STORE_CREDENTIAL_PREVIOUS=
+# Optional operator bearer for DELETE /api/vouch/{did} (unset = store only)
+# VOUCH_ADMIN_TOKEN=
+# Fixed answer time of POST /api/vouch/email/start, in ms (default 1500, below 30000)
+# VOUCH_START_DELAY_MS=1500
+
+# ── Mail ────────────────────────────────────────────────────────────
+# log = write mails (codes included) to the worker log; http = send via an
+# HTTP email API; allowlist = http, but only to EMAIL_ALLOWLIST.
+# EMAIL_SENDER=log
+# HTTP API that takes POST {from, to: [address], subject, text} with
+# "Authorization: Bearer EMAIL_API_KEY" (e.g. https://api.resend.com/emails)
+# EMAIL_API_URL=
+# EMAIL_API_KEY=
+# json (default: Bearer key, JSON body) or mailgun (Basic api:<key>, form body; EMAIL_API_URL
+# is https://api.mailgun.net/v3/<domain>/messages, or api.eu.mailgun.net for the EU region)
+# EMAIL_API_STYLE=json
+# EMAIL_FROM=Coasys <no-reply@example.org>
+# Comma-separated addresses or @domains (allowlist only)
+# EMAIL_ALLOWLIST=you@example.org,@example.org

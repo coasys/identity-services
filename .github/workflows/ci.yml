@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev, staging, main]
   pull_request:
   # The deploy workflow runs CI first and deploys only when it passes.
   workflow_call:
@@ -61,7 +61,8 @@ jobs:
           tar xzf gitleaks.tgz gitleaks
           ./gitleaks version
 
-      # Whole history: a secret removed in a later commit is still leaked.
-      # Allowlisted public test values live in .gitleaks.toml.
+      # The whole history of the commit under test: a secret removed in a later commit is
+      # still leaked. Only HEAD's history, not every fetched branch: each branch's own
+      # .gitleaks.toml allowlists the public test values its commits add.
       - name: Scan
-        run: ./gitleaks git --no-banner --redact --config .gitleaks.toml --exit-code 1 .
+        run: ./gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts=HEAD --exit-code 1 .

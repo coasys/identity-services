@@ -1,0 +1,217 @@
+name: Deploy
+
+# One branch per environment, as in ad4m and WE:
+# Dev:        every push to `dev`. The dev host fetches it itself (coasys/ops deploy/identity-services.md, "Deploy");
+#             this workflow does not run. A manual run with environment=dev targets Cloudflare.
+# Staging:    every push to `staging`.
+# Production: every push to `main`. The merge to `main` is the release decision.
+# Each deploy runs CI first, applies D1 migrations, deploys the Worker and
+# runs infra/scripts/smoke.sh against it.
+# Rollback:   run this workflow by hand with action=rollback (see coasys/ops deploy/identity-services.md).
+
+on:
+  push:
+    branches: [staging, main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: staging
+        type: choice
+        options: [dev, staging, production]
+      action:
+        description: deploy = test, migrate, deploy, smoke test the selected ref; rollback = return the Worker to an earlier version
+        required: true
+        default: deploy
+        type: choice
+        options: [deploy, rollback]
+      version_id:
+        description: Rollback only — Worker version ID (wrangler deployments list --env …); empty = the previous version
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # One deploy or rollback per environment at a time; never cancel one midway.
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref == 'refs/heads/main' && 'production' || 'staging') }}
+  cancel-in-progress: false
+
+jobs:
+  target:
+    name: Resolve target
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.resolve.outputs.environment }}
+      action: ${{ steps.resolve.outputs.action }}
+      base_url: ${{ steps.resolve.outputs.base_url }}
+    steps:
+      - id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_ACTION: ${{ inputs.action }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            environment="$INPUT_ENVIRONMENT"
+            action="$INPUT_ACTION"
+          elif [[ "$REF" == refs/heads/main ]]; then
+            environment=production
+            action=deploy
+          elif [[ "$REF" == refs/heads/staging ]]; then
+            environment=staging
+            action=deploy
+          else
+            echo "::error::no environment deploys from $REF"
+            exit 1
+          fi
+          # Production code comes only from main.
+          # A rollback runs the workflow file of the chosen ref with the production secrets: main only.
+          if [[ "$environment" == production && "$REF" != refs/heads/main ]]; then
+            echo "::error::production deploys and rollbacks run only from main (got $REF); pick main under 'Use workflow from'"
+            exit 1
+          fi
+          case "$environment" in
+            dev) base_url=https://dev.coasys.id ;;
+            staging) base_url=https://staging.coasys.id ;;
+            production) base_url=https://coasys.id ;;
+            *) echo "::error::unknown environment $environment"; exit 1 ;;
+          esac
+          {
+            echo "environment=$environment"
+            echo "action=$action"
+            echo "base_url=$base_url"
+          } >>"$GITHUB_OUTPUT"
+          echo "$action $REF → $environment ($base_url)" >>"$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: target
+    if: needs.target.outputs.action == 'deploy'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy ${{ needs.target.outputs.environment }}
+    needs: [target, ci]
+    if: needs.target.outputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.target.outputs.environment }}
+      url: ${{ needs.target.outputs.base_url }}
+    env:
+      TARGET: ${{ needs.target.outputs.environment }}
+      BASE_URL: ${{ needs.target.outputs.base_url }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # wrangler.toml ships REPLACE_WITH_… placeholders for the operator to fill
+      # (D1 IDs, mail settings). Refuse to deploy an environment that still has any.
+      - name: Check the environment's wrangler config is filled in
+        run: |
+          left="$(awk -v env="$TARGET" '/^\[/ { insec = ($0 ~ ("^\\[\\[?env\\." env "[].]")) } insec && /REPLACE_WITH_/ { print FILENAME ":" FNR ": " $0 }' wrangler.toml)"
+          if [[ -n "$left" ]]; then
+            echo "::error::wrangler.toml still has placeholders for $TARGET (coasys/ops deploy/identity-services.md, 'First setup'):"
+            echo "$left"
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Migrations are forward-only and must stay compatible with the Worker
+      # version still serving until the deploy below lands (and with the one a
+      # rollback would return to).
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler d1 migrations apply DB --env "$TARGET" --remote
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm exec wrangler deploy --env "$TARGET" \
+            --message "${GITHUB_REF_NAME}@${GITHUB_SHA::12} (run ${GITHUB_RUN_ID})"
+
+      # Staging sends EMAIL_SENDER=allowlist, so the email start check mails no one.
+      - name: Smoke test
+        run: |
+          if [[ "$TARGET" == staging ]]; then
+            infra/scripts/smoke.sh "$BASE_URL" --email-start
+          else
+            infra/scripts/smoke.sh "$BASE_URL"
+          fi
+
+      - name: On failure
+        if: failure()
+        run: |
+          {
+            echo "### Deploy to $TARGET failed"
+            echo "If the Worker was deployed but the smoke test failed, roll back:"
+            echo "run this workflow with environment=$TARGET, action=rollback (coasys/ops deploy/identity-services.md)."
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  rollback:
+    name: Roll back ${{ needs.target.outputs.environment }}
+    needs: target
+    if: needs.target.outputs.action == 'rollback'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.target.outputs.environment }}
+      url: ${{ needs.target.outputs.base_url }}
+    env:
+      TARGET: ${{ needs.target.outputs.environment }}
+      BASE_URL: ${{ needs.target.outputs.base_url }}
+      VERSION_ID: ${{ inputs.version_id }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Recent deployments
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler deployments list --env "$TARGET"
+
+      # Returns the Worker code (and its vars) to an earlier version. It does not
+      # undo D1 migrations or change secrets.
+      - name: Roll back the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          args=(--env "$TARGET" --yes --message "rollback by ${GITHUB_ACTOR} (run ${GITHUB_RUN_ID})")
+          if [[ -n "$VERSION_ID" ]]; then
+            if [[ ! "$VERSION_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+              echo "::error::version_id must be a Worker version ID (a UUID)"
+              exit 1
+            fi
+            pnpm exec wrangler rollback "$VERSION_ID" "${args[@]}"
+          else
+            pnpm exec wrangler rollback "${args[@]}"
+          fi
+
+      - name: Smoke test
+        run: infra/scripts/smoke.sh "$BASE_URL"
