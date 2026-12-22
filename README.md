@@ -45,7 +45,7 @@ src/middleware/           error handler, request logger, rate limiter
 src/test-setup.ts         applies migrations/ to the test D1
 migrations/               D1 SQL migrations (drizzle-kit output)
 wrangler.toml             one Worker, envs dev, staging and production
-.github/workflows/        ci.yml, deploy.yml (dev by hand, staging from main, production by v* tag)
+.github/workflows/        ci.yml, deploy.yml (staging from `staging`, production from `main`)
 infra/scripts/smoke.sh    post-deploy smoke test
 docs/runbook.md           deploys, rollback, secrets, rotations
 ```
@@ -73,6 +73,6 @@ An email check that vouches one identity per address. The identity store admits 
 
 ## Deploying
 
-Dev deploys when the workflow runs by hand with `environment=dev`; staging deploys on every push to `main`; production deploys on a pushed tag `v*`. Each deploy runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.
+Each environment follows one branch: `dev`, `staging`, `main` (production). Pull requests target `dev`. The dev host fetches `dev` itself; a push to `staging` or `main` starts the deploy workflow. Each run of it runs CI, applies D1 migrations, deploys and smoke-tests (`.github/workflows/deploy.yml`). The same workflow rolls back by hand. First setup, secrets, rollback and rotations are in `docs/runbook.md`.
 
 Before the first deploy, create each D1 database (`wrangler d1 create ...`) and replace the `REPLACE_WITH_*` placeholders in `wrangler.toml` (the deploy refuses while any remain for its environment). Secrets are set with `wrangler secret put <NAME> --env <env>`; none are stored in the repo.

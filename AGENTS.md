@@ -22,7 +22,7 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 Routes, tables, mail and config are in README.md ("Vouching"); operations in `docs/runbook.md`. Code is in `src/vouch/`. The `/api/vouch/...` paths are a contract with WE custody and ad4m: do not rename them. Notes must stay byte-compatible with the Rust core; `src/vouch/test-vectors.ts` holds its output. `VOUCH_SECRET` must never be rotated.
 
 ## Gotchas
-- Deploys: staging from `main`, production by tag `v*`, both through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.
+- Pull requests target `dev`. Deploys follow the branches: `dev` (the dev host fetches it), `staging` and `main` (production), the last two through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.
 - Tests build their D1 from `migrations/` (`src/test-setup.ts`), so a new table needs only `pnpm db:generate`. Tests run with `VOUCH_START_DELAY_MS=200` (`vitest.config.mts`).
 - Cron triggers are not inherited by `[env.*]` either: `scheduled` runs the vouch purge from the triggers in each env.
 - Top-level `[vars]` in `wrangler.toml` are not inherited by `[env.*]`: set every var per env.
