@@ -164,11 +164,20 @@ describe('POST /api/vouch/email/start', () => {
 
   it('stops mailing anyone past the total hourly cap, still answering 202', async () => {
     const capped = { ...testEnv, VOUCH_MAX_SENDS_PER_HOUR: '3' };
+    const warnings: string[] = [];
+    vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => void warnings.push(a.join(' ')));
     for (let i = 0; i < 5; i++) {
       const res = await call('POST', '/email/start', { email: `p${i}@example.org`, did: DID_A }, {}, capped);
       expect(res.status).toBe(202);
     }
     expect(mail.sent.map((m) => m.to)).toEqual(['p0@example.org', 'p1@example.org', 'p2@example.org']);
+    // One line when the cap is reached, not one for each refused send, and no address in it.
+    expect(warnings).toHaveLength(1);
+    expect(JSON.parse(warnings[0]!)).toEqual({
+      level: 'warn',
+      msg: 'vouch: the hourly cap on code mails is reached; no code mail goes out until the hour ends',
+      maxSendsPerHour: 3,
+    });
     // An hour later the total is open again.
     await testEnv.DB.prepare('UPDATE vouch_sends SET window_start = window_start - 3600001').run();
     await call('POST', '/email/start', { email: 'p5@example.org', did: DID_A }, {}, capped);

@@ -204,7 +204,20 @@ export class VouchService {
 
     // The address's own cap first, so an address past it does not count against the total.
     if ((await this.countSend(addr, now)) > MAX_SENDS_PER_HOUR) return null;
-    if ((await this.countSend(ALL_SENDS, now)) > this.config.maxSendsPerHour) return null;
+    const total = await this.countSend(ALL_SENDS, now);
+    if (total > this.config.maxSendsPerHour) {
+      // One line for the first refused send of the hour, so an operator notices the cap.
+      if (total === this.config.maxSendsPerHour + 1) {
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            msg: 'vouch: the hourly cap on code mails is reached; no code mail goes out until the hour ends',
+            maxSendsPerHour: this.config.maxSendsPerHour,
+          }),
+        );
+      }
+      return null;
+    }
 
     const code = newCode();
     const hash = await codeHash(this.config.secret, addr, did, code);

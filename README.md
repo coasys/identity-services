@@ -54,7 +54,7 @@ docs/runbook.md           deploys, rollback, secrets, rotations
 
 An email check that vouches one identity per address. The identity store admits a log that carries a vouching note. Routes under `/api/vouch` (the paths WE custody and ad4m call):
 
-- `POST /email/start {email, did}` always answers `202 {}` after the same fixed delay (`VOUCH_START_DELAY_MS`, default 1500), for known and unknown addresses alike. It mails a 6-digit code, valid 30 minutes; a new start replaces the code and resets the tries. Each address gets 5 mails an hour, and all addresses together get `VOUCH_MAX_SENDS_PER_HOUR` (default 100), so the mail account pays for a bounded number; more answer 202 and send nothing. `/email/*` is limited to 20 requests a minute per IP (counted in memory, by `CF-Connecting-IP`, else the first `X-Forwarded-For` entry: a proxy in front must set that header itself).
+- `POST /email/start {email, did}` always answers `202 {}` after the same fixed delay (`VOUCH_START_DELAY_MS`, default 1500), for known and unknown addresses alike. It mails a 6-digit code, valid 30 minutes; a new start replaces the code and resets the tries. Each address gets 5 mails an hour, and all addresses together get `VOUCH_MAX_SENDS_PER_HOUR` (default 100), so the mail account pays for a bounded number; more answer 202 and send nothing. The first send refused by the total cap in an hour logs one `warn` line. `/email/*` is limited to 20 requests a minute per IP (counted in memory, by `CF-Connecting-IP`, else the first `X-Forwarded-For` entry: a proxy in front must set that header itself).
 - `POST /email/verify {email, did, code}` answers one of:
   - `200 {token}`: one-use, valid 30 minutes.
   - `400 {error:"code", triesLeft}`: a wrong code.
