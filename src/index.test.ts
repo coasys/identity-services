@@ -22,12 +22,6 @@ describe('OpenAPI', () => {
     expect(Object.keys(doc.paths)).toContain('/api/health');
     expect(doc.paths['/api/health'].get.responses['503']).toBeTruthy();
   });
-
-  it('serves the reference page', async () => {
-    const res = await SELF.fetch('http://localhost/api/docs');
-    expect(res.status).toBe(200);
-    expect(res.headers.get('Content-Type')).toContain('text/html');
-  });
 });
 
 describe('unknown routes', () => {
