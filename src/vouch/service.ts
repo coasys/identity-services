@@ -13,6 +13,7 @@
  * `hex(HMAC-SHA256(VOUCH_SECRET, lowercase(trim(email))))`; codes and tokens
  * only as keyed hashes under the same secret.
  */
+import { codeMessage } from './code-mail';
 import { and, eq, lt, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import { vouchChecks, vouchSends, vouchTokens, vouches } from '../db/schema';
@@ -356,20 +357,6 @@ export async function purgeVouching(env: Env): Promise<void> {
     return;
   }
   await new VouchService(env, config).purgeExpired();
-}
-
-/** The mail with the code. */
-export function codeMessage(to: string, code: string) {
-  return {
-    to,
-    subject: `Your Coasys code: ${code}`,
-    text: [
-      `Your Coasys email check code is ${code}.`,
-      '',
-      'It is valid for 30 minutes. If you did not ask for it, ignore this mail:',
-      'nothing happens without the code.',
-    ].join('\n'),
-  };
 }
 
 /** Sends the code mail; a failure is logged without the address and never thrown. */

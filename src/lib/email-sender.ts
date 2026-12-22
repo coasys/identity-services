@@ -1,13 +1,13 @@
 /**
  * Outgoing mail for the email check.
  *
- * - `HttpEmailSender`: POSTs `{from, to: [address], subject, text}` as JSON
+ * - `HttpEmailSender`: POSTs `{from, to: [address], subject, text, html}` as JSON
  *   with `Authorization: Bearer <EMAIL_API_KEY>` to `EMAIL_API_URL`. That is
  *   the request shape of most transactional email APIs (Resend's
  *   `POST /emails`, for one); any provider that accepts it works by setting
  *   the URL and key, no code change.
  * - `HttpEmailSender` with `EMAIL_API_STYLE=mailgun`: Mailgun's `POST /v3/<domain>/messages`,
- *   which takes a form (`from`, `to`, `subject`, `text`) with HTTP Basic auth `api:<EMAIL_API_KEY>`
+ *   which takes a form (`from`, `to`, `subject`, `text`, `html`) with HTTP Basic auth `api:<EMAIL_API_KEY>`
  *   (EU region: `https://api.eu.mailgun.net/v3/<domain>/messages`; set the URL).
  * - `AllowListEmailSender`: staging. Only addresses on `EMAIL_ALLOWLIST`
  *   (exact addresses, or `@domain` for a whole domain) reach the inner
@@ -23,7 +23,10 @@
 export interface EmailMessage {
   to: string;
   subject: string;
+  /** The plain text part, always sent. */
   text: string;
+  /** The HTML part, for clients that show it. */
+  html?: string;
 }
 
 export interface EmailSender {
@@ -72,6 +75,7 @@ export class HttpEmailSender implements EmailSender {
         to: [message.to],
         subject: message.subject,
         text: message.text,
+        ...(message.html === undefined ? {} : { html: message.html }),
       }),
     };
   }
@@ -88,6 +92,7 @@ export class HttpEmailSender implements EmailSender {
         to: message.to,
         subject: message.subject,
         text: message.text,
+        ...(message.html === undefined ? {} : { html: message.html }),
       }).toString(),
     };
   }
