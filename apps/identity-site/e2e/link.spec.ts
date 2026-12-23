@@ -222,8 +222,8 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   await shot(pc, '41-my-id-on-a-computer');
   await pc.getByRole('button', { name: 'This browser' }).click();
   await shot(pc, '47-unlink-computer');
-  await pc.getByRole('button', { name: 'Unlink it' }).click();
-  await expect(pc.getByText('This browser is unlinked')).toBeVisible();
+  await pc.getByRole('button', { name: 'Remove it' }).click();
+  await expect(pc.getByText('This browser was removed')).toBeVisible();
   await pc.close();
   // The phone takes the key that is erased there off the list.
   await removeComputers();
@@ -330,8 +330,8 @@ test('every screen of a link, both sides', async () => {
   await pc.reload();
   await expect(pc.getByText('This browser is linked')).toBeVisible();
   // The next tests start from a computer that is not linked.
-  await pc.getByRole('button', { name: 'Unlink this browser' }).click();
-  await expect(pc.getByText('This browser is unlinked')).toBeVisible();
+  await pc.getByRole('button', { name: 'Remove this browser' }).click();
+  await expect(pc.getByText('This browser was removed')).toBeVisible();
   await pc.close();
 });
 
@@ -434,8 +434,8 @@ test('a linked browser can unlink itself, and a page with the master key needs n
   await link();
   const pc = await computer.newPage();
   await pc.goto(`${SITE}/link`);
-  await pc.getByRole('button', { name: 'Unlink this browser' }).click();
-  await expect(pc.getByText('This browser is unlinked')).toBeVisible();
+  await pc.getByRole('button', { name: 'Remove this browser' }).click();
+  await expect(pc.getByText('This browser was removed')).toBeVisible();
   await shot(pc, '27c-computer-unlinked');
   await pc.reload();
   await expect(pc.locator('img.qr')).toBeVisible();
