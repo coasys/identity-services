@@ -94,7 +94,7 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   if (refused) throw new HostJoinError(refused);
 
   const events = await store.events(scid);
-  if (!events) throw new HostJoinError('The identity store has no log for this identity.');
+  if (!events) throw new HostJoinError('Coasys can’t find this ID.');
   const { signedOffer, offerString } = await withMaster(vault, (master: MasterKey) =>
     ops.openNodeOffer(master, events, store.base, seconds()),
   );

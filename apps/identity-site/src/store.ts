@@ -214,7 +214,7 @@ export class StoreClient {
   async readInbox(reader: InboxReader, waitSeconds: number): Promise<InboxMessage[]> {
     const response = await this.preInbox(reader, 'GET', '', waitSeconds);
     if (response.status === 403) {
-      throw new Error('The identity store refused this browser. Check that the clock of this computer is right.');
+      throw new Error('Coasys refused this browser. Check that this computer’s clock is right.');
     }
     return (await json<InboxMessage[]>(response)) ?? [];
   }
