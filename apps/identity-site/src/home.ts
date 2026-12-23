@@ -1,21 +1,18 @@
-import './style.ts';
+import './look/tokens.css';
+import './look/base.css';
+import './site/site.css';
+import './site/home.css';
 
-import { runsHere } from './gate';
-import { paragraph, row, show } from './screens/form';
-import { node } from './ui';
+import { indexedDbBrowserKeyVault } from './browserKey';
+import { holds } from './holder';
+import { indexedDbMasterVault } from './masterVault';
+import { startLanding } from './site/landing';
 
-const root = document.getElementById('app');
-if (!root) throw new Error('the page has no #app');
-// On a phone: the two things to do here. On a computer: `runsHere` shows the guidance.
-if (runsHere(root)) {
-  const create = node('a', 'Create an identity', 'action primary');
-  create.href = '/create';
-  const restore = node('a', 'Restore an identity', 'action');
-  restore.href = '/restore';
-  show(
-    root,
-    'Coasys',
-    paragraph('Make a new identity on this phone, or put one you already have back on it.'),
-    row(create, restore),
-  );
-}
+// A page the browser kept from before (the Back button) may be the visitor's page from before `/create`.
+addEventListener('pageshow', (event) => event.persisted && location.reload());
+
+// The page stays blank until the browser has said whose it is (`home.css`), so nobody sees the wrong one.
+const visits = (await holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault })) === 'nothing';
+document.documentElement.dataset.who = visits ? 'visitor' : 'own';
+if (visits) startLanding();
+else location.replace('/me');

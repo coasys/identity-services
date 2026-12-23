@@ -49,6 +49,8 @@ const scriptsOf = (dist: string) =>
     .map((f) => readFileSync(path.join(dist, f), 'utf8'))
     .join('\n');
 
+/** The page a rule is for, whatever its spelling. */
+const pageOf = (p: string) => p.replace(/\/(index\.html)?$/, '') || '/';
 const rules = (dist: string) => parseHeaders(readFileSync(path.join(dist, '_headers'), 'utf8'));
 const rule = (dist: string, p: string) => rules(dist).find((r) => r.path === p)!.headers;
 const directive = (csp: string, name: string) =>
@@ -58,13 +60,15 @@ const directive = (csp: string, name: string) =>
     ?.slice(name.length + 1);
 
 describe('dist/_headers', () => {
-  it('has one rule for each page, the assets and .well-known', () => {
+  it('has one rule for each spelling of each page, the assets and .well-known', () => {
+    const pages = ['/how-it-works', '/o', '/connect', '/create', '/restore', '/link', '/d', '/me'];
     expect(rules(stagingDist).map((r) => r.path)).toEqual([
       '/',
-      '/o',
-      '/connect',
-      '/create',
-      '/restore',
+      '/index.html',
+      ...pages.flatMap((page) => [page, `${page}/`, `${page}/index.html`]),
+      '/404',
+      '/404/',
+      '/404.html',
       '/assets/*',
       '/.well-known/*',
     ]);
@@ -81,7 +85,18 @@ describe('dist/_headers', () => {
   });
 
   it('forbids framing of every route', () => {
-    for (const p of ['/', '/o', '/create', '/restore', '/assets/*', '/.well-known/*']) {
+    for (const p of [
+      '/',
+      '/how-it-works',
+      '/o',
+      '/create',
+      '/restore',
+      '/link',
+      '/d',
+      '/me',
+      '/assets/*',
+      '/.well-known/*',
+    ]) {
       const headers = rule(stagingDist, p);
       expect(directive(headers['Content-Security-Policy'], 'frame-ancestors'), p).toBe("'none'");
       expect(headers['X-Frame-Options'], p).toBe('DENY');
@@ -91,16 +106,45 @@ describe('dist/_headers', () => {
   });
 
   it('gives wasm to the pages that run it and to no other', () => {
-    const withWasm = ['/connect', '/create', '/restore'];
-    for (const { path: p, headers } of rules(productionDist)) {
+    const withWasm = ['/connect', '/create', '/restore', '/link', '/d', '/me'];
+    for (const { path, headers } of rules(productionDist)) {
+      const p = pageOf(path);
       expect(directive(headers['Content-Security-Policy'], 'script-src'), p).toBe(
         withWasm.includes(p) ? "'self' 'wasm-unsafe-eval'" : "'self'",
       );
     }
   });
 
+  it('lets only the scan page ask for the camera', () => {
+    for (const { path, headers } of rules(productionDist)) {
+      const p = pageOf(path);
+      expect(headers['Permissions-Policy'], p).toContain(p === '/d' ? 'camera=(self)' : 'camera=()');
+    }
+  });
+
+  it('gives media to no route', () => {
+    for (const { path, headers } of rules(productionDist))
+      expect(directive(headers['Content-Security-Policy'], 'media-src'), path).toBeUndefined();
+  });
+
+  it('frames the captcha’s own origin where a person can create an ID, and nothing anywhere else', () => {
+    for (const [dist, page] of [
+      [productionDist, 'https://check.coasys.id'],
+      [stagingDist, 'https://staging-check.coasys.id'],
+    ]) {
+      for (const { path, headers } of rules(dist)) {
+        const p = pageOf(path);
+        const csp = headers['Content-Security-Policy'];
+        expect(directive(csp, 'frame-src'), p).toBe(['/create', '/connect', '/d'].includes(p) ? page : "'none'");
+        expect(directive(csp, 'script-src'), p).not.toContain('check.coasys.id');
+        expect(directive(csp, 'connect-src'), p).not.toContain('check.coasys.id');
+      }
+    }
+  });
+
   it('sends no referrer, no sniffing and HSTS on every route', () => {
-    for (const { path: p, headers } of rules(productionDist)) {
+    for (const { path, headers } of rules(productionDist)) {
+      const p = pageOf(path);
       expect(headers['Referrer-Policy'], p).toBe('no-referrer');
       expect(headers['X-Content-Type-Options'], p).toBe('nosniff');
       expect(headers['Strict-Transport-Security'], p).toContain('max-age=');
@@ -114,7 +158,8 @@ describe('dist/_headers', () => {
   });
 
   it('has a policy with no inline code, no eval and no third party', () => {
-    for (const { path: p, headers } of rules(productionDist)) {
+    for (const { path, headers } of rules(productionDist)) {
+      const p = pageOf(path);
       const csp = headers['Content-Security-Policy'];
       expect(csp, p).toContain("default-src 'none'");
       expect(directive(csp, 'style-src'), p).toBe("'self'");
@@ -171,23 +216,21 @@ describe('dist/nginx-headers.conf', () => {
     });
   });
 
-  it('serves each page from its own folder and each prefix from the file it names', () => {
+  it('serves each spelling of a page from its own folder and each prefix from the file it names', () => {
     const locations = parseNginx(readFileSync(path.join(stagingDist, 'nginx-headers.conf'), 'utf8'));
-    expect(locations.map(({ match, tryFiles }) => [match, tryFiles])).toEqual([
-      ['= /', '/index.html'],
-      ['~ ^/o/?$', '/o/index.html'],
-      ['~ ^/connect/?$', '/connect/index.html'],
-      ['~ ^/create/?$', '/create/index.html'],
-      ['~ ^/restore/?$', '/restore/index.html'],
-      ['^~ /assets/', '$uri'],
-      ['^~ /.well-known/', '$uri'],
-    ]);
+    const served = Object.fromEntries(locations.map(({ match, tryFiles }) => [match, tryFiles]));
+    expect(served['= /']).toBe('/index.html');
+    expect(served['= /index.html']).toBe('/index.html');
+    for (const spelling of ['/me', '/me/', '/me/index.html']) expect(served[`= ${spelling}`]).toBe('/me/index.html');
+    for (const spelling of ['/404', '/404/', '/404.html']) expect(served[`= ${spelling}`]).toBe('/404.html');
+    expect(served['^~ /assets/']).toBe('$uri');
+    expect(locations).toHaveLength(rules(stagingDist).length);
   });
 
   it('has the same policy text as the Pages file, for the whole policy of each page', () => {
-    const csp = parseNginx(readFileSync(path.join(productionDist, 'nginx-headers.conf'), 'utf8'))[2].headers[
-      'Content-Security-Policy'
-    ];
+    const csp = parseNginx(readFileSync(path.join(productionDist, 'nginx-headers.conf'), 'utf8')).find(
+      (l) => l.match === '= /connect/',
+    )!.headers['Content-Security-Policy'];
     expect(csp).toBe(rule(productionDist, '/connect')['Content-Security-Policy']);
     expect(csp).toContain("frame-ancestors 'none'");
   });
@@ -215,9 +258,14 @@ describe('the built site', () => {
     expect(files).toEqual(
       expect.arrayContaining([
         'index.html',
+        '404.html',
+        'how-it-works/index.html',
         'connect/index.html',
         'create/index.html',
         'restore/index.html',
+        'link/index.html',
+        'd/index.html',
+        'me/index.html',
         'o/index.html',
         '_headers',
         'nginx-headers.conf',
@@ -231,8 +279,9 @@ describe('the built site', () => {
       const html = readFileSync(path.join(stagingDist, file), 'utf8');
       expect(html, file).not.toMatch(/<style|\son[a-z]+=|style=|<script(?![^>]*\ssrc=)/);
       for (const tag of html.match(/<(?:script|link)\b[^>]*>/g) ?? []) {
+        // Integrity covers scripts and stylesheets; a browser ignores it on an icon or a font.
         const href = /(?:src|href)="(\/[^"]+)"/.exec(tag)?.[1];
-        if (!href) continue;
+        if (!href || /rel="(icon|apple-touch-icon|preload)"/.test(tag)) continue;
         const sri = /integrity="sha384-([^"]+)"/.exec(tag)?.[1];
         expect(sri, `${file} ${href}`).toBe(
           createHash('sha384')
@@ -243,8 +292,29 @@ describe('the built site', () => {
     }
   });
 
+  it('gives every page the same head and the same logo, with no part left to fill in', () => {
+    const marks = new Set<string>();
+    for (const file of filesUnder(stagingDist).filter((f) => f.endsWith('.html'))) {
+      const html = readFileSync(path.join(stagingDist, file), 'utf8');
+      expect(html, file).not.toContain('<!-- site:');
+      expect(html, file).toMatch(/<link rel="icon"[^>]*href="\/assets\/icon-/);
+      expect(html.match(/name="theme-color"/g), file).toHaveLength(2);
+      marks.add(/class="logo"[^>]*>(<svg.*?<\/svg>)/s.exec(html)![1]);
+    }
+    expect(marks.size).toBe(1);
+  });
+
   it('names no origin of a third party', () => {
-    const allowed = [staging.store, staging.identityServices, ...Object.keys(staging.apps), 'http://www.w3.org'];
+    // Two sites a person can follow a link to; nothing is loaded from them (checked below).
+    const linked = ['https://github.com', 'https://coasys.org'];
+    const allowed = [
+      staging.store,
+      staging.identityServices,
+      staging.captchaPage,
+      ...Object.keys(staging.apps),
+      'http://www.w3.org',
+      ...linked,
+    ];
     for (const file of filesUnder(stagingDist).filter((f) => /\.(js|css|html)$/.test(f))) {
       for (const url of readFileSync(path.join(stagingDist, file), 'utf8').match(/https?:\/\/[a-z0-9.-]+/gi) ?? []) {
         expect(
@@ -255,7 +325,52 @@ describe('the built site', () => {
     }
   });
 
-  it('writes a manifest with the commit, both ad4m package versions and the hash of each file', () => {
+  it('loads every file of a page from the site itself', () => {
+    for (const file of filesUnder(stagingDist).filter((f) => f.endsWith('.html'))) {
+      const html = readFileSync(path.join(stagingDist, file), 'utf8');
+      for (const [tag, address] of html.matchAll(/<(?!a\b)[a-z]+\b[^>]*?\s(?:src|href|poster)="([^"]+)"[^>]*>/g)) {
+        // `#name` is a drawing in the page itself.
+        expect(address, `${file}: ${tag}`).toMatch(/^(#|\/(?!\/))/);
+      }
+    }
+  });
+
+  it('keeps the visitor pages readable without a script, and the licence link on a real file', () => {
+    for (const file of ['index.html', 'how-it-works/index.html']) {
+      const html = readFileSync(path.join(stagingDist, file), 'utf8');
+      // Who hosts the list is the beta; what comes later is said as not built.
+      expect(html, file).toMatch(/>Beta<\/span>\s*Coasys hosts it\./);
+      expect(html, file).toMatch(/>Later<\/span>\s*Holochain\.\s*<small>Not built yet\.<\/small>/);
+      expect(html, file).not.toMatch(/likely|peer-to-peer|Mira/i);
+      expect(html, file).toMatch(/<a class="by" href="https:\/\/coasys\.org">Built by Coasys<\/a>/);
+      const links = [...html.matchAll(/<a\b[^>]*\sdata-file\b[^>]*>/g)].map(([tag]) => /href="([^"]+)"/.exec(tag)![1]);
+      expect(links, file).toHaveLength(1);
+      for (const link of links) expect(filesUnder(stagingDist), link).toContain(link.slice(1));
+      expect(html, file).toMatch(/og:image" content="https:\/\/staging\.coasys\.id\/assets\/share-[^"]+\.jpg"/);
+    }
+  });
+
+  it('keeps a visitor page light: HTML, script, style and font under 200 kB, and no film', () => {
+    const size = (f: string) => statSync(path.join(stagingDist, f)).size;
+    for (const file of ['index.html', 'how-it-works/index.html']) {
+      const html = readFileSync(path.join(stagingDist, file), 'utf8');
+      const loaded = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="\/([^"]+\.(?:js|css|woff2))"/g)].map(
+        (m) => m[1],
+      );
+      expect(loaded.length, file).toBeGreaterThan(2);
+      const scripts = loaded.filter((f) => f.endsWith('.js'));
+      const imported = scripts.flatMap((f) =>
+        [...readFileSync(path.join(stagingDist, f), 'utf8').matchAll(/from\s*["'`]\.\/([^"'`]+)/g)].map(
+          (m) => `assets/${m[1]}`,
+        ),
+      );
+      const total = [file, ...new Set([...loaded, ...imported])].reduce((sum, f) => sum + size(f), 0);
+      expect(total, file).toBeLessThan(200_000);
+    }
+    expect(filesUnder(stagingDist).filter((f) => f.endsWith('.mp4'))).toEqual([]);
+  });
+
+  it('writes a manifest with the commit, both package versions and the hash of each file', () => {
     const manifest = JSON.parse(readFileSync(path.join(stagingDist, '.well-known/identity-site-build.json'), 'utf8'));
     expect(manifest.commit).toMatch(/^[0-9a-f]{40}$/);
     const version = (pkg: string) =>
@@ -300,11 +415,13 @@ describe('the live check of the deploy', () => {
     (dist: string, tamper?: string) =>
     async (url: string): Promise<Response> => {
       const { pathname } = new URL(url);
-      const file = filesUnder(dist).find((f) => urlOf(f) === pathname);
-      if (!file) return new Response('', { status: 404 });
       const rule = rules(dist).find(
         (r) => r.path === pathname || (r.path.endsWith('/*') && pathname.startsWith(r.path.slice(0, -1))),
       );
+      const file = filesUnder(dist).find((f) => urlOf(f) === pathname);
+      // Pages sends the other spellings of a page to the one it serves, with the headers of the spelling.
+      if (!file && rule) return new Response(null, { status: 308, headers: rule.headers });
+      if (!file) return new Response('', { status: 404 });
       const body = readFileSync(path.join(dist, file));
       return new Response(file === tamper ? Buffer.concat([body, Buffer.from(' ')]) : body, { headers: rule?.headers });
     };
@@ -313,19 +430,27 @@ describe('the live check of the deploy', () => {
     expect(await checkLive(stagingDist, 'https://site.test', serve(stagingDist))).toEqual([]);
   });
 
+  it('names a page that comes without a policy at an address nobody listed', async () => {
+    const fallback = async (url: string) =>
+      url.endsWith('/no-such-page') ? new Response('home') : serve(stagingDist)(url);
+    expect(await checkLive(stagingDist, 'https://site.test', fallback)).toEqual([
+      '/no-such-page: answered with a page',
+    ]);
+  });
+
   it('names a file whose bytes differ and a route that lost a header', async () => {
     expect(await checkLive(stagingDist, 'https://site.test', serve(stagingDist, 'connect/index.html'))).toEqual([
-      '/connect: hash differs',
+      '/connect/: hash differs',
     ]);
     const lost = async (url: string) => {
       const response = await serve(stagingDist)(url);
       const headers = new Headers(response.headers);
-      if (new URL(url).pathname === '/o') headers.delete('Content-Security-Policy');
+      if (new URL(url).pathname === '/o/') headers.delete('Content-Security-Policy');
       return new Response(await response.arrayBuffer(), { status: response.status, headers });
     };
     const problems = await checkLive(stagingDist, 'https://site.test', lost);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^\/o: header Content-Security-Policy is "null"/);
+    expect(problems[0]).toMatch(/^\/o\/: header Content-Security-Policy is "null"/);
   });
 });
 

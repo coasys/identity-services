@@ -5,7 +5,8 @@
  * of every rule that matches a path and cannot remove one, and an nginx `add_header` in a `location`
  * replaces every one from the levels above.
  *
- * `'wasm-unsafe-eval'` is in `script-src` of `/connect`, `/create` and `/restore`, the pages that run
+ * `'wasm-unsafe-eval'` is in `script-src` of `/connect`, `/create`, `/restore`, `/link`, `/d` and
+ * `/me`, the pages that run
  * `@coasys/identity-wasm`; no other page has it. `/connect` is a top-level page the app opens in a
  * popup: nothing may frame it, and its opener link is kept (`Cross-Origin-Opener-Policy: unsafe-none`).
  */
@@ -15,13 +16,23 @@ export interface SiteEndpoints {
   store: string;
   /** The origin of the identity services (the email check at `/api/vouch`). */
   identityServices: string;
+  /** The origin of the captcha's page: the only page this site ever frames. */
+  captchaPage: string;
   /** Extra `connect-src` sources a local test build needs; empty in production and staging. */
   connectExtra: string[];
 }
 
 type Rule = { path: string; headers: Record<string, string> };
 
-const PERMISSIONS = 'camera=(self), microphone=(), geolocation=(), clipboard-read=(), payment=(), usb=()';
+/** Only `/d` scans a QR code; no other page may ask for the camera. */
+const permissions = (camera: boolean) =>
+  `camera=${camera ? '(self)' : '()'}, microphone=(), geolocation=(), clipboard-read=(), payment=(), usb=()`;
+
+/** Where a person can create an ID, whose email step frames the captcha: `/create`, and in its place `/connect` and `/d`. */
+const CREATES = ['/create', '/connect', '/d'];
+
+/** The page of an address that has none. */
+const NOT_FOUND = '/404';
 
 type Route = 'locked' | 'wasm' | 'connect' | 'asset';
 
@@ -39,7 +50,7 @@ function rule(path: string, e: SiteEndpoints, route: Route): Rule {
     "img-src 'self' data:",
     "font-src 'self'",
     `connect-src ${connect.join(' ')}`,
-    "frame-src 'none'",
+    `frame-src ${CREATES.includes(path) ? e.captchaPage : "'none'"}`,
     "worker-src 'self'",
     "manifest-src 'self'",
     "frame-ancestors 'none'",
@@ -55,7 +66,7 @@ function rule(path: string, e: SiteEndpoints, route: Route): Rule {
     'Cross-Origin-Opener-Policy': route === 'connect' ? 'unsafe-none' : 'same-origin',
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': PERMISSIONS,
+    'Permissions-Policy': permissions(path === '/d'),
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': route === 'asset' ? 'public, max-age=31536000, immutable' : 'no-store',
   };
@@ -67,12 +78,33 @@ function rule(path: string, e: SiteEndpoints, route: Route): Rule {
 
 /** Every rule of the site, in the order of the file. */
 function headerRules(e: SiteEndpoints): Rule[] {
+  return pageRules(e).flatMap((page) => spellings(page.path).map((path) => ({ ...page, path })));
+}
+
+/**
+ * Every address a host may serve a page at: `/d`, `/d/` and `/d/index.html`. A path that no rule matches would come with no
+ * policy at all, on the page that unseals the key.
+ */
+function spellings(path: string): string[] {
+  if (path.endsWith('*')) return [path];
+  if (path === '/') return ['/', '/index.html'];
+  // The one page that is a file and no folder.
+  if (path === NOT_FOUND) return [path, `${path}/`, `${path}.html`];
+  return [path, `${path}/`, `${path}/index.html`];
+}
+
+function pageRules(e: SiteEndpoints): Rule[] {
   return [
     rule('/', e, 'locked'),
+    rule('/how-it-works', e, 'locked'),
     rule('/o', e, 'locked'),
     rule('/connect', e, 'connect'),
     rule('/create', e, 'wasm'),
     rule('/restore', e, 'wasm'),
+    rule('/link', e, 'wasm'),
+    rule('/d', e, 'wasm'),
+    rule('/me', e, 'wasm'),
+    rule(NOT_FOUND, e, 'locked'),
     rule('/assets/*', e, 'asset'),
     rule('/.well-known/*', e, 'locked'),
   ];
@@ -96,9 +128,9 @@ const quoted = (value: string): string => `"${value.replace(/[\\"$]/g, (c) => `\
 
 /** The nginx `location` that serves a rule's path, and what it serves. */
 function nginxLocation(path: string): { match: string; serve: string } {
-  if (path === '/') return { match: '= /', serve: '/index.html' };
   if (path.endsWith('/*')) return { match: `^~ ${path.slice(0, -1)}`, serve: '$uri' };
-  return { match: `~ ^${path}/?$`, serve: `${path}/index.html` };
+  if (path.startsWith(NOT_FOUND)) return { match: `= ${path}`, serve: `${NOT_FOUND}.html` };
+  return { match: `= ${path}`, serve: `${path.replace(/\/(index\.html)?$/, '')}/index.html` };
 }
 
 /**

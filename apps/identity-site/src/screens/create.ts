@@ -1,187 +1,310 @@
-import { createLog, masterWords, newMaster } from '@coasys/identity-wasm';
+import { createLog, masterWords, newMaster, recoveryKey } from '@coasys/identity-wasm';
 
+import type { BrowserKeyVault } from '../browserKey';
+import type { CaptchaBox } from '../captcha';
+import { heldId } from '../erase';
+import { LIST_WAIT_MS, within } from '../hosts';
+import {
+  actions,
+  bold,
+  button,
+  type ButtonKind,
+  field,
+  form,
+  linkTo,
+  node,
+  paragraph,
+  problem,
+  quiet,
+  reasonOf,
+  type Stage,
+  step,
+  why,
+} from '../look/parts';
+import { paintStrand } from '../look/strand';
 import { type MasterVault, sealMaster } from '../masterVault';
-import type { StoreClient } from '../store';
+import { PaperCheck } from '../paper';
+import type { PhoneRecord } from '../record';
+import { type StoreClient, StoreRefused } from '../store';
 import { type VouchClient, VouchError, vouchMessage } from '../vouch';
 import { ready } from '../wasm';
-import { button, field, paragraph, problem, reasonOf, row, show } from './form';
+import { DIFFERENT, REMOVE } from './resume';
 
-export interface CreateDeps {
-  root: HTMLElement;
-  vault: MasterVault;
-  store: StoreClient;
-  vouch: Pick<VouchClient, 'start' | 'verify'>;
-  /** Which words the person is asked for, as 0-based positions of the 12; random by default. */
-  pickPositions?: () => number[];
-  /** Called once the identity is published and sealed. */
-  onDone?: (scid: string) => void;
+/** What a person came for before they had an ID here: the last screen of a flow leads back to it. */
+export interface GoOn {
+  /** The button's text. */
+  text: string;
+  go: () => void;
 }
 
-const randomPositions = (): number[] => {
-  const picked = new Set<number>();
-  while (picked.size < 3) picked.add(crypto.getRandomValues(new Uint32Array(1))[0] % 12);
-  return [...picked].sort((a, b) => a - b);
-};
+export interface CreateDeps {
+  stage: Stage;
+  vault: MasterVault;
+  /** A browser that is linked already has an identity too. */
+  linked: Pick<BrowserKeyVault, 'load'>;
+  store: StoreClient;
+  vouch: Pick<VouchClient, 'start' | 'verify'>;
+  /** The check before each code mail, for one DID. */
+  captcha: (did: string) => CaptchaBox;
+  /** The person's list of devices, which starts with this browser. */
+  record: Pick<PhoneRecord, 'begin'>;
+  /** Which places of the paper are asked for, out of these (0 is the first); random by default. */
+  pickPlaces?: (from: number[]) => number[];
+  goOn?: GoOn;
+  /** The way to `/restore`, for a person who has an ID; the default is a link to it. */
+  onRestore?: () => void;
+}
+
+const messageOf = (failure: unknown): string =>
+  failure instanceof VouchError ? vouchMessage(failure.failure) : reasonOf(failure);
 
 /**
- * The create page. The recovery phrase is shown once and checked, then the email check runs, then
- * event #0 goes to the store with the check's token, and only then is the derived master key sealed
- * in this browser. The 16 bytes behind the phrase are zeroed as soon as the phrase is confirmed; the
- * page keeps nothing but the derived key until it is sealed.
+ * The create page. The email check comes first, so that a used address shows up before anybody writes 12
+ * words. The words are shown once and checked, and only then does event #0 go to the store with the check's
+ * token. The derived master key is sealed in this browser after that. The list of devices comes last, because
+ * it can wait. The 16 bytes behind the words are zeroed as soon as the person's paper is checked; the page
+ * keeps nothing but the derived key until it is sealed.
  */
 export async function runCreate(deps: CreateDeps): Promise<void> {
-  const { root, vault, store, vouch } = deps;
+  const { stage, vault, store, vouch, record, captcha } = deps;
   await ready();
 
-  if (await vault.load()) {
-    show(
-      root,
-      'Already set up',
-      paragraph('This browser already holds an identity. To use a different one, restore it from its recovery phrase.'),
-    );
-    return;
-  }
+  /** One browser holds one identity: the way is to it, or to its removal. */
+  const already = async (): Promise<boolean> => {
+    if (!(await heldId({ vault, linked: deps.linked }))) return false;
+    stage.show('You already have an ID here', actions(linkTo('Open it', '/me', 'main'), linkTo(DIFFERENT, REMOVE)));
+    return true;
+  };
+  if (await already()) return;
 
+  // Made now, because the email check is for this one ID. Nobody sees the words, and nothing is published,
+  // before the check is done.
   const made = newMaster() as { entropy: Uint8Array };
   const words = masterWords(made.entropy);
+  // Public: with it the words can open the list later.
+  const recovery = recoveryKey(made.entropy);
   const log = createLog(made.entropy) as {
     scid: string;
     did: string;
     events: unknown[];
     master: { index: number; secret: Uint8Array };
   };
-
-  const showWords = (): void => {
-    const list = document.createElement('ol');
-    list.className = 'words';
-    for (const word of words) {
-      const item = document.createElement('li');
-      item.textContent = word;
-      item.className = 'word';
-      list.append(item);
-    }
-    show(
-      root,
-      'Write down your recovery phrase',
-      paragraph(
-        'These 12 words are the only way to get your identity back. Write them on paper and keep them safe. We will not show them again.',
-      ),
-      list,
-      row(button('Continue', () => showConfirm(), true)),
-    );
+  /** The person's paper is right: from here on the words are gone from the page. */
+  let written = false;
+  /** The person left, or got another ID: nothing of this one is kept, and nothing of it may be sealed. */
+  let over = false;
+  const wipe = (): void => {
+    over = true;
+    made.entropy.fill(0);
+    log.master.secret.fill(0);
+    words.fill('');
+    window.removeEventListener('pagehide', wipe);
   };
-
-  const showConfirm = (error?: string): void => {
-    const positions = (deps.pickPositions ?? randomPositions)();
-    const fields = positions.map((position) => ({ position, ...field(`Word ${position + 1}`) }));
-    const check = (): void => {
-      const right = fields.every(({ position, input }) => input.value.trim().toLowerCase() === words[position]);
-      if (!right) {
-        showConfirm('Those words do not match. Check your notes and try again.');
-        return;
-      }
-      made.entropy.fill(0);
-      showEmail();
-    };
-    show(
-      root,
-      'Check your phrase',
-      paragraph('Enter these words from your recovery phrase.'),
-      ...(typeof error === 'string' ? [problem(error)] : []),
-      ...fields.map(({ label }) => label),
-      row(button('Check', check, true), button('Show again', showWords)),
+  // A page the browser keeps for the Back button starts again.
+  window.addEventListener('pagehide', wipe);
+  window.addEventListener('pageshow', (event) => over && event.persisted && window.location.reload());
+  /** Every way to `/restore` from here. */
+  const toRestore = (text: string, kind: ButtonKind): HTMLElement =>
+    button(
+      text,
+      () => {
+        wipe();
+        if (deps.onRestore) deps.onRestore();
+        else window.location.assign('/restore');
+      },
+      kind,
     );
-  };
 
-  const showEmail = (error?: string): void => {
-    const email = field('Email', { type: 'email', inputMode: 'email' });
+  /** Every way to a code mail leads here: each mail takes a new captcha. */
+  const showEmail = (error?: string, typed = '', note?: string): void => {
+    const email = field('Email address', { type: 'email', inputMode: 'email', autocomplete: 'email', value: typed });
+    const human = captcha(log.did);
     const send = async (): Promise<void> => {
       const address = email.input.value.trim();
-      if (!address) {
-        showEmail('Enter your email address.');
-        return;
-      }
+      if (!address.includes('@')) return showEmail('Enter your email address.', address);
+      // A check that cannot be done here is for the services to judge: they send nothing where they want one.
+      if (!human.answer() && !human.failed()) return human.ask();
       try {
-        await vouch.start(address, log.did);
+        await vouch.start(address, log.did, human.answer());
       } catch (failure) {
-        showEmail(failure instanceof VouchError ? vouchMessage(failure.failure) : reasonOf(failure));
-        return;
+        return showEmail(messageOf(failure), address);
       }
       showCode(address);
     };
-    show(
-      root,
-      'Confirm your email',
-      paragraph('We send a code to this address to check that you are a person. It is not stored with your identity.'),
+    stage.show(
+      'What’s your email?',
+      step(1, 3, 'email'),
+      paragraph('One email address, one Coasys ID.'),
+      quiet('It only checks that a person is here. It is not your login and can’t bring your ID back.'),
+      quiet('We keep a fingerprint of the address, not the address itself.'),
+      ...(note ? [why(note)] : []),
       ...(error ? [problem(error)] : []),
-      email.label,
-      row(button('Send code', () => void send(), true)),
+      form('Send me a code', send, email.label, human.element),
+      ...(written ? [] : [actions(toRestore('I already have an ID', 'txt'))]),
     );
+    if (error) email.input.focus();
   };
 
-  const showCode = (address: string, error?: string, note?: string): void => {
-    const code = field('Code', { inputMode: 'numeric' });
+  const showCode = (address: string, error?: string): void => {
+    const code = field('Code', { inputMode: 'numeric', autocomplete: 'one-time-code', code: true });
     const verify = async (): Promise<void> => {
       let token: string;
       try {
-        token = await vouch.verify(address, log.did, code.input.value.trim());
+        token = await vouch.verify(address, log.did, code.input.value.replace(/\s/g, ''));
       } catch (failure) {
-        showCode(address, failure instanceof VouchError ? vouchMessage(failure.failure) : reasonOf(failure));
-        return;
+        if (failure instanceof VouchError && failure.failure.kind === 'already-vouched') {
+          return showUsed(address);
+        }
+        // This code is over: only a new one helps.
+        if (failure instanceof VouchError && ['tries', 'expired'].includes(failure.failure.kind)) {
+          return showEmail(messageOf(failure), address);
+        }
+        return showCode(address, messageOf(failure));
       }
+      if (written) await publish(token);
+      else showWords(token);
+    };
+    stage.show(
+      'Enter the code',
+      step(1, 3, 'email'),
+      paragraph('We sent it to ', bold(address), '.'),
+      ...(error ? [problem(error)] : []),
+      form('Continue', verify, code.label),
+      actions(
+        button(
+          'I got no code',
+          () => showEmail(undefined, address, 'Look in your spam folder, or send a new code.'),
+          'txt',
+        ),
+      ),
+    );
+    if (error) code.input.focus();
+  };
+
+  const showUsed = (address: string): void =>
+    stage.show(
+      'This address belongs to another ID',
+      step(1, 3, 'email'),
+      paragraph(bold(address), ' already has its one Coasys ID.'),
+      actions(
+        toRestore('I already have an ID', 'main'),
+        button('Use another address', () => showEmail()),
+      ),
+    );
+
+  const showWords = (token: string): void => {
+    const list = node('ol', '', 'words');
+    list.append(...words.map((word) => node('li', word)));
+    stage.show(
+      'Write these 12 words on paper',
+      step(2, 3, 'your 12 words'),
+      paragraph('Only they bring your ID back if you lose this phone. We show them once.'),
+      list,
+      quiet('Keep them secret. Don’t photograph or send them.'),
+      actions(button('I wrote them down', () => showCheck(token), 'main')),
+    );
+  };
+
+  const paper = new PaperCheck(words, deps.pickPlaces);
+  /** Three places of the paper: only it says which of the offered words stands there. */
+  const showCheck = (token: string, error?: string): void => {
+    const picked = new Map<number, string>();
+    const groups = paper.ask().map(({ place, offered }) => {
+      const group = node('div', '', 'pick');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', `Word ${place + 1}`);
+      const options = node('div');
+      for (const word of offered) {
+        const option = node('button', word);
+        option.type = 'button';
+        option.setAttribute('aria-pressed', 'false');
+        option.addEventListener('click', () => {
+          picked.set(place, word);
+          for (const each of options.children) each.setAttribute('aria-pressed', String(each === option));
+        });
+        options.append(option);
+      }
+      group.append(node('b', `Word ${place + 1}`), options);
+      return group;
+    });
+    const check = async (): Promise<void> => {
+      if (!paper.right(picked)) {
+        return showCheck(token, 'Not quite. Look at your paper again.');
+      }
+      written = true;
+      made.entropy.fill(0);
+      words.fill('');
       await publish(token);
     };
-    const resend = async (): Promise<void> => {
-      try {
-        await vouch.start(address, log.did);
-        showCode(address, undefined, 'A new code is on its way.');
-      } catch (failure) {
-        showCode(address, failure instanceof VouchError ? vouchMessage(failure.failure) : reasonOf(failure));
-      }
-    };
-    show(
-      root,
-      'Enter the code',
-      paragraph(`We sent a code to ${address}.`),
-      ...(note ? [paragraph(note)] : []),
+    stage.show(
+      'Look at your paper',
+      step(2, 3, 'your 12 words'),
+      paragraph('Tap the right word for each number.'),
       ...(error ? [problem(error)] : []),
-      code.label,
-      row(
-        button('Verify', () => void verify(), true),
-        button('Resend code', () => void resend()),
-        button('Change email', () => showEmail()),
+      ...groups,
+      actions(
+        button('Done', check, 'main'),
+        button('Show the words again', () => showWords(token), 'txt'),
       ),
     );
   };
 
   const publish = async (token: string): Promise<void> => {
-    show(root, 'Creating your identity', paragraph('This takes a moment.'));
+    // Another tab may have got one meanwhile: a second ID could not be kept here.
+    if (await already()) return wipe();
+    stage.wait('Creating your ID');
     try {
       await store.appendEvents(log.scid, log.events, token);
     } catch (failure) {
-      show(
-        root,
-        'Could not create your identity',
+      if (failure instanceof StoreRefused && failure.error === 'vouch') {
+        // The email check is good for a short time only, and writing on paper takes as long as it takes.
+        return showEmail('The email check ran out. Do it once more. Your words stay the same.');
+      }
+      stage.show(
+        'Could not create your ID',
         problem(reasonOf(failure)),
-        row(button('Try again', () => void publish(token), true)),
+        actions(button('Try again', () => publish(token), 'main')),
       );
       return;
     }
     try {
+      if (over) throw new Error('the page was left');
       await sealMaster(vault, log.scid, log.master);
     } catch {
-      show(
-        root,
-        'Identity created',
-        problem(
-          'Your identity exists, but this browser could not keep its key. Restore it from your recovery phrase to use it here.',
-        ),
+      stage.show(
+        'Your ID exists, but not here',
+        problem('This browser could not keep its key.'),
+        actions(linkTo('Bring my ID back', '/restore', 'main')),
       );
       return;
     }
-    show(root, 'You are all set', paragraph('Your identity is ready. You can go back to the app now.'));
-    deps.onDone?.(log.scid);
+    window.removeEventListener('pagehide', wipe);
+    // The identity stands without the list. What fails here is done on the next visit.
+    const listed = await within(LIST_WAIT_MS, record.begin(recovery)).then(
+      () => true,
+      () => false,
+    );
+    const first = firstLine();
+    stage.show(
+      'Your ID is ready',
+      step(3, 3, 'done'),
+      first,
+      quiet('If this browser is cleared, your 12 words bring it back.'),
+      ...(listed ? [] : [paragraph('Your list of devices is not saved yet. That happens on your next visit.')]),
+      actions(deps.goOn ? button(deps.goOn.text, deps.goOn.go, 'main') : linkTo('See my ID', '/me', 'main')),
+    );
+    paintStrand(first, [{ kind: 'start' }]);
   };
 
-  showWords();
+  showEmail();
+}
+
+function firstLine(): HTMLOListElement {
+  const list = node('ol', '', 'strand');
+  const line = node('div', '', 'line');
+  line.append(node('strong', 'You created your ID'), node('span', 'on this phone, today'));
+  const item = node('li');
+  item.append(line);
+  list.append(item);
+  return list;
 }

@@ -1,0 +1,67 @@
+/*
+  The look of coasys.id as variables: colours, type and shapes. Deep mint on navy, in a dark and a light
+  scheme; the device's setting picks one. Mint is you and what counts as you. Coral is loss and danger. The
+  hues of the devices are in `site/site.css`.
+*/
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('./fonts/BricolageGrotesque-latin.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --page: #0d0f26;
+  --surface: #1b1e45;
+  --border: #8a93ab;
+  --text: #fff;
+  --muted: #c7c9dc;
+  --accent: #4fd6a0;
+  --on-accent: #131533;
+
+  /* The accent as text, as a thin line and as an outline: darker on a light page, where the fill is too bright for it. */
+  --accent-ink: var(--accent);
+  --danger: #ff9a9a;
+  --mono: ui-monospace, 'JetBrains Mono', 'SF Mono', menlo, consolas, monospace;
+  --control-radius: 35px;
+  --surface-radius: 18px;
+
+  /* A hairline between parts; `--border` is the stronger line around a field. */
+  --line: #373b63;
+  --accent-hover: #88f3b4;
+
+  /* The key log's drawing: a key that counts, and one that no longer does. */
+  --key: var(--accent-ink);
+  --key-off: #8a93ab;
+  --heading-weight: 300;
+
+  /* Paper with the 12 words: the same in both schemes. */
+  --paper: #f6f2e8;
+  --paper-line: #cfc8b6;
+  --paper-ink: #1b1d2a;
+  --paper-muted: #6a6557;
+
+  background: var(--page);
+  color: var(--text);
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #f5faf8;
+    --surface: #fff;
+    --border: #728078;
+    --text: #131533;
+    --muted: #50586b;
+    --accent: #4fd6a0;
+    --accent-ink: #0b7a4b;
+    --on-accent: #131533;
+    --danger: #b3263c;
+    --line: #cfe0d9;
+    --accent-hover: #88f3b4;
+    --key-off: #6f7889;
+    --heading-weight: 400;
+  }
+}

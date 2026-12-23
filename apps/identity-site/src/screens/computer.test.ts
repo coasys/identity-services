@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { Stage } from '../look/parts.ts';
 import { qrSvg } from '../qr.ts';
 import { LINK_ROUTE, showComputerGuidance } from './computer.ts';
 
@@ -22,25 +23,25 @@ describe('qrSvg', () => {
 describe('showComputerGuidance', () => {
   it('tells a computer to open the page on a phone, with the address as a QR code', () => {
     const root = document.createElement('main');
-    showComputerGuidance(root, 'https://coasys.id/');
-    expect(root.querySelector('h1')?.textContent).toBe('Open Coasys on your phone');
+    showComputerGuidance(new Stage(root), 'https://coasys.id/');
+    expect(root.querySelector('h1')?.textContent).toBe('Do this on your phone');
     const image = root.querySelector('img');
     expect(image?.src.startsWith('data:image/svg+xml;utf8,')).toBe(true);
     expect(image?.alt).toContain('https://coasys.id/');
-    expect(root.textContent).toContain('https://coasys.id/');
+    expect(root.querySelector('.address')?.textContent).toBe('coasys.id/');
   });
 
-  it('offers Link this computer, which leads to the link route', () => {
+  it('offers to use the ID here, which leads to the link route', () => {
     const root = document.createElement('main');
-    showComputerGuidance(root, 'https://coasys.id/');
+    showComputerGuidance(new Stage(root), 'https://coasys.id/');
     const link = root.querySelector('a');
-    expect(link?.textContent).toBe('Link this computer');
+    expect(link?.textContent).toBe('Use my ID here');
     expect(link?.getAttribute('href')).toBe(LINK_ROUTE);
   });
 
   it('offers no create or restore, and makes no promise about where the key stays', () => {
     const root = document.createElement('main');
-    showComputerGuidance(root, 'https://coasys.id/');
+    showComputerGuidance(new Stage(root), 'https://coasys.id/');
     expect(root.querySelector('button')).toBeNull();
     expect(root.textContent).not.toMatch(/never/i);
   });

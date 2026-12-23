@@ -22,14 +22,31 @@ export interface SealedMaster {
   createdAt: number;
 }
 
+/** A new master key whose change is on its way: sealed before anything is published, beside the old one. */
+export interface SealedNext extends SealedMaster {
+  /** The core's `Pending`: the events of the change. No secret. */
+  pending: unknown;
+}
+
 export interface MasterTx {
   load(): Promise<SealedMaster | undefined>;
+  /** Takes the place of the key that is here, and of a change on its way. */
   save(sealed: SealedMaster): Promise<void>;
+  saveNext(next: SealedNext): Promise<void>;
+  /**
+   * The new key `settled` replaces the old one, in one step of the database. False, and nothing changes, when another
+   * tab has put another one in its place since it was read.
+   */
+  keepNext(settled: SealedNext): Promise<boolean>;
+  /** Forgets the change `refused`, unless another one has taken its place. */
+  dropNext(refused: SealedNext): Promise<void>;
   clear(): Promise<void>;
 }
 
 export interface MasterVault {
   load(): Promise<SealedMaster | undefined>;
+  /** The new key of a change that is not finished. */
+  next(): Promise<SealedNext | undefined>;
   /** Every write is inside this step, under one lock shared by every tab of the origin. */
   exclusive<T>(work: (tx: MasterTx) => Promise<T>): Promise<T>;
 }
@@ -38,6 +55,7 @@ export const MASTER_LOCK = 'coasys-master-key';
 const DB = 'coasys-master-key';
 const STORE = 'master';
 const SLOT = 'current';
+const NEXT = 'next';
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -48,31 +66,70 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-async function run<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+/** Whether two reads are of the same sealed key: each seal has a random `iv` of its own. */
+export const sameSeal = (a: SealedMaster, b: SealedMaster): boolean =>
+  a.scid === b.scid && a.index === b.index && a.wrapped.iv.join() === b.wrapped.iv.join();
+
+/** One transaction: all of `act` lands, or nothing. */
+async function run<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
   const db = await open();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const request = act(db.transaction(STORE, mode).objectStore(STORE));
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+      const transaction = db.transaction(STORE, mode);
+      const request = act(transaction.objectStore(STORE));
+      transaction.oncomplete = () => resolve(request?.result as T);
+      transaction.onerror = transaction.onabort = () =>
+        reject(transaction.error ?? new Error('IndexedDB request failed'));
     });
   } finally {
     db.close();
   }
 }
 
-const read = async () =>
-  (await run<SealedMaster | undefined>('readonly', (s) => s.get(SLOT) as IDBRequest<SealedMaster | undefined>)) ??
-  undefined;
+const read = <T>(slot: string) =>
+  run<T | undefined>('readonly', (s) => s.get(slot) as IDBRequest<T | undefined>).then((found) => found ?? undefined);
+const load = () => read<SealedMaster>(SLOT);
+const next = () => read<SealedNext>(NEXT);
 
 export const indexedDbMasterVault: MasterVault = {
-  load: read,
+  load,
+  next,
   exclusive: (work) =>
     withLock(MASTER_LOCK, () =>
       work({
-        load: read,
-        save: async (sealed) => void (await run('readwrite', (s) => s.put(sealed, SLOT))),
-        clear: async () => void (await run('readwrite', (s) => s.delete(SLOT))),
+        load,
+        save: (sealed) =>
+          run<void>('readwrite', (s) => {
+            s.put(sealed, SLOT);
+            s.delete(NEXT);
+          }),
+        saveNext: (sealed) => run<void>('readwrite', (s) => void s.put(sealed, NEXT)),
+        keepNext: async (settled) => {
+          let kept = false;
+          await run<void>('readwrite', (s) => {
+            const found = s.get(NEXT) as IDBRequest<SealedNext | undefined>;
+            found.onsuccess = () => {
+              if (!found.result || !sameSeal(found.result, settled)) return;
+              kept = true;
+              const { pending: _done, ...sealed } = found.result;
+              s.put(sealed, SLOT);
+              s.delete(NEXT);
+            };
+          });
+          return kept;
+        },
+        dropNext: (refused) =>
+          run<void>('readwrite', (s) => {
+            const found = s.get(NEXT) as IDBRequest<SealedNext | undefined>;
+            found.onsuccess = () => {
+              if (found.result && sameSeal(found.result, refused)) s.delete(NEXT);
+            };
+          }),
+        clear: () =>
+          run<void>('readwrite', (s) => {
+            s.delete(SLOT);
+            s.delete(NEXT);
+          }),
       }),
     ),
 };
@@ -95,16 +152,33 @@ export async function sealMaster(
   master: MasterKey,
   { replace = false, now = Date.now() }: { replace?: boolean; now?: number } = {},
 ): Promise<void> {
+  const sealed = await seal(scid, master, now);
+  await vault.exclusive(async (tx) => {
+    if (!replace && ((await tx.load()) || (await vault.next())))
+      throw new Error('a master key is already sealed in this browser');
+    await tx.save(sealed);
+  });
+}
+
+/**
+ * Seals the new master key of a change with the words, beside the one that is here, and zeroes
+ * `master.secret`. This runs before anything of the change is published: a page that closes after that
+ * still has the key the log then names.
+ */
+export async function sealNext(vault: MasterVault, scid: string, master: MasterKey, pending: unknown): Promise<void> {
+  const sealed = await seal(scid, master, Date.now());
+  await vault.exclusive((tx) => tx.saveNext({ ...sealed, pending }));
+}
+
+/** Encrypts `master.secret` under a new key, and zeroes it. */
+async function seal(scid: string, master: MasterKey, createdAt: number): Promise<SealedMaster> {
   try {
     const wrapKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = new Uint8Array(
       await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, master.secret as BufferSource),
     );
-    await vault.exclusive(async (tx) => {
-      if (!replace && (await tx.load())) throw new Error('a master key is already sealed in this browser');
-      await tx.save({ scid, index: master.index, wrapKey, wrapped: { iv, data }, createdAt: now });
-    });
+    return { scid, index: master.index, wrapKey, wrapped: { iv, data }, createdAt };
   } finally {
     master.secret.fill(0);
   }
@@ -114,6 +188,11 @@ export async function sealMaster(
 export async function withMaster<T>(vault: MasterVault, use: (master: MasterKey) => Promise<T> | T): Promise<T> {
   const sealed = await vault.load();
   if (!sealed) throw new Error('no master key is sealed in this browser');
+  return unsealed(sealed, use);
+}
+
+/** `withMaster` for a key that was read already. */
+export async function unsealed<T>(sealed: SealedMaster, use: (master: MasterKey) => Promise<T> | T): Promise<T> {
   const secret = new Uint8Array(
     await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: sealed.wrapped.iv as BufferSource },
