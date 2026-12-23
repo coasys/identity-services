@@ -211,7 +211,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       });
     }
     left.append(
-      node('h2', 'Linked devices'),
+      node('h2', 'Your devices'),
       items(...lines),
       phone ? actions(linkTo('Add a browser', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
       node('h2', 'Keep it safe'),

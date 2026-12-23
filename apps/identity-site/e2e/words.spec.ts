@@ -83,7 +83,7 @@ test.afterAll(async () => {
 async function me(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 30_000 });
   return page;
 }
 
@@ -278,7 +278,7 @@ test('a key change goes on after the page was closed in the middle, without the 
   });
   await phone.unroute(append);
   await still.getByRole('button', { name: 'Try again' }).click();
-  await expect(still.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 40_000 });
+  await expect(still.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 40_000 });
   expect((await ops()).filter((op) => op === 'rotate')).toHaveLength(rotated + 1);
   await expect(still.getByText('You changed your key')).toHaveCount(2);
   await expect(still.locator('button.item', { hasText: 'Garden' })).toBeVisible();

@@ -410,7 +410,7 @@ describe('the restore page', () => {
     await r.page.sees('What do you still have?');
     // Nothing is ticked for the person.
     expect(r.root.querySelectorAll('input:checked')).toHaveLength(0);
-    expect(r.page.text()).toContain('It can sign in as you until you finish.');
+    expect(r.page.text()).toContain('It can do everything in your name until you finish.');
     r.tick('Garden');
     await r.page.press('Lock out the rest');
     await r.page.sees('The old phone is locked out');
@@ -444,7 +444,7 @@ describe('the restore page', () => {
     await r.page.press('It’s lost or stolen: lock it out');
     await r.page.press('Lock out the rest');
     await r.page.sees('Your key is not changed yet');
-    expect(r.page.text()).toContain('can still sign in as you');
+    expect(r.page.text()).toContain('can still do everything in your name');
     expect(masters(net, old.scid)).toBe(1);
     expect(JSON.stringify(fresh.waiting()!.pending)).not.toContain(words[0]);
     append.mockRestore();

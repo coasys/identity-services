@@ -93,7 +93,7 @@ async function losePuts(context: BrowserContext): Promise<() => Promise<void>> {
 async function me(): Promise<Page> {
   const page = await phone.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 20_000 });
   return page;
 }
 
@@ -405,7 +405,7 @@ test('two tabs of the phone write at the same time and lose nothing', async () =
   };
   await Promise.all([rename(a, 'Garden', 'Garden 2'), rename(b, 'Cellar', 'Cellar 2')]);
   for (const page of [a, b])
-    await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 20_000 });
   await Promise.all([a.close(), b.close()]);
   const list = await me();
   await expect(device(list, 'Garden 2')).toBeVisible();

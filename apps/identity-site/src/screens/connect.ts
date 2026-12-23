@@ -164,7 +164,7 @@ export class Screen {
         canAdd ? 'Add a new host?' : 'This host is not in your list',
         node('p', host, 'address host'),
         canAdd
-          ? caution(bold('It becomes one of your devices.'), ' It can sign in as you until you remove it.')
+          ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
           : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
         paragraph('Did an app or a link send you to this address? Then stop, unless you know it.'),
         sure.element,

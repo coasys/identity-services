@@ -75,7 +75,7 @@ const ops = async () =>
 async function me(): Promise<Page> {
   const page = await phone.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 20_000 });
   return page;
 }
 /** From the first screen of the removal to its end. */
@@ -103,7 +103,7 @@ test('a person who wants a new ID where there is one gets to it, or to its remov
   // The address does not stay on the removal: a reload shows the page.
   expect(page.url()).toBe(`${SITE}/me/`);
   await page.getByRole('button', { name: 'Keep it' }).click();
-  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 20_000 });
   await page.close();
 });
 

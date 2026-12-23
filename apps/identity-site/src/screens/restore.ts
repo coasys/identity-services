@@ -148,7 +148,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     ask<boolean>((answer) =>
       stage.show(
         'Where is your old phone?',
-        paragraph('It can still sign in as you.'),
+        paragraph('It can still do everything in your name.'),
         actions(
           button('It’s lost or stolen: lock it out', () => answer(true), 'main'),
           button('I still have it: keep both', () => answer(false)),
@@ -183,7 +183,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       stage.show(
         'Changing your key',
         paragraph('Keep this page open.'),
-        caution(bold(`Until this is done, ${who} can still sign in as you.`)),
+        caution(bold(`Until this is done, ${who} can still do everything in your name.`)),
       );
       try {
         await words.change(choice);
@@ -219,7 +219,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       stage.show(
         'Your key is not changed yet',
         problem(reasonOf(failure)),
-        ...(failure instanceof ChangeRefused ? [] : [caution(`Until this is done, ${who} can still sign in as you.`)]),
+        ...(failure instanceof ChangeRefused ? [] : [caution(`Until this is done, ${who} can still do everything in your name.`)]),
         actions(
           button('Try again', () => answer(true), 'main'),
           button('Stop', () => answer(false), 'txt'),
@@ -244,7 +244,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
         paragraph('Tick what you have. Everything else is locked out.'),
         ...(note ? [problem(note)] : []),
         list.element,
-        ...(lost ? [caution(bold('Leave the lost phone unticked.'), ' It can sign in as you until you finish.')] : []),
+        ...(lost ? [caution(bold('Leave the lost phone unticked.'), ' It can do everything in your name until you finish.')] : []),
         actions(button('Lock out the rest', () => answer(list.chosen()), 'main')),
       );
     });

@@ -166,7 +166,7 @@ async function toCode(): Promise<{ pc: Page; mobile: Page; code: string }> {
 async function removeComputers(): Promise<void> {
   const page = await phone.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 20_000 });
   const entry = page.getByRole('button', { name: /(Chrome|Firefox|Safari) on (Linux|macOS|Windows)/ });
   while (await entry.count()) {
     await entry.first().click();

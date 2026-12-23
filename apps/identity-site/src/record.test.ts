@@ -306,7 +306,7 @@ describe('the devices on a person’s own page', () => {
     await page.sees('Enter a host address');
     page.type('two.example');
     await page.press('Save');
-    await page.sees('Linked devices');
+    await page.sees('Your devices');
     expect(page.text()).not.toContain('Its address is missing');
     await page.open('one.example');
     await page.press('Remove it');
