@@ -1,7 +1,7 @@
 /**
  * An ID that this browser holds and the identity store does not know (a dev store that was reset): `/create` sends it
  * to `/me`, which shows one way out, the removal, and erases only on its button. The store is the network edge here:
- * it answers 404 for every log, as it does for an ID it never had.
+ * it answers 404 with its `not-found` code for every log, as it does for an ID it never had.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, context }) => {
   world = await startWorld('dist-e2e');
   await context.addInitScript(() => window.localStorage.setItem('coasys-any-device', '1'));
   await page.route('**/v1/logs/*', (route) =>
-    route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{}' }),
+    route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{"error":"not-found"}' }),
   );
 });
 test.afterEach(async () => {

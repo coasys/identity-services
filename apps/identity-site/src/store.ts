@@ -48,8 +48,16 @@ export interface LogPage {
   head?: { seq: number };
 }
 
+/**
+ * The store's answer, or `undefined` when the store says it has no such thing. That is a 404 with
+ * the store's own `not-found` code: a 404 without it (a wrong base address, a route missing at the
+ * edge) is a failure, so it can never read as "this ID is gone".
+ */
 async function json<T>(response: Response): Promise<T | undefined> {
-  if (response.status === 404) return undefined;
+  if (response.status === 404) {
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+    if (body.error === 'not-found') return undefined;
+  }
   if (!response.ok) throw new Error(`store answered ${response.status}`);
   return (await response.json()) as T;
 }
