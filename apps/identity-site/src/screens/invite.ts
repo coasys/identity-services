@@ -34,7 +34,8 @@ export interface InviteDeps {
 const CREATE_ROUTE = '/create';
 const RESTORE_ROUTE = '/restore';
 
-const refusals: string[] = Object.values(JOIN_REFUSED);
+/** The refusals that a retry would not change. An earlier entry clears in a few minutes. */
+const refusals: string[] = Object.values(JOIN_REFUSED).filter((text) => text !== JOIN_REFUSED.earlierEntry);
 
 /** A camera app opens the link in the phone's default browser, which may not be the one that holds the ID. */
 const HAVE_ONE = 'Have an ID already? Open the link in the browser that holds it.';
@@ -111,7 +112,6 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       await deps.join(invite!.host, invite!.secret);
     } catch (failure) {
       const known = failure instanceof HostJoinError;
-      if (known && failure.message === JOIN_REFUSED.alreadyJoined) return alreadyJoined();
       return failed(
         'Could not add this host',
         known ? failure.message : 'Something went wrong. Try again.',
@@ -131,7 +131,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
     stage.show(
       'Host already added',
       node('p', address, 'address host'),
-      paragraph(JOIN_REFUSED.alreadyJoined),
+      paragraph('This host is already one of your devices.'),
       ...(deps.back ? [actions(linkTo('Back to Coasys', deps.back, 'main'))] : []),
     );
   }

@@ -312,7 +312,7 @@ describe('adding a host’s device', () => {
     ).rejects.toThrow(JOIN_REFUSED.badInvite);
   });
 
-  it('says that the host is one of the person’s devices already when host.join refuses with already-a-tenant, with or without an invite', async () => {
+  it('says that the host still has an earlier entry when host.join refuses with already-a-tenant, with or without an invite', async () => {
     for (const inviteSecret of ['s3cret', undefined]) {
       const { store, seen } = claimingStore({ state: 'claimed', claim: {} });
       const { executor } = fakeExecutor();
@@ -320,7 +320,7 @@ describe('adding a host’s device', () => {
         Object.assign(new Error('already-a-tenant: this identity already has an account here'), { code: 403 }),
       );
       await expect(addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret })).rejects.toThrow(
-        JOIN_REFUSED.alreadyJoined,
+        JOIN_REFUSED.earlierEntry,
       );
       expect(seen.filter((r) => r.method === 'DELETE')).toHaveLength(1);
     }

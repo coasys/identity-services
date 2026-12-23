@@ -11,7 +11,8 @@ export const JOIN_REFUSED = {
   needsInvite: 'This host needs an invite link from its operator.',
   badInvite: 'This invite link was used, revoked or has expired. Ask for a new one.',
   full: 'This host is full.',
-  alreadyJoined: 'This host is already one of your devices.',
+  // `already-a-tenant` from a host not in the person's list: a join still pending, or a removal the host has not seen yet.
+  earlierEntry: 'This host still has an earlier entry for you. Try again in a few minutes.',
 } as const;
 
 /** The refusal code a `host.join` error starts with (its message is `<code>: <reason>`), or `undefined`. */

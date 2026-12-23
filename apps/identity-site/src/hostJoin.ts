@@ -112,7 +112,7 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
       .catch(() => undefined);
     const code = refusalCode(failure);
     if (deps.inviteSecret && code === 'invite-invalid') throw new HostJoinError(JOIN_REFUSED.badInvite);
-    if (code === 'already-a-tenant') throw new HostJoinError(JOIN_REFUSED.alreadyJoined);
+    if (code === 'already-a-tenant') throw new HostJoinError(JOIN_REFUSED.earlierEntry);
     throw failure;
   }
 

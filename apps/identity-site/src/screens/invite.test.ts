@@ -145,19 +145,19 @@ describe('the invite page', () => {
     expect(w.join).not.toHaveBeenCalled();
   });
 
-  it('says the same when the host refuses the join because the person is a tenant there already', async () => {
+  it('offers a second try when a host not in the list still has an earlier entry for the person', async () => {
     const w = await open('phone', {
       join: async () => {
-        throw new HostJoinError(JOIN_REFUSED.alreadyJoined);
+        throw new HostJoinError(JOIN_REFUSED.earlierEntry);
       },
     });
     await w.page.sees('Add a new host?');
     w.tick();
     await w.page.press('Add this host');
-    await w.page.sees('This host is already one of your devices.');
-    expect(w.root.querySelector('button')).toBeNull();
-    expect(w.page.text()).not.toContain('Try again');
-    expect(links(w.root)).toEqual([['Back to Coasys', 'https://coasys.app']]);
+    await w.page.sees('This host still has an earlier entry for you. Try again in a few minutes.');
+    expect(w.page.text()).toContain('Could not add this host');
+    expect(w.page.text()).not.toContain('This host is already one of your devices.');
+    expect(w.page.text()).toContain('Try again');
   });
 
   it('lists the host after a join, so that the same link says it is a device already', async () => {

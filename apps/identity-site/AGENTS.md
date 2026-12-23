@@ -73,7 +73,7 @@ This is `apps/identity-site` in the identity-services pnpm workspace, beside the
 - Everything that shapes the device string, the claim's reveal and the match code is in `linkCode.ts`. Keep it there.
 - A linked browser's key has no time limit: it ends when the phone removes it (a `revoke`) or when the person unlinks that browser. Do not add an expiry.
 - `@coasys/connect` closes the popup at every answer. To show the person something they must read, do not answer (`needsLink` before the click).
-- A host that lost its key is still a member at that host until the host's own sweep: joining it again right after Remove is refused with `already-a-tenant`.
+- A host that lost its key is still a member at that host until the host's own sweep: joining it again right after Remove is refused with `already-a-tenant`. A pending join of the same person is too. The page reads that code as an earlier entry and offers a retry; only the person's own host list says a host is already a device.
 - `IDENTITY_BURST` of the store (10 by default, 6 for one key) counts offers, inbox messages and record writes. A person who creates, joins two hosts and links a computer within a minute reaches it (`429`). The e2e store runs with 1000.
 - `e2e/link.spec.ts`, `e2e/hosts.spec.ts` and `e2e/words.spec.ts` need `AD4M_IDENTITY_STORE` and `AD4M_EXECUTOR` (binaries of an ad4m build) and are skipped without them. The camera of the first needs the full Chromium (`channel: 'chromium'`): the headless shell has none.
 - `.probe` in `flow.css` is what `pageVisibility` measures. Without that rule every sign-in in Chromium is refused as "covered".
