@@ -2,12 +2,32 @@ import { Ad4mClient, type CapabilityInput, type SessionChallenge, type SignedKey
 
 import type { RegisteredApp } from './registry';
 
+/** Who may join a host (`host.info`, `signup`): anyone, only with an operator's invite link, or no one. */
+export type SignupPolicy = 'anyone' | 'by_invite' | 'no_one';
+
+/** What a person reads when a host will not take them, by the reason. */
+export const JOIN_REFUSED = {
+  closed: 'This host isn’t taking new people.',
+  needsInvite: 'This host needs an invite link from its operator.',
+  badInvite: 'This invite link was used, revoked or has expired. Ask for a new one.',
+  full: 'This host is full.',
+} as const;
+
 /** The parts of `host.info` this site reads. `name` is the host's own word. */
 export interface HostInfo {
   multiUser: boolean;
+  signup: SignupPolicy;
   name: string;
   full: boolean;
   runByCoasys: boolean;
+}
+
+/** Why the host would refuse a join with this invite secret (none for a host that takes anyone), in words; `undefined` when it would not. */
+export function refusalOf(info: HostInfo, inviteSecret: string | undefined): string | undefined {
+  if (!info.multiUser || info.signup === 'no_one') return JOIN_REFUSED.closed;
+  if (info.signup === 'by_invite' && !inviteSecret) return JOIN_REFUSED.needsInvite;
+  if (info.full) return JOIN_REFUSED.full;
+  return undefined;
 }
 
 /**
@@ -17,8 +37,11 @@ export interface HostInfo {
 export interface Executor {
   /** What anyone may know of the host (`host.info`). */
   hostInfo(): Promise<HostInfo>;
-  /** Starts the host's join of this identity from a node offer (`host.join`): the host makes its own device key and claims the offer. */
-  hostJoin(did: string, offerString: string): Promise<{ joinHandle: string }>;
+  /**
+   * Starts the host's join of this identity from a node offer (`host.join`): the host makes its own device key and claims the offer.
+   * `inviteSecret` is the secret of the operator's invite link, for a host that takes people by invite.
+   */
+  hostJoin(did: string, offerString: string, inviteSecret?: string): Promise<{ joinHandle: string }>;
   /** `pending`, `active`, `expired` or `failed` (`host.joinStatus`). */
   hostJoinStatus(joinHandle: string): Promise<{ state: string; reason: string | null }>;
   sessionChallenge(): Promise<SessionChallenge>;
@@ -34,7 +57,7 @@ export const ad4mExecutor: ExecutorFactory = (address) => {
   const client = new Ad4mClient(address);
   return {
     hostInfo: () => client.host.info(),
-    hostJoin: (did, offerString) => client.host.join(did, offerString),
+    hostJoin: (did, offerString, inviteSecret) => client.host.join(did, offerString, inviteSecret),
     hostJoinStatus: (joinHandle) => client.host.joinStatus(joinHandle),
     sessionChallenge: () => client.agent.sessionChallenge(),
     loginWithKeyForWeb: (proof, { name, origin }) =>

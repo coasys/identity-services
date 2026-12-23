@@ -13,6 +13,7 @@ import { hostUrl } from './hostUrl';
 import type { RegisteredApp, Registry } from './registry';
 import { type DeniedCode, Refused, type SiteRequest } from './request';
 import type { Screen } from './screens/connect';
+import type { SignupPolicy } from './session';
 import { pageVisibility } from './visibility';
 
 /** This browser holds no key that can sign: the person links it from the phone that holds their identity. */
@@ -103,6 +104,11 @@ export interface FrameDeps {
    * when the browser holds a key. `again`: the key that is here no longer counts. Absent: the signer says so.
    */
   onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+  /**
+   * Who may join this host (`host.info`), asked before the step for a new host. `undefined`: it did not say, and the
+   * step goes on as if the host takes people. Never throws.
+   */
+  signup?: (host: string) => Promise<SignupPolicy | undefined>;
   /** The host to fill in where the person types an address. */
   lastHost?: string;
   /** The hosts this browser approved for an app, for its renewals. */
@@ -233,7 +239,7 @@ export function startFrame(deps: FrameDeps): () => void {
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
-        if (!(await screen.newHost(host, hosts.canAdd))) continue;
+        if (!(await screen.newHost(host, hosts.canAdd, await deps.signup?.(host)))) continue;
         mayAdd = true;
       }
       for (;;) {
@@ -246,7 +252,7 @@ export function startFrame(deps: FrameDeps): () => void {
         } catch (failure) {
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
-          if (!(await screen.newHost(host, hosts.canAdd))) break;
+          if (!(await screen.newHost(host, hosts.canAdd, await deps.signup?.(host)))) break;
           mayAdd = true;
         }
       }

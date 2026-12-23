@@ -14,6 +14,7 @@ import type { HostList } from './hosts.ts';
 import { Stage } from './look/parts.ts';
 import { type RegisteredApp, staticRegistry } from './registry.ts';
 import { Screen } from './screens/connect.ts';
+import type { SignupPolicy } from './session.ts';
 import { approvedHosts } from './usedHosts.ts';
 
 const APP_ORIGIN = 'https://notes.example';
@@ -47,6 +48,7 @@ function setup(
     apps?: RegisteredApp[];
     hosts?: () => Promise<HostList>;
     onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+    signup?: (host: string) => Promise<SignupPolicy | undefined>;
   } = {},
 ) {
   let listener: ((event: MessageEvent) => void) | undefined;
@@ -65,6 +67,7 @@ function setup(
     registry: staticRegistry(Object.fromEntries((opts.apps ?? [APP]).map((a) => [a.origin, a.name]))),
     signer: opts.signer,
     hosts: opts.hosts ?? (async () => MINE),
+    signup: opts.signup,
     approved: approvedHosts(window.localStorage),
     onboard: opts.onboard,
     visible: opts.visible === undefined ? async () => true : opts.visible,
@@ -214,6 +217,34 @@ describe('the Connect frame', () => {
       await f.press('Add this host');
       expect(s.login.mock.calls.map(([ask]) => (ask as LoginAsk).mayAdd)).toEqual([false, true]);
       expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+    });
+
+    it('a new host that takes people only by invite says so, and no sign-in or join is tried', async () => {
+      const s = signer();
+      const signup = vi.fn(async () => 'by_invite' as const);
+      const f = setup({ signer: s, signup });
+      f.send(request({ host: `${EVIL}:8443` }));
+      await f.settle();
+      f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Sign in');
+      expect(signup).toHaveBeenCalledWith(`${EVIL}:8443`);
+      expect(f.root.textContent).toContain('This host needs an invite link from its operator.');
+      expect(f.root.querySelector('input[type=checkbox]')).toBeNull();
+      await f.press('Back');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Sign in to Notes?');
+      expect(s.login).not.toHaveBeenCalled();
+    });
+
+    it('a host of the list that lost the person, and takes no one, says so instead of a step that would fail', async () => {
+      const s = signer();
+      s.login.mockRejectedValueOnce(new HostIsNew());
+      const f = setup({ signer: s, signup: async () => 'no_one' });
+      f.send(request());
+      await f.settle();
+      await f.click();
+      expect(f.root.textContent).toContain('This host isn’t taking new people.');
+      await f.press('Back');
+      expect(s.login).toHaveBeenCalledTimes(1);
     });
 
     it('a name that is no address counts as none', async () => {

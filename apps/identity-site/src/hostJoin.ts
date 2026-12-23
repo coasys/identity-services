@@ -1,8 +1,8 @@
 import { checkClaim, openNodeOffer, signAdd, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
-import type { Executor } from './session';
-import { appendBody, appendPath, offersPath, type StoreClient, type StoreOffer } from './store';
+import { type Executor, JOIN_REFUSED, refusalOf } from './session';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer } from './store';
 import { ready } from './wasm';
 
 /**
@@ -54,6 +54,8 @@ export interface JoinDeps {
   host: Pick<Executor, 'hostInfo' | 'hostJoin' | 'hostJoinStatus'>;
   /** The identity this master key belongs to. */
   scid: string;
+  /** The secret of an operator's invite link (its fragment): the host takes people by invite with it. */
+  inviteSecret?: string;
   ops?: JoinOps;
   /** Told as soon as the log holds the host's key, also when the host then fails to finish. */
   onAdded?: (host: AddedHost) => Promise<void>;
@@ -72,6 +74,12 @@ export class HostJoinError extends Error {
   }
 }
 
+/** Whether `host.join` refused the invite: the host's message starts with its refusal code. */
+function aboutInvite(failure: unknown): boolean {
+  const { message } = (failure ?? {}) as { message?: unknown };
+  return typeof message === 'string' && message.split(':')[0].trim() === 'invite-invalid';
+}
+
 const LIST_WAIT_SECONDS = 8;
 const STATUS_INTERVAL_MS = 1000;
 const encoder = new TextEncoder();
@@ -88,8 +96,8 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   await ready();
 
   const info = await host.hostInfo();
-  if (!info.multiUser) throw new HostJoinError('This host does not take other people.');
-  if (info.full) throw new HostJoinError('This host is full.');
+  const refused = refusalOf(info, deps.inviteSecret);
+  if (refused) throw new HostJoinError(refused);
 
   const events = await store.events(scid);
   if (!events) throw new HostJoinError('The identity store has no log for this identity.');
@@ -97,10 +105,22 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
     ops.openNodeOffer(master, events, store.base, seconds()),
   );
   await store.openOffer(scid, signedOffer);
-  const { joinHandle } = await host.hostJoin(did, offerString);
+  const offerId = (signedOffer as StoreOffer['offer']).offer.offerId;
+  let joinHandle: string;
+  try {
+    ({ joinHandle } = await host.hostJoin(did, offerString, deps.inviteSecret));
+  } catch (failure) {
+    // The offer would stay open at the store for nothing: take it back. The refusal is what the person needs to read.
+    await withMaster(vault, (master) =>
+      ops.signStoreRequest(master, events, store.storeKey, 'DELETE', offerPath(scid, offerId), new Uint8Array(), seconds()),
+    )
+      .then((header) => store.cancelOffer(scid, offerId, header))
+      .catch(() => undefined);
+    if (deps.inviteSecret && aboutInvite(failure)) throw new HostJoinError(JOIN_REFUSED.badInvite);
+    throw failure;
+  }
 
   // The host claims the offer with the device key it makes: wait for the claim at the store.
-  const offerId = (signedOffer as StoreOffer['offer']).offer.offerId;
   const claim = await waitForClaim();
   async function waitForClaim(): Promise<unknown> {
     const until = now() + timeoutMs;

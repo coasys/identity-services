@@ -73,6 +73,7 @@ describe('dist/_headers', () => {
       '/link',
       '/d',
       '/me',
+      '/invite',
     ];
     expect(rules(stagingDist).map((r) => r.path)).toEqual([
       '/',
@@ -96,6 +97,22 @@ describe('dist/_headers', () => {
     }
   });
 
+  it('keeps /invite in a window of its own, with no referrer and nothing stored: its link holds a secret', () => {
+    for (const dist of [stagingDist, productionDist, developmentDist]) {
+      for (const page of ['/invite', '/invite/', '/invite/index.html']) {
+        const headers = rule(dist, page);
+        expect(headers['Referrer-Policy'], page).toBe('no-referrer');
+        expect(headers['Cache-Control'], page).toBe('no-store');
+        expect(headers['Cross-Origin-Opener-Policy'], page).toBe('same-origin');
+        expect(headers['Cross-Origin-Embedder-Policy'], page).toBe('require-corp');
+        const csp = headers['Content-Security-Policy'];
+        expect(directive(csp, 'frame-src'), page).toBe("'none'");
+        expect(directive(csp, 'script-src'), page).toBe("'self' 'wasm-unsafe-eval'");
+        expect(directive(csp, 'form-action'), page).toBe("'none'");
+      }
+    }
+  });
+
   it('forbids framing of every route', () => {
     for (const p of [
       '/',
@@ -107,6 +124,7 @@ describe('dist/_headers', () => {
       '/link',
       '/d',
       '/me',
+      '/invite',
       '/assets/*',
       '/email/done',
       '/.well-known/identity-site-build.json',
@@ -120,7 +138,7 @@ describe('dist/_headers', () => {
   });
 
   it('gives wasm to the pages that run it and to no other', () => {
-    const withWasm = ['/connect', '/create', '/restore', '/link', '/d', '/me'];
+    const withWasm = ['/connect', '/create', '/restore', '/link', '/d', '/me', '/invite'];
     for (const { path, headers } of rules(productionDist)) {
       const p = pageOf(path);
       expect(directive(headers['Content-Security-Policy'], 'script-src'), p).toBe(
@@ -199,9 +217,13 @@ describe('dist/_headers', () => {
     expect(development.identityServices).toBe('https://dev.coasys.id');
   });
 
-  it('lets /connect reach any executor over https and wss, and no other route', () => {
-    expect(directive(rule(productionDist, '/connect')['Content-Security-Policy'], 'connect-src')).toMatch(
-      / https: wss:/,
+  it('lets /connect and /invite reach any executor over https and wss, and no other route', () => {
+    for (const page of ['/connect', '/invite'])
+      expect(directive(rule(productionDist, page)['Content-Security-Policy'], 'connect-src'), page).toMatch(
+        / https: wss:/,
+      );
+    expect(directive(rule(productionDist, '/create')['Content-Security-Policy'], 'connect-src')).not.toMatch(
+      / https:( |$)/,
     );
     expect(directive(rule(productionDist, '/o')['Content-Security-Policy'], 'connect-src')).not.toMatch(/ https:( |$)/);
   });

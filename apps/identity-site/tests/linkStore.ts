@@ -245,11 +245,32 @@ const openOfferString = (text: string) =>
  * A host: it knows nobody until a join, which claims the person's offer with a key it makes, as the real one
  * does. `keys` are the signing keys it made.
  */
-export function hostOn(net: ReturnType<typeof linkStore>, info: Partial<HostInfo> = {}) {
+export function hostOn(
+  net: ReturnType<typeof linkStore>,
+  info: Partial<HostInfo> = {},
+  /** The secrets of the invites that are still good, for a host that takes people by invite. */
+  invites: string[] = [],
+) {
   const keys: string[] = [];
+  /** The invite secret of each join it was asked for. */
+  const secrets: (string | undefined)[] = [];
   const executor: Executor = {
-    hostInfo: async () => ({ multiUser: true, name: 'Garden', full: false, runByCoasys: false, ...info }),
-    hostJoin: async (_did, offerString) => {
+    hostInfo: async () => ({
+      multiUser: true,
+      signup: 'anyone',
+      name: 'Garden',
+      full: false,
+      runByCoasys: false,
+      ...info,
+    }),
+    hostJoin: async (_did, offerString, inviteSecret) => {
+      secrets.push(inviteSecret);
+      // As the real host refuses an invite that is used, revoked, expired or wrong.
+      if (info.signup === 'by_invite' && !(inviteSecret && invites.includes(inviteSecret))) {
+        throw Object.assign(new Error('invite-invalid: no invite, or it is used, revoked, expired or unknown'), {
+          code: 403,
+        });
+      }
       const { scid, offerId, s } = openOfferString(offerString);
       const signedOffer = net.offers.get(offerId)!.signed;
       const ticket = { store: net.store.base, scid, offerId, s, signedOffer };
@@ -269,5 +290,5 @@ export function hostOn(net: ReturnType<typeof linkStore>, info: Partial<HostInfo
     },
     close: () => undefined,
   };
-  return { executor, keys };
+  return { executor, keys, secrets };
 }
