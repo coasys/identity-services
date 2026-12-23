@@ -423,8 +423,8 @@ describe('a person’s own page', () => {
   it('unlinks on the computer itself', async () => {
     const w = await linkedWorld();
     const pc = await w.computer();
-    await pc.press('Unlink this browser');
-    await pc.sees('This browser is unlinked');
+    await pc.press('Remove from this browser');
+    await pc.sees('Removed from this browser');
     expect(w.kept.saved()).toBeUndefined();
   });
 
