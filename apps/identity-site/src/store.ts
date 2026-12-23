@@ -33,7 +33,7 @@ export class StoreRefused extends Error {
   }
 }
 
-/** The store has no key log for the identity: a dev store that was reset, or a first upload that never arrived. */
+/** The store has no key log for the identity: a dev store that was reset. */
 export class UnknownId extends Error {
   constructor() {
     super('Coasys can’t find this ID.');

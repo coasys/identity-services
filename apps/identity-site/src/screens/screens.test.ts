@@ -312,15 +312,14 @@ describe('the create page', () => {
     expect(w.page.text()).toContain('You already have an ID here');
   });
 
-  it('offers no way in to an ID that the store does not know, only its removal', async () => {
+  it('sends an ID that the store does not know to /me, and offers no way into it', async () => {
     const kept = memoryMasterVault();
     await sealMaster(kept.vault, 'gone', { index: 0, secret: new Uint8Array(32).fill(7) });
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
     const w = await start({ vault: kept.vault });
-    expect(w.page.text()).toContain('This ID isn’t on Coasys anymore');
+    expect(replace).toHaveBeenCalledWith('/me');
+    replace.mockRestore();
     expect(w.page.text()).not.toContain('Open it');
-    expect([...w.root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Remove it', '/me#remove'],
-    ]);
     expect(w.net.calls).toEqual(['GET /v1/logs/gone']);
     expect(w.vouch.start).not.toHaveBeenCalled();
   });
@@ -382,10 +381,14 @@ describe('the me page for an ID that the store does not know', () => {
     expect(net.calls.filter((call) => call.startsWith('POST') || call.startsWith('PUT'))).toEqual([]);
   });
 
-  it('goes straight to the removal when it is opened for it, as from the create page', async () => {
+  it('erases nothing when /me#remove is only opened: the erase waits for the press', async () => {
     const { net, phone, root, page } = await unknownPhone();
     await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
+    await page.sees(UNKNOWN_TITLE);
+    expect(await withMaster(phone.vault, async () => true)).toBe(true);
+    await page.press('Remove it');
     await page.sees('Removed from this phone');
+    expect(await withMaster(phone.vault, async () => true).catch(() => false)).toBe(false);
   });
 
   it('still asks about the words for an ID that the store knows', async () => {

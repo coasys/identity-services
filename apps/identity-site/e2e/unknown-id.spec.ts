@@ -1,7 +1,7 @@
 /**
- * An ID that this browser holds and the identity store does not know (a reset store, a first upload that never
- * arrived): `/create` and `/me` show one way out, the removal. The store is the network edge here: it answers 404 for
- * every log, as it does for an ID it never had.
+ * An ID that this browser holds and the identity store does not know (a dev store that was reset): `/create` sends it
+ * to `/me`, which shows one way out, the removal, and erases only on its button. The store is the network edge here:
+ * it answers 404 for every log, as it does for an ID it never had.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -63,14 +63,24 @@ test('/me says the ID is only on this device and removes it, with no way to try 
   expect(await held(page)).toBe(0);
 });
 
-test('/create offers no way into that ID, only its removal, and the removal needs no questions', async ({ page }) => {
+test('opening /me#remove erases nothing until Remove it is pressed', async ({ page }) => {
+  await page.goto(`${SITE}/how-it-works`);
+  await holdAnId(page);
+  await page.goto(`${SITE}/me#remove`);
+  await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
+  expect(await held(page)).toBe(1);
+});
+
+test('/create sends that ID to /me, offers no way into it, and the removal needs no questions', async ({ page }) => {
   await page.goto(`${SITE}/how-it-works`);
   await holdAnId(page);
   await page.goto(`${SITE}/create`);
+  await expect(page).toHaveURL(/\/me\/?$/, { timeout: 20_000 });
   await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('link', { name: 'Open it' })).toHaveCount(0);
-  await shot(page, '09a-create-unknown-id');
-  await page.getByRole('link', { name: 'Remove it' }).click();
+  await page.getByRole('button', { name: 'Remove it' }).click();
   await expect(page.getByRole('heading', { name: 'Removed from this phone' })).toBeVisible({ timeout: 20_000 });
   expect(await held(page)).toBe(0);
 });

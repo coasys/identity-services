@@ -466,7 +466,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     // Also the way from `/create`, where an ID the store does not know is only to be removed.
     const scid = await heldId(deps);
     if (!scid || (await storeKnows(store, scid))) remove();
-    else removeUnknown();
+    // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
+    else showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
   } else await look();
 }
 
