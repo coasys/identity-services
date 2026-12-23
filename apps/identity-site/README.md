@@ -6,7 +6,7 @@ The static site behind the Coasys identity domain. It serves these routes:
 - `/create`: makes a new identity: checks the email, shows the 12 words once, checks the person's paper, publishes the key log and seals the master key in this browser. **Phone only** (below).
 - `/email`: the email check for the Coasys app on this device, which cannot show the captcha. It holds no key and opens no vault.
 - `/email/done`: the address that a phone hands to the Coasys app with the answer of `/email`. The page itself shows only when no app took it.
-- `/restore`: puts an existing identity's master key in this browser with its 12 words. A lost phone is locked out on the way. `#change` changes the key on a phone that is still there; `#list` only opens the list of devices. **Phone only.**
+- `/restore`: puts an existing identity's master key in this browser with its recovery phrase. A lost phone is locked out on the way. `#change` changes the key on a phone that is still there; `#list` only opens the list of devices. **Phone only.**
 - `/link`: on a computer, gives this browser a key of its own for the person's identity, with a QR code ("Use your ID in this browser"). It needs the person's phone, and no app on the computer.
 - `/d`: on the phone, scans that code and approves the link. The code's own address.
 - `/me`: a person's own page: what counts as them, by name, with Remove; their key log; saving the log. A linked browser has the same page and only reads.
@@ -142,7 +142,7 @@ The services send a code only after a captcha, and a native app has no page of t
 The words name the identity (`GET /v1/keys/{first key}`), and its key log proves it. Then the page asks about the old phone.
 
 - **"I still have it":** the current master key is sealed here. The key log does not change.
-- **"It's lost":** the person ticks what stays; nothing is ticked for them. The master key changes to the next one of the words (`rotate`), and everything else is locked out (`revoke`), in one append. The old phone can sign nothing after that. The words stay the same.
+- **"It's lost":** the person ticks what stays; nothing is ticked for them. The master key is replaced by the next one of the recovery phrase (`rotate`), and everything else is locked out (`revoke`), in one append. The old phone can sign nothing after that. The recovery phrase stays the same.
 
 The order of the calls is the one of `@coasys/identity-wasm` ("Change the master key with the 12 words"). The new key and the pending change are sealed (`saveNext`) **before** the publish. The log, never the store's answer, says how it ended (`finishChange`). A page that closes in between goes on at the next `/me`, `/d` or `/connect` (`src/screens/resume.ts`), with no words. If another event took the place, the person types the words again.
 
