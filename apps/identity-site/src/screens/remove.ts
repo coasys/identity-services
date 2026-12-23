@@ -1,6 +1,6 @@
 import { liveKeys, removeKey } from '../browsers';
 import { eraseIdentity, heldId, type Kept } from '../erase';
-import { within } from '../hosts';
+import { LIST_WAIT_MS, within } from '../hosts';
 import {
   actions,
   button,
@@ -25,6 +25,28 @@ export interface RemoveDeps extends Kept {
   onKeep: () => void;
   /** Told once it is erased, for the other tabs. */
   onRemoved: () => void;
+  /** The store does not know this ID: nothing to ask and nothing to end there, so it is erased at once. */
+  unknown?: boolean;
+}
+
+export const UNKNOWN_TITLE = 'This ID isn’t on Coasys anymore';
+
+/** Whether the store knows `scid`. A store that can't be reached counts as knowing it: nothing is known against it. */
+export async function storeKnows(store: StoreClient, scid: string): Promise<boolean> {
+  return Boolean(await within(LIST_WAIT_MS, store.events(scid)).catch(() => []));
+}
+
+/**
+ * The screen for an ID that this browser holds and the store does not know. `main` is the way out: it removes the
+ * ID from this browser, which then leads on to making a new one.
+ */
+export function showUnknownId(stage: Stage, main: HTMLElement): void {
+  stage.show(
+    UNKNOWN_TITLE,
+    paragraph('It’s still on this device, but Coasys can’t find it.'),
+    paragraph('Remove it here and make a new one.'),
+    actions(main),
+  );
 }
 
 /** How long the store may take to end this browser's own entry. Without it the removal goes on. */
@@ -110,6 +132,10 @@ export async function runRemove(deps: RemoveDeps): Promise<void> {
     );
   };
 
+  if (deps.unknown) {
+    stage.wait('Removing');
+    return erase('none');
+  }
   if (phone) return meaning();
   stage.show(
     'Unlink this browser?',

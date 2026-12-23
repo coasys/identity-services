@@ -26,9 +26,10 @@ import {
 import { paintStrand } from '../look/strand';
 import type { MasterVault } from '../masterVault';
 import { type Listed, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault, shownName } from '../record';
-import type { StoreClient } from '../store';
+import { heldId } from '../erase';
+import { type StoreClient, UnknownId } from '../store';
 import { LINK_ROUTE, USE_HERE } from './computer';
-import { runRemove } from './remove';
+import { runRemove, showUnknownId, storeKnows } from './remove';
 
 export interface MePageDeps {
   stage: Stage;
@@ -84,6 +85,10 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
   /** Takes the ID out of this browser. */
   const remove = (): void => void runRemove({ ...deps, onKeep: deps.onKeep ?? (() => void look()) });
 
+  /** The store does not know this ID: the one way on is to remove it here. */
+  const removeUnknown = (): void =>
+    void runRemove({ ...deps, unknown: true, onKeep: deps.onKeep ?? (() => void look()) });
+
   const look = async (note?: string): Promise<void> => {
     stage.wait('Your Coasys ID', 'Loading your devices…');
     try {
@@ -98,6 +103,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       );
     } catch (failure) {
       if (failure instanceof LockedOut) return lockedOut();
+      if (failure instanceof UnknownId) return showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
       stage.show(
         'Your Coasys ID',
         problem(reasonOf(failure)),
@@ -456,8 +462,13 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     if (result && !result.role) result.setAttribute('role', 'status');
   };
 
-  if (deps.removing) remove();
-  else await look();
+  if (deps.removing) {
+    // Also the way from `/create`, where an ID the store does not know is only to be removed.
+    const scid = await heldId(deps);
+    if (!scid || (await storeKnows(store, scid))) remove();
+    // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
+    else showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
+  } else await look();
 }
 
 /** The key in this browser is an older one: the identity's key was changed somewhere else. */

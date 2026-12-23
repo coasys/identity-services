@@ -15,7 +15,7 @@ import {
 import { type BrowserKey, type BrowserKeyVault, type LinkedKey, makeKey, sign, withEnc } from './browserKey';
 import { type MasterVault, withMaster } from './masterVault';
 import { indexedDbSlot, type Slot } from './slot';
-import { appendBody, appendPath, type StoreClient } from './store';
+import { appendBody, appendPath, type StoreClient, UnknownId } from './store';
 import { ready } from './wasm';
 
 /**
@@ -107,7 +107,7 @@ interface RecordDeps {
 
 const eventsOf = async (store: StoreClient, scid: string): Promise<unknown[]> => {
   const events = await store.events(scid);
-  if (!events) throw new Error('The identity store has no log for this identity.');
+  if (!events) throw new UnknownId();
   return events;
 };
 

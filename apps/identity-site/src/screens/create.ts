@@ -25,6 +25,7 @@ import { type StoreClient, StoreRefused } from '../store';
 import type { VouchClient } from '../vouch';
 import { ready } from '../wasm';
 import { emailStep } from './email';
+import { storeKnows } from './remove';
 import { DIFFERENT, REMOVE } from './resume';
 
 /** What a person came for before they had an ID here: the last screen of a flow leads back to it. */
@@ -65,7 +66,13 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
 
   /** One browser holds one identity: the way is to it, or to its removal. */
   const already = async (): Promise<boolean> => {
-    if (!(await heldId({ vault, linked: deps.linked }))) return false;
+    const scid = await heldId({ vault, linked: deps.linked });
+    if (!scid) return false;
+    // `/me` says that the store does not know it, and removes it on a press.
+    if (!(await storeKnows(store, scid))) {
+      window.location.replace('/me');
+      return true;
+    }
     stage.show('You already have an ID here', actions(linkTo('Open it', '/me', 'main'), linkTo(DIFFERENT, REMOVE)));
     return true;
   };

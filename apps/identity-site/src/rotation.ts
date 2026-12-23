@@ -19,7 +19,7 @@ import {
   withMaster,
 } from './masterVault';
 import type { HostKind, Listed, PhoneRecord, RecordVault } from './record';
-import { type StoreClient, StoreRefused } from './store';
+import { type StoreClient, StoreRefused, UnknownId } from './store';
 import { ready } from './wasm';
 
 /**
@@ -86,7 +86,7 @@ const seconds = (deps: Pick<WordsDeps, 'now'>) => Math.floor((deps.now ?? Date.n
 
 async function logOf(store: StoreClient, scid: string): Promise<unknown[]> {
   const events = await store.events(scid);
-  if (!events) throw new Error('The identity store has no log for this identity.');
+  if (!events) throw new UnknownId();
   return events;
 }
 

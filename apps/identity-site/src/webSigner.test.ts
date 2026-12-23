@@ -84,7 +84,7 @@ async function sealedWithLog() {
     if (init?.method === 'POST') return new Response('{}', { status: 201 });
     return String(url).includes('/v1/logs/')
       ? new Response(JSON.stringify({ events: SCID.events }))
-      : new Response('{}', { status: 404 });
+      : new Response('{"error":"not-found"}', { status: 404 });
   }) as typeof fetch);
   return { kept, store };
 }

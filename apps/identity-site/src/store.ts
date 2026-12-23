@@ -33,6 +33,14 @@ export class StoreRefused extends Error {
   }
 }
 
+/** The store has no key log for the identity: a dev store that was reset. */
+export class UnknownId extends Error {
+  constructor() {
+    super('Coasys can’t find this ID.');
+    this.name = 'UnknownId';
+  }
+}
+
 /** A page of a key log, as the store answered it: its events, when it took them, and its signed head. */
 export interface LogPage {
   events: unknown[];
@@ -40,8 +48,16 @@ export interface LogPage {
   head?: { seq: number };
 }
 
+/**
+ * The store's answer, or `undefined` when the store says it has no such thing. That is a 404 with
+ * the store's own `not-found` code: a 404 without it (a wrong base address, a route missing at the
+ * edge) is a failure, so it can never read as "this ID is gone".
+ */
 async function json<T>(response: Response): Promise<T | undefined> {
-  if (response.status === 404) return undefined;
+  if (response.status === 404) {
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+    if (body.error === 'not-found') return undefined;
+  }
   if (!response.ok) throw new Error(`store answered ${response.status}`);
   return (await response.json()) as T;
 }
@@ -83,7 +99,7 @@ export class StoreClient {
   /** The key log with the unix second at which the store took each event (the store's word, not in the log). */
   async datedEvents(scid: string): Promise<{ events: unknown[]; appendedAt: number[]; pages: LogPage[] }> {
     const pages = await this.pages(scid);
-    if (!pages) throw new Error('the store has no log for this identity');
+    if (!pages) throw new UnknownId();
     return {
       pages,
       events: pages.flatMap((page) => page.events),
@@ -122,7 +138,7 @@ export class StoreClient {
   async log(scid: string): Promise<KelHandle> {
     await ready();
     const events = await this.events(scid);
-    if (!events) throw new Error('the store has no log for this identity');
+    if (!events) throw new UnknownId();
     return KelChain.fold(events);
   }
 

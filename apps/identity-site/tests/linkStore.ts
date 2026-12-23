@@ -108,7 +108,7 @@ export function linkStore() {
     if (path.startsWith('/v1/private/')) {
       const scid = decodeURIComponent(path.split('/')[3]);
       const held = records.get(scid);
-      if (method === 'GET') return held ? answer(held) : answer({}, 404);
+      if (method === 'GET') return held ? answer(held) : answer({ error: 'not-found' }, 404);
       const record = JSON.parse(init!.body as string) as Sealed;
       const events = logs.get(scid)!;
       if (Object.keys(record.wrapped).sort().join() !== readersOf(events, record))
@@ -128,11 +128,11 @@ export function linkStore() {
         chain.free();
         if (masters.some((master) => master.sign === id)) return answer({ did: `did:scid:coasys:1:${scid}` });
       }
-      return answer({}, 404);
+      return answer({ error: 'not-found' }, 404);
     }
     if (kind === 'logs' && method === 'GET') {
       const events = logs.get(id);
-      if (!events) return answer({}, 404);
+      if (!events) return answer({ error: 'not-found' }, 404);
       const appendedAt = events.map((_, i) => 1_700_000_000 + i);
       return answer({ events, appendedAt, head: await signedHead(id, events), vouched: false });
     }
@@ -159,7 +159,7 @@ export function linkStore() {
       return answer(live.map((o) => ({ offer: o.signed, state: { state: o.state, claim: o.claim } })));
     } else {
       const offer = offers.get(offerId);
-      if (!offer) return answer({}, 404);
+      if (!offer) return answer({ error: 'not-found' }, 404);
       if (method === 'DELETE') offer.state = 'cancelled';
       else if (action === 'state') return answer({ state: offer.state });
       else if (offer.state !== 'open') return answer({ error: 'gone', state: offer.state }, 410);
