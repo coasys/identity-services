@@ -1,6 +1,6 @@
 # identity-services
 
-The public HTTP services of the Coasys identity stack, as one Cloudflare Worker (Hono, D1, Drizzle).
+The public HTTP services of the Coasys identity stack: one Cloudflare Worker (Hono, D1, Drizzle) at the repository root, and the coasys.id static site in `apps/identity-site/` (a pnpm workspace, two packages). The site came from coasys/we `apps/identity-site` (WE PR #543, commit 1c43b7910).
 
 | Environment | URL |
 |---|---|
@@ -8,7 +8,7 @@ The public HTTP services of the Coasys identity stack, as one Cloudflare Worker 
 | Staging | `https://staging.coasys.id/api/` |
 | Development | `https://dev.coasys.id/api/` |
 
-The Worker serves only the path `/api/*` of each host, and the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.coasys.id`, `dev-check.coasys.id`). The rest of coasys.id stays free for the identity site, the DID context (`/ns/…`) and the offer page (`/o`).
+The Worker serves only the path `/api/*` of each host, and the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.coasys.id`, `dev-check.coasys.id`). The rest of each host is the identity site (Cloudflare Pages, project `coasys-id`: `/`, `/create`, `/restore`, `/connect`, `/o`), and the DID context (`/ns/…`), which stays free. The split is by route: the Worker never serves a site page, and the site has no `/api` page. The site is deployed on its own (`.github/workflows/site-deploy.yml`) and is described in `apps/identity-site/README.md`.
 
 Contents: email check and vouching (`/api/vouch`). The hosting index is a separate service and does not live here.
 
@@ -30,6 +30,22 @@ pnpm deploy:staging      # wrangler deploy --env staging
 pnpm deploy:production   # wrangler deploy --env production
 ```
 
+The site (`apps/identity-site`) has its own scripts; the Worker's are unchanged. Run `unset NODE_ENV` before `pnpm install` so dev dependencies install.
+
+```sh
+pnpm site:dev            # vite dev server (development environment)
+pnpm site:build          # one build, COASYS_ENV (default staging), into apps/identity-site/dist
+pnpm site:build:all      # development, staging, production and e2e builds into dist-<env>
+pnpm site:typecheck      # tsc --noEmit
+pnpm site:test           # vitest + happy-dom, and the build checks
+pnpm site:e2e            # Playwright against the e2e build
+pnpm ad4m:pin [commit]   # print, or move, the ad4m pin of the site (below)
+```
+
+### The ad4m pin
+
+The site uses `@coasys/ad4m`, `@coasys/connect` and `@coasys/identity-wasm` from ad4m. They are one pin, in the root `package.json` under `pnpm.overrides`: three `https://pkg.pr.new/coasys/ad4m/<package>@<commit>` snapshot URLs on the same commit (now ad4m `8f50337e674a`). To move it, for example to the commit where ad4m PR #1870 landed on `dev`: `pnpm ad4m:pin <full 40-character commit>`. That rewrites the three URLs, runs `pnpm install`, and writes the tarballs' sha512 into `pnpm-lock.yaml`. Commit `package.json` and the lockfile together.
+
 The API description is at `/api/openapi.json` (JSON only; no page on this host loads a script), health at `/api/health`.
 
 ## Layout
@@ -45,9 +61,12 @@ src/lib/errors.ts         AppError and its subclasses
 src/lib/email-sender.ts   mail senders (http, allowlist, log)
 src/middleware/           error handler, request logger, rate limiter
 src/test-setup.ts         applies migrations/ to the test D1
+apps/identity-site/       the coasys.id static site: its own package (Vite, happy-dom, Playwright), README.md inside
+scripts/ad4m-pin.mjs      moves the three ad4m snapshot pins together
+pnpm-workspace.yaml       packages: apps/*; the Worker is the root package
 migrations/               D1 SQL migrations (drizzle-kit output)
 wrangler.toml             one Worker, envs dev, staging and production
-.github/workflows/        ci.yml, deploy.yml (staging from `staging`, production from `main`)
+.github/workflows/        ci.yml (Worker and site), deploy.yml (Worker: staging from `staging`, production from `main`), site-deploy.yml (site: tag `site-v*`, or by hand for development)
 infra/scripts/smoke.sh    post-deploy smoke test
 docs/captcha.md           the captcha: contract with the site, isolation, limits
 docs/canonical-email.md   which addresses count as one mailbox

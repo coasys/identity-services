@@ -42,6 +42,33 @@ jobs:
       - name: Test
         run: pnpm test
 
+  # The coasys.id static site (apps/identity-site): its own package, built with Vite, tested in happy-dom.
+  site:
+    name: Site typecheck, tests, builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm site:typecheck
+
+      # Unit tests, and tests/build.test.ts, which builds each environment and checks its files.
+      - name: Test
+        run: pnpm site:test
+
+      - name: Build every environment
+        run: pnpm site:build:all
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest

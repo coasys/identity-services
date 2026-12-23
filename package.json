@@ -11,6 +11,13 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint .",
+    "site:dev": "pnpm --filter ./apps/identity-site dev",
+    "site:build": "pnpm --filter ./apps/identity-site build",
+    "site:build:all": "pnpm --filter ./apps/identity-site build:all",
+    "site:typecheck": "pnpm --filter ./apps/identity-site typecheck",
+    "site:test": "pnpm --filter ./apps/identity-site test",
+    "site:e2e": "pnpm --filter ./apps/identity-site test:e2e",
+    "ad4m:pin": "node scripts/ad4m-pin.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
@@ -30,5 +37,12 @@
     "typescript": "^7.0.2",
     "vitest": "~4.1.11",
     "wrangler": "^4.127.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@5f4fdb6ceacf12c767a0fdbd6b6a43707c04a69b",
+      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@5f4fdb6ceacf12c767a0fdbd6b6a43707c04a69b",
+      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@5f4fdb6ceacf12c767a0fdbd6b6a43707c04a69b"
+    }
   }
 }
