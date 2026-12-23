@@ -243,7 +243,7 @@ describe('a code or an offer that is for an app', () => {
     });
     const mobile = await w.phonePage();
     await mobile.press('Scan the code');
-    await mobile.sees('A web page cannot keep the key that controls your ID');
+    await mobile.sees('A web page can’t hold your master key');
     open.mockRestore();
   });
 
@@ -396,7 +396,7 @@ describe('a person’s own page', () => {
     await list.press('Back');
     await list.open('Firefox on Linux');
     await list.press('Remove it');
-    await list.sees('Firefox on Linux no longer counts as you.');
+    await list.sees('Firefox on Linux was removed.');
     expect(list.text()).toContain('You removed a browser');
     expect(await liveKeys(w.net.store, w.phone.scid)).toMatchObject([{ id: 'd1' }]);
 
@@ -497,7 +497,7 @@ describe('a person’s own page', () => {
       const list = person(root);
       await list.open('Firefox on Linux');
       await list.press('Remove it');
-      await list.sees('no longer counts as you.');
+      await list.sees('was removed.');
       expect(w.kept.saved()!.keyId).toBe(id);
       const failure = await signer.login(ask()).catch((e: unknown) => e);
       expect(failure).toBeInstanceOf(NeedsLink);

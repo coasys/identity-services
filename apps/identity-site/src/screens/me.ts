@@ -92,8 +92,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       const link = await linkStatus(deps.linked, store);
       if (link.state === 'linked') return show(await seenAsLinked(link.key), note);
       stage.show(
-        'This browser no longer counts as you',
-        paragraph('It was removed from your ID.'),
+        'This browser was removed',
+        paragraph('It can no longer sign in as you.'),
         actions(linkTo(USE_HERE, LINK_ROUTE, 'main')),
       );
     } catch (failure) {
@@ -113,7 +113,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     stage.show(
       'This browser no longer holds your ID',
       paragraph('Your key was changed with your 12 words on another device.'),
-      actions(linkTo('Bring my ID back', '/restore', 'main'), button(REMOVE_TEXT, remove, 'txt away')),
+      actions(linkTo('Restore my ID', '/restore', 'main'), button(REMOVE_TEXT, remove, 'txt away')),
     );
 
   // ---- What there is.
@@ -211,7 +211,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       });
     }
     left.append(
-      node('h2', 'These count as you'),
+      node('h2', 'Your devices'),
       items(...lines),
       phone ? actions(linkTo('Add a browser', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
       node('h2', 'Keep it safe'),
@@ -345,7 +345,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       try {
         url = hostUrl(where.input.value);
       } catch {
-        return address(device, 'That is not a host address. It looks like host.example.', again);
+        return address(device, 'Enter a host address, like host.example.', again);
       }
       stage.wait('Saving');
       const name = shownName(called.input.value) || new URL(url).host;
@@ -384,7 +384,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       );
       return;
     }
-    await look(`${nameOf(device)} no longer counts as you.`);
+    await look(`${nameOf(device)} was removed.`);
   };
 
   // ---- The person's own copy of the log.
@@ -404,9 +404,9 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     stage.show(
       'Save my key log',
       paragraph(
-        'It proves the history of your ID up to today. Keep it for new releases, above all the move to peer-to-peer.',
+        'It proves the history of your ID up to today. Keep it for future releases.',
       ),
-      quiet('It has no secret in it. It cannot bring your ID back yet.'),
+      quiet('It contains no secrets and can’t restore your ID yet.'),
       ...(error ? [problem(error)] : []),
       actions(
         button('Save the file', write, 'main'),

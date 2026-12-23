@@ -30,7 +30,7 @@ export async function resumeChange(stage: Stage, deps: WordsDeps): Promise<void>
     if (!failure) {
       stage.show(
         'Your key change needs your words',
-        caution('Until you finish, a lost phone can still act as you.'),
+        caution('Until you finish, a lost phone can still do everything in your name.'),
         actions(linkTo('Type my 12 words', '/restore#change', 'main'), linkTo(DIFFERENT, REMOVE, 'txt')),
       );
       return new Promise(() => undefined);
@@ -39,7 +39,7 @@ export async function resumeChange(stage: Stage, deps: WordsDeps): Promise<void>
       stage.show(
         'Your key change is not finished',
         problem(reasonOf(failure)),
-        caution('Until it is done, a lost phone can still act as you.'),
+        caution('Until it is done, a lost phone can still do everything in your name.'),
         actions(
           button('Try again', () => resolve(), 'main'),
           linkTo(DIFFERENT, REMOVE, 'txt'),

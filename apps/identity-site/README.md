@@ -116,7 +116,7 @@ The email check (`POST {identityServices}/api/vouch/email/start` and `/verify`, 
 The identity services send no code without a solved captcha. The widget is a page of theirs on an origin of its own (`captchaPage` in `config/<env>.json`), which the email step frames, so that the provider's script never runs where a key is kept. The contract is in the captcha document of coasys/identity-services.
 
 - The frame gets a hash of the DID and a new nonce, never the DID, the nonce or the address. Its answer counts only from that origin, that frame and for that hash.
-- A token is good for one mail. Every way to a new code ("I got no code") therefore leads back to the email step, which makes a new frame.
+- A token is good for one mail. Every way to a new code ("I didn’t get a code") therefore leads back to the email step, which makes a new frame.
 - If the frame does not load in 10 s, the page says so and lets the person send all the same. The services decide: they refuse it where they want a captcha (`captcha-required`). So this site also works with services that have none yet.
 - `frame-src` names the captcha's origin on `/email`, `/create`, `/connect` and `/d`, the pages with the email step. No other page frames anything.
 - `e2e/captcha.spec.ts` runs it against a stand-in for the widget page (`e2e/servers.ts`), not against the provider.

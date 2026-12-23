@@ -276,7 +276,7 @@ describe('a linked computer', () => {
     const page = await w.page();
     await page.open('A browser (d2)');
     await page.press('Remove it');
-    await page.sees('no longer counts as you.');
+    await page.sees('was removed.');
     expect(Object.keys(w.net.records.get(w.phone.scid)!.record.wrapped)).not.toContain(key.keyId);
     // The real store refuses the read; this one serves it, and the seal holds.
     await expect(readAsLinked({ state, store: w.net.store, vault }, key)).rejects.toBeInstanceOf(RecordClosed);
@@ -303,14 +303,14 @@ describe('the devices on a person’s own page', () => {
     await page.press('Add its address');
     page.type('http://two.example');
     await page.press('Save');
-    await page.sees('That is not a host address');
+    await page.sees('Enter a host address');
     page.type('two.example');
     await page.press('Save');
-    await page.sees('These count as you');
+    await page.sees('Your devices');
     expect(page.text()).not.toContain('Its address is missing');
     await page.open('one.example');
     await page.press('Remove it');
-    await page.sees('One no longer counts as you.');
+    await page.sees('One was removed.');
     expect(names(await w.phone.record.sync())).toEqual(['two.example']);
   });
 });

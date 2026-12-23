@@ -62,8 +62,8 @@ export function emailStep(deps: EmailStep): (error?: string) => void {
       'What’s your email?',
       ...above(),
       paragraph('One email address, one Coasys ID.'),
-      quiet('It only checks that a person is here. It is not your login and can’t bring your ID back.'),
-      quiet('We keep a fingerprint of the address, not the address itself.'),
+      quiet('This only checks that you’re a person. It isn’t your login and can’t restore your ID.'),
+      quiet('We store only a fingerprint of the address.'),
       ...(note ? [why(note)] : []),
       ...(error ? [problem(error)] : []),
       form('Send me a code', send, email.label, human.element),
@@ -98,7 +98,7 @@ export function emailStep(deps: EmailStep): (error?: string) => void {
       form('Continue', verify, code.label),
       actions(
         button(
-          'I got no code',
+          'I didn’t get a code',
           () => showEmail(undefined, address, 'Look in your spam folder, or send a new code.'),
           'txt',
         ),

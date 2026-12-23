@@ -46,10 +46,10 @@ async function onboard(app: RegisteredApp, again = false): Promise<void> {
   await arrive({
     stage,
     title: 'Sign in with your Coasys ID',
-    text: 'There is none on this phone yet. After this you go back to the app.',
+    text: 'This phone has no ID yet. Set one up, then return to the app.',
     create: (goOn, onRestore) => void createOn(stage, goOn, onRestore),
     restore: (goOn) => void restoreOn(stage, goOn),
-    back: `Go on to ${app.name}`,
+    back: `Continue to ${app.name}`,
   });
 }
 

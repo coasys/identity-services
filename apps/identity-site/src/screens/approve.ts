@@ -38,22 +38,22 @@ export interface ApprovePageDeps {
 /** What the person must know before anything is sent. The same words for both ways of scanning. */
 const warning = () =>
   caution(
-    'This signs in ANOTHER browser as you until you remove it, on web pages only. ',
+    'This lets ANOTHER browser sign in as you, on web pages only, until you remove it. ',
     bold('Did someone send you this code or link? Then stop.'),
   );
 
 const reasons: Record<string, string> = {
   WrongCode: 'That was not the code on the computer.',
-  Expired: 'The code ran out.',
-  TooLong: 'That code is not valid. Check the clock on both devices.',
+  Expired: 'The code has expired.',
+  TooLong: 'That code doesn’t work. Check the clock on both devices.',
   OtherStore: 'That code is from another Coasys site.',
   Malformed: 'That is not a Coasys link code.',
   Gone: 'The link ended.',
-  AsksForMaster: 'That browser asked for more than a link.',
-  MasterNotAllowed: 'A web page cannot keep the key that controls your ID.',
+  AsksForMaster: 'That browser asked for more access than a link allows.',
+  MasterNotAllowed: 'A web page can’t hold your master key.',
   NotASignIn:
     'That code is from an app, and this page links only browsers. On the computer, open coasys.id in a browser and scan the code there.',
-  NotMaster: 'This phone holds an old key. Bring your ID back with your 12 words.',
+  NotMaster: 'This phone holds an old key. Restore your ID with your 12 words.',
 };
 
 const why = (failure: unknown): string => {
@@ -71,7 +71,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
   if (!(await vault.load())) {
     stage.show(
       'No ID on this phone',
-      paragraph('Open this page on the phone that holds it, or bring it here.'),
+      paragraph('Open this page on the phone that holds it, or restore your ID here.'),
       actions(linkTo('Create my ID', '/create', 'main'), linkTo('I already have one', '/restore')),
     );
     return;
@@ -175,7 +175,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     );
     stage.show(
       'Look at the computer',
-      paragraph('If it shows the same ID, say yes there.'),
+      paragraph('If it shows the same ID, approve it there.'),
       identity(link.scid),
       status('Waiting for the computer…'),
       actions(cancel),
@@ -203,7 +203,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     };
     stage.show(
       'Type the code from the computer',
-      items({ icon: 'laptop', title: name, details: ['That is what the browser calls itself'] }),
+      items({ icon: 'laptop', title: name, details: ['The name the browser gave itself'] }),
       form('Add this browser', approve, code.label, quiet('For sign-in on web pages only. You have one try.')),
       actions(cancel),
     );

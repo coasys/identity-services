@@ -35,7 +35,7 @@ test.describe('on a computer', () => {
     await expect(page.getByText('What’s your email?')).toBeVisible();
     await page.goto(`${SITE}/restore`);
     await expect(page.getByRole('heading', { name: 'Do this on your phone' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Bring my ID back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Restore my ID' })).toBeVisible();
     await page.goto(`${SITE}/restore?coasys-any-device=0`);
     await expect(page.getByRole('heading', { name: 'Do this on your phone' })).toBeVisible();
   });
