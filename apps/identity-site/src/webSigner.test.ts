@@ -1,9 +1,11 @@
+import { RpcError } from '@coasys/ad4m';
 import { createLog } from '@coasys/identity-wasm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { memoryMasterVault } from '../tests/vault.ts';
 import { HostIsNew, type LoginAsk, NeedsLink } from './frame.ts';
-import { addHostedDevice, HostJoinError, type JoinOps } from './hostJoin.ts';
+import { addHostedDevice, type JoinOps } from './hostJoin.ts';
+import { JOIN_REFUSED } from './session.ts';
 import { hostUrl } from './hostUrl.ts';
 import { Stage } from './look/parts.ts';
 import { sealMaster } from './masterVault.ts';
@@ -55,7 +57,7 @@ function fakeExecutor(refusals: string[] = []) {
       if (refusal) throw new Error(refusal);
       return { code: 'code-1' };
     }),
-    hostInfo: vi.fn(async () => ({ multiUser: true, signup: true, name: 'h', runByCoasys: false, full: false })),
+    hostInfo: vi.fn(async () => ({ multiUser: true, signup: 'anyone', name: 'h', runByCoasys: false, full: false })),
     hostJoin: vi.fn(async () => {
       calls.push('join');
       return { joinHandle: 'j1', tenantId: 't', deviceDid: 'd', rejoin: false };
@@ -217,7 +219,7 @@ describe('adding a host’s device', () => {
     await addHostedDevice(await deps(store, executor, join));
 
     expect(join.checkClaim).toHaveBeenCalledWith(OFFER, { deviceKey: 'k' });
-    expect(executor.hostJoin).toHaveBeenCalledWith(`did:scid:coasys:1:${SCID.scid}`, 'offer-string');
+    expect(executor.hostJoin).toHaveBeenCalledWith(`did:scid:coasys:1:${SCID.scid}`, 'offer-string', undefined);
     const posts = seen.filter((r) => r.method === 'POST');
     expect(posts.map((r) => r.url)).toEqual([
       `https://store.test${offersPath(SCID.scid)}`,
@@ -247,7 +249,11 @@ describe('adding a host’s device', () => {
     const { store } = claimingStore({ state: 'claimed', claim: {} });
     const { executor } = fakeExecutor();
     await addHostedDevice(await deps(store, executor, ops()));
-    expect(vi.mocked(executor.hostJoin).mock.calls[0]).toEqual([`did:scid:coasys:1:${SCID.scid}`, 'offer-string']);
+    expect(vi.mocked(executor.hostJoin).mock.calls[0]).toEqual([
+      `did:scid:coasys:1:${SCID.scid}`,
+      'offer-string',
+      undefined,
+    ]);
   });
 
   it('adds nothing when the claim does not check', async () => {
@@ -266,14 +272,74 @@ describe('adding a host’s device', () => {
   it('refuses a host that takes no one, or is full, before touching the store', async () => {
     const { store, seen } = claimingStore({ state: 'open' });
     for (const info of [
-      { multiUser: false, signup: false, name: 'h', runByCoasys: false, full: false },
-      { multiUser: true, signup: true, name: 'h', runByCoasys: false, full: true },
-    ]) {
+      [{ multiUser: false, signup: 'no_one', name: 'h', runByCoasys: false, full: false }, JOIN_REFUSED.closed],
+      [{ multiUser: true, signup: 'no_one', name: 'h', runByCoasys: false, full: false }, JOIN_REFUSED.closed],
+      [{ multiUser: true, signup: 'by_invite', name: 'h', runByCoasys: false, full: false }, JOIN_REFUSED.needsInvite],
+      [{ multiUser: true, signup: 'anyone', name: 'h', runByCoasys: false, full: true }, JOIN_REFUSED.full],
+    ] as const) {
       const { executor } = fakeExecutor();
-      vi.mocked(executor.hostInfo).mockResolvedValue(info as never);
-      await expect(addHostedDevice(await deps(store, executor, ops()))).rejects.toBeInstanceOf(HostJoinError);
+      vi.mocked(executor.hostInfo).mockResolvedValue(info[0] as never);
+      await expect(addHostedDevice(await deps(store, executor, ops()))).rejects.toThrow(info[1]);
     }
     expect(seen).toEqual([]);
+  });
+
+  it('gives the host the invite secret, which lets a by_invite host in', async () => {
+    const { store } = claimingStore({ state: 'claimed', claim: {} });
+    const { executor } = fakeExecutor();
+    vi.mocked(executor.hostInfo).mockResolvedValue({
+      multiUser: true,
+      signup: 'by_invite',
+      name: 'h',
+      runByCoasys: false,
+      full: false,
+    });
+    await addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret: 's3cret' });
+    expect(vi.mocked(executor.hostJoin).mock.calls[0]).toEqual([
+      `did:scid:coasys:1:${SCID.scid}`,
+      'offer-string',
+      's3cret',
+    ]);
+  });
+
+  it('says that the invite is used, revoked or expired when host.join refuses it', async () => {
+    const { store } = claimingStore({ state: 'claimed', claim: {} });
+    const { executor } = fakeExecutor();
+    // The real client's shape: `message` is "RPC error 403: invite-invalid: …", `body` the executor's text.
+    vi.mocked(executor.hostJoin).mockRejectedValue(
+      new RpcError(403, 'invite-invalid: no invite, or it is used, revoked, expired or unknown'),
+    );
+    await expect(
+      addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret: 's3cret' }),
+    ).rejects.toThrow(JOIN_REFUSED.badInvite);
+  });
+
+  it('says that the host still has an earlier entry when host.join refuses with already-a-tenant, with or without an invite', async () => {
+    for (const inviteSecret of ['s3cret', undefined]) {
+      const { store, seen } = claimingStore({ state: 'claimed', claim: {} });
+      const { executor } = fakeExecutor();
+      vi.mocked(executor.hostJoin).mockRejectedValue(
+        new RpcError(403, 'already-a-tenant: this identity already has an account here'),
+      );
+      await expect(addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret })).rejects.toThrow(
+        JOIN_REFUSED.earlierEntry,
+      );
+      expect(seen.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    }
+  });
+
+  it('does not call another refusal of the host a bad invite, and takes the offer back', async () => {
+    const { store, seen } = claimingStore({ state: 'claimed', claim: {} });
+    const { executor } = fakeExecutor();
+    const closed =
+      "signups-closed: the host's sign-up setting refuses this sign-up: No one, or By invite without an invite";
+    vi.mocked(executor.hostJoin).mockRejectedValue(new RpcError(403, closed));
+    await expect(
+      addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret: 's3cret' }),
+    ).rejects.toThrow(closed);
+    expect(seen.filter((r) => r.method === 'DELETE').map((r) => r.url)).toEqual([
+      expect.stringContaining('/v1/offers/'),
+    ]);
   });
 
   it('gives up when the host never claims, and when it reports failed', async () => {

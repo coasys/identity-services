@@ -13,3 +13,27 @@ export function hostUrl(text: string): string {
   if (!secure && !(plain && loopback)) throw new Error('Enter a secure host address.');
   return `${secure ? 'https:' : 'http:'}//${url.host}`;
 }
+
+/**
+ * Whether an address (with or without a scheme) can only be reached on a private network: this machine, an RFC 1918
+ * range (10.x, 172.16-31.x, 192.168.x), a `.local` name, or Tailscale (100.64.0.0/10, `*.ts.net`). Guidance only: it
+ * never blocks anything.
+ */
+export function isPrivateAddress(address: string): boolean {
+  let name: string;
+  try {
+    name = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  name = name.replace(/\.$/, '');
+  if (name === 'localhost' || name === '[::1]' || name === '::1') return true;
+  if (['.localhost', '.local', '.ts.net'].some((end) => name.endsWith(end))) return true;
+  const parts = name.split('.');
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return false;
+  const [a, b] = parts.map(Number);
+  if ([a, b].some((n) => n > 255) || parts.some((part) => Number(part) > 255)) return false;
+  return (
+    a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
+  );
+}

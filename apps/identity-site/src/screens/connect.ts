@@ -1,5 +1,5 @@
 import type { HostList, HostOption, NoHosts } from '../hosts';
-import { hostUrl } from '../hostUrl';
+import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
   appCard,
@@ -16,6 +16,7 @@ import {
   quiet,
   type Stage,
 } from '../look/parts';
+import { JOIN_REFUSED, type SignupPolicy } from '../session';
 import { LINK_ROUTE, USE_HERE } from './computer';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
@@ -151,8 +152,18 @@ export class Screen {
    * The step before a host that is not in the person's list: its whole address, what it means, and a tick, so that no
    * run of clicks at one place gets through. Answers whether the person goes on.
    */
-  newHost(host: string, canAdd: boolean): Promise<boolean> {
+  newHost(host: string, canAdd: boolean, signup?: SignupPolicy): Promise<boolean> {
     return new Promise((resolve) => {
+      // A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing.
+      if (signup === 'by_invite' || signup === 'no_one') {
+        this.stage.show(
+          'Can’t join this host',
+          node('p', host, 'address host'),
+          problem(signup === 'by_invite' ? JOIN_REFUSED.needsInvite : JOIN_REFUSED.closed),
+          actions(button('Back', () => resolve(false), 'main')),
+        );
+        return;
+      }
       const sure = choices('checkbox', 'Before you continue', [
         { value: 'known', title: 'I know this address and who runs it' },
       ]);
@@ -163,6 +174,7 @@ export class Screen {
       this.stage.show(
         canAdd ? 'Add a new host?' : 'This host is not in your list',
         node('p', host, 'address host'),
+        ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
         canAdd
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
           : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
