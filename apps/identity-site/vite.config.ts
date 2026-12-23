@@ -28,6 +28,7 @@ export default defineConfig({
       identityServices: site.identityServices,
       captchaPage: site.captchaPage,
       apps: site.apps,
+      nativeApp: { name: site.nativeApp.name },
     }),
   },
   build: {
@@ -45,6 +46,8 @@ export default defineConfig({
         connect: path.resolve('connect/index.html'),
         create: path.resolve('create/index.html'),
         restore: path.resolve('restore/index.html'),
+        email: path.resolve('email/index.html'),
+        emailDone: path.resolve('email/done/index.html'),
         link: path.resolve('link/index.html'),
         d: path.resolve('d/index.html'),
         me: path.resolve('me/index.html'),
