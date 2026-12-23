@@ -48,7 +48,7 @@ From the copy pass of commit `1e688a0` and the one before it, in this repository
 | Type my 12 words | Enter recovery phrase |
 | Your 12 words cannot open this list yet. Type them once to change that. | Your recovery phrase can’t open this list yet. Enter it once to fix that. |
 | If this browser is cleared, restore your ID with your 12 words. | If this browser’s data is cleared, restore your ID with your recovery phrase. |
-| Your key was changed with your 12 words on another device. | Your master key was changed with your recovery phrase on another device. |
+| Your key was changed with your 12 words on another device. | Your master key was replaced with your recovery phrase on another device. |
 | Your list of devices is not saved yet. That happens on your next visit. | Your list of devices isn’t saved yet. It’s saved on your next visit. |
 | This browser needs no link. | This browser is already set up. |
 | Your phone must show the same one. | Check that your phone shows the same ID. |
@@ -66,6 +66,8 @@ CI runs both after lint. A finding looks like `apps/identity-site/src/screens/me
 | Phrase | Write instead |
 | --- | --- |
 | Go on | Continue |
+| proceed | Continue |
+| unlink, unlinked | remove |
 | node, nodes | host |
 | please | (drop it) |
 | invalid | say what is wrong |

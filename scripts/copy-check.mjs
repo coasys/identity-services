@@ -21,6 +21,8 @@ const ts = createRequire(new URL('../apps/identity-site/package.json', import.me
 /** Phrases that must not reach a screen. `fix` is what to write instead. */
 export const RULES = [
   { name: 'Go on', re: /\bgo on\b/i, fix: 'Continue' },
+  { name: 'proceed', re: /\bproceed(?:s|ed|ing)?\b/i, fix: 'Continue' },
+  { name: 'unlink', re: /\bunlink(?:s|ed|ing)?\b/i, fix: 'remove' },
   { name: 'node', re: /\bnodes?\b/i, fix: 'host' },
   { name: 'please', re: /\bplease\b/i, fix: 'drop it' },
   { name: 'invalid', re: /\binvalid\b/i, fix: 'say what is wrong' },
@@ -37,7 +39,7 @@ export const RULES = [
 /** "12 words" is allowed as a count ("3 of 12 words") and after an instruction verb ("Enter the 12 words"). */
 const WORDS_OK = [
   /\bof 12 words\b/i,
-  /\b(?:enter|type|write|give|have|read|copy|check|paste|spell|find)\s+(?:in\s+)?(?:the |your |all |these )?12 words\b/i,
+  /\b(?:enter|type|write|give|read|copy|paste|spell|find)\s+(?:in\s+)?(?:the |your |all |these )?12 words\b/i,
   /\b12 words (?:in order|from your paper|one by one)\b/i,
 ];
 

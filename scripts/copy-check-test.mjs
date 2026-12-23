@@ -9,6 +9,8 @@ const phrases = (found) => found.map((f) => f.phrase.toLowerCase());
 /** Each rule: a UI string that breaks it, and the word the finding names. */
 const BAD = [
   ["paragraph('Go on when you are ready.')", 'go on', 'Continue'],
+  ["button('Proceed', next)", 'proceed', 'Continue'],
+  ["paragraph('Unlink this browser.')", 'unlink', 'remove'],
   ["paragraph('Pick a node to sign in to.')", 'node', 'host'],
   ["problem('Please try again.')", 'please', 'drop it'],
   ["problem('That code is invalid.')", 'invalid', 'say what is wrong'],
@@ -46,6 +48,12 @@ test('flags a sentence outside a UI helper, but not one that is code', () => {
   assert.deepEqual(phrases(scanSource('x.ts', "const text = 'Your node is down.';")), ['node']);
   assert.deepEqual(scanSource('x.ts', "const css = 'translate(1px,2px) rotate(5deg)';"), []);
   assert.deepEqual(scanSource('x.ts', 'const css = `rotate(${angle}deg)`;'), []);
+});
+
+test('flags "12 words" as a noun after have or check', () => {
+  for (const bad of ['Do you have your 12 words?', 'Check your 12 words are safe.']) {
+    assert.deepEqual(phrases(scanSource('x.ts', `paragraph(${JSON.stringify(bad)});`)), ['12 words'], bad);
+  }
 });
 
 test('allows "12 words" as a count or after an instruction', () => {
