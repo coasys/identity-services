@@ -153,7 +153,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
           button('Lock it out', () => answer(true), 'main'),
           button('I still have it', () => answer(false)),
         ),
-        quiet('Lock it out if it’s lost or stolen. If you still have it, or you removed your ID from it yourself, both keep working.'),
+        quiet('Lock it out if it’s lost or stolen. If you still have it, both keep working. If you removed your ID from it yourself, there’s nothing to lock out.'),
       ),
     );
 

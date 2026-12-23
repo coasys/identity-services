@@ -112,7 +112,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
   const lockedOut = (): void =>
     stage.show(
       'This browser no longer holds your ID',
-      paragraph('Your master key was changed with your recovery phrase on another device.'),
+      paragraph('Your master key was replaced with your recovery phrase on another device.'),
       actions(linkTo('Restore my ID', '/restore', 'main'), button(REMOVE_TEXT, remove, 'txt away')),
     );
 
