@@ -2,13 +2,15 @@ import { createLog } from '@coasys/identity-wasm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { memoryMasterVault } from '../tests/vault.ts';
-import type { LoginAsk } from './frame.ts';
+import { HostIsNew, type LoginAsk, NeedsLink } from './frame.ts';
 import { addHostedDevice, HostJoinError, type JoinOps } from './hostJoin.ts';
+import { hostUrl } from './hostUrl.ts';
+import { Stage } from './look/parts.ts';
 import { sealMaster } from './masterVault.ts';
+import { Screen } from './screens/connect.ts';
 import type { Executor } from './session.ts';
 import { offersPath, StoreClient } from './store.ts';
-import { Screen } from './ui.ts';
-import { hostUrl, isNotKnown, masterSigner } from './webSigner.ts';
+import { isNotKnown, masterSigner } from './webSigner.ts';
 
 describe('hostUrl', () => {
   it('makes an https origin of what the person typed', () => {
@@ -64,13 +66,14 @@ function fakeExecutor(refusals: string[] = []) {
   return { executor, calls };
 }
 
-const ask = (host = 'host.example'): LoginAsk => ({
-  request: { codeChallenge: 'pkce', app: { appId: 'notes', name: 'Notes' } } as never,
-  app: { origin: 'https://notes.example', name: 'Notes' },
+const ask = (mayAdd = false): LoginAsk => ({
+  request: { codeChallenge: 'pkce', app: { appId: 'notes' } } as never,
+  app: { origin: 'https://notes.example', name: 'Notes', callbacks: ['https://notes.example/'] },
   origin: 'https://notes.example',
   capabilities: [],
-  host,
-  screen: new Screen(document.createElement('div')),
+  host: 'https://host.example',
+  mayAdd,
+  screen: new Screen(new Stage(document.createElement('div'))),
   nowSeconds: 1_700_000_000,
 });
 
@@ -96,13 +99,15 @@ describe('the master signer', () => {
     expect(calls).toEqual(['login']);
     const [proof, app] = vi.mocked(executor.loginWithKeyForWeb).mock.calls[0];
     expect((proof as { sig: string }).sig).toEqual(expect.any(String));
-    expect(app).toMatchObject({ app: { appId: 'notes' } });
+    // The host is told this site's name for the app, never one of the app's own.
+    expect(app).toMatchObject({ name: 'Notes', origin: 'https://notes.example' });
     expect(executor.close).toHaveBeenCalled();
   });
 
-  it('on not-known adds the host’s device, then signs in again', async () => {
+  it('on not-known adds the host’s device only when the person agreed to a new host, then signs in again', async () => {
     const { kept, store } = await sealedWithLog();
-    const { executor, calls } = fakeExecutor(['login refused: not-known']);
+    const refusals = ['login refused: not-known'];
+    const { executor, calls } = fakeExecutor(refusals);
     const offer = { offer: { offerId: 'o1' } };
     // The store also serves the one offer, already claimed by the host.
     const claimed = new StoreClient('https://store.test', 'did:key:zStore', (async (
@@ -125,7 +130,12 @@ describe('the master signer', () => {
         signStoreRequest: (() => 'hdr') as never,
       },
     });
-    const answer = await signer.login(ask());
+    // Not without the person's own yes to a new host.
+    await expect(signer.login(ask())).rejects.toBeInstanceOf(HostIsNew);
+    expect(calls).toEqual(['login']);
+    calls.length = 0;
+    refusals.push('login refused: not-known');
+    const answer = await signer.login(ask(true));
     expect(answer.code).toBe('code-1');
     expect(calls).toEqual(['login', 'join', 'login']);
   });
@@ -139,13 +149,13 @@ describe('the master signer', () => {
     expect(calls).toEqual(['login']);
   });
 
-  it('asks to create or restore when this browser holds no master key', async () => {
+  it('asks to link this browser when it holds no master key', async () => {
     const signer = masterSigner({
       vault: memoryMasterVault().vault,
       store: new StoreClient('https://s.test', 'did:key:z'),
       executor: () => fakeExecutor().executor,
     });
-    await expect(signer.login(ask())).rejects.toThrow('Create one or restore one');
+    await expect(signer.login(ask())).rejects.toBeInstanceOf(NeedsLink);
   });
 
   it('refuses to sign with a master key the log has rotated away from', async () => {
@@ -158,7 +168,7 @@ describe('the master signer', () => {
     );
     const { executor } = fakeExecutor();
     await expect(masterSigner({ vault: kept.vault, store, executor: () => executor }).login(ask())).rejects.toThrow(
-      'Restore with your recovery phrase',
+      'This browser holds an old key',
     );
     expect(executor.sessionChallenge).not.toHaveBeenCalled();
   });
@@ -217,6 +227,20 @@ describe('adding a host’s device', () => {
     expect(posts[1].headers['X-Coasys-Request']).toBe('hdr-POST');
     expect(JSON.parse(posts[1].body!)).toEqual({ events: [{ add: true }] });
     expect(executor.hostJoinStatus).toHaveBeenCalledWith('j1');
+  });
+
+  it('takes a claim that is already there at once, and only then asks the store to wait for a change', async () => {
+    const lists = (seen: { method: string; url: string }[]) =>
+      seen.filter((r) => r.method === 'GET' && r.url.includes('/v1/offers/')).map((r) => new URL(r.url).search);
+    const there = claimingStore({ state: 'claimed', claim: {} });
+    await addHostedDevice(await deps(there.store, fakeExecutor().executor, ops()));
+    expect(lists(there.seen)).toEqual(['']);
+
+    let t = 0;
+    const open = claimingStore({ state: 'open' });
+    const late = { ...(await deps(open.store, fakeExecutor().executor, ops())), now: () => (t += 10_000) };
+    await expect(addHostedDevice({ ...late, timeoutMs: 60_000 })).rejects.toThrow('did not answer in time');
+    expect(lists(open.seen).slice(0, 3)).toEqual(['', '?wait=8', '?wait=8']);
   });
 
   it('does not give the master key to the host: the join call carries the offer string only', async () => {

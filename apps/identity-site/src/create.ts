@@ -1,20 +1,13 @@
-import './style.ts';
+import './look/tokens.css';
+import './look/base.css';
+import './look/flow.css';
 
 import { runsHere } from './gate';
-import { indexedDbMasterVault } from './masterVault';
-import { runCreate } from './screens/create';
-import { StoreClient } from './store';
-import { VouchClient } from './vouch';
+import { Stage } from './look/parts';
+import { createOn, followRemoval } from './page';
 
-declare const __ENDPOINTS__: { store: string; storeKey: string; identityServices: string };
-
-const root = document.getElementById('app');
-if (!root) throw new Error('the page has no #app');
-if (runsHere(root)) {
-  void runCreate({
-    root,
-    vault: indexedDbMasterVault,
-    store: new StoreClient(__ENDPOINTS__.store, __ENDPOINTS__.storeKey),
-    vouch: new VouchClient(`${__ENDPOINTS__.identityServices}/api/vouch`),
-  });
+const stage = Stage.ofPage();
+if (runsHere(stage)) {
+  await followRemoval();
+  void createOn(stage);
 }

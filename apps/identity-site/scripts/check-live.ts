@@ -9,11 +9,13 @@ import path from 'node:path';
 
 import { parseHeaders } from '../headers.ts';
 
-/** The URL path a built file is served at; the two header files are config of the host, not served. */
+/**
+ * The URL path a built file is served at. Pages serves a folder's page with a slash at the end and sends the other
+ * spellings there. The two header files are config of the host, and the 404 page has no address of its own.
+ */
 export function urlOf(file: string): string | undefined {
-  if (file === '_headers' || file === 'nginx-headers.conf') return undefined;
-  if (file === 'index.html') return '/';
-  return '/' + file.replace(/\/index\.html$/, '');
+  if (['_headers', 'nginx-headers.conf', '404.html'].includes(file)) return undefined;
+  return '/' + file.replace(/(^|\/)index\.html$/, '$1');
 }
 
 type Fetch = (url: string) => Promise<Response>;
@@ -47,17 +49,21 @@ export async function checkLive(
 
   const sample: Record<string, string> = {
     '/assets/*': '/' + Object.keys(manifest.files).find((f) => f.startsWith('assets/'))!,
-    '/.well-known/*': `/${manifestPath}`,
   };
   for (const { path: route, headers } of parseHeaders(readFileSync(path.join(dist, '_headers'), 'utf8'))) {
     const url = sample[route] ?? route;
     const response = await http(`${base}${url}`);
+    // A phone follows no redirect to these.
+    if (route.startsWith('/.well-known/') && response.status !== 200) problems.push(`${url}: ${response.status}`);
     for (const [name, value] of Object.entries(headers)) {
       if (response.headers.get(name) !== value)
         problems.push(`${url}: header ${name} is "${response.headers.get(name)}", expected "${value}"`);
     }
     if (response.headers.get('X-Frame-Options') !== 'DENY') problems.push(`${url}: can be framed`);
   }
+  // An address with no page is not answered with one: that would come without a policy.
+  const none = await http(`${base}/no-such-page`);
+  if (none.ok) problems.push('/no-such-page: answered with a page');
   return problems;
 }
 
