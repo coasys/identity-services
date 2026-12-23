@@ -129,7 +129,7 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
       const mine = listed.find((entry) => entry.offer.offer.offerId === offerId);
       if (mine?.state.state === 'claimed') return mine.state.claim;
       if (mine && mine.state.state !== 'open') throw new HostJoinError('The host didn’t accept the request. Try again.');
-      if (!mine) throw new HostJoinError('The request expired. Try again.');
+      if (!mine) throw new HostJoinError('The request is no longer open. Try again.');
     }
     throw new HostJoinError('The host didn’t answer in time. Try again.');
   }
