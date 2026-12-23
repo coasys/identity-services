@@ -9,6 +9,7 @@ import {
   offersPath,
   REQUEST_HEADER,
   StoreClient,
+  UnknownId,
   VOUCH_FIELD,
 } from './store.ts';
 
@@ -153,5 +154,21 @@ describe('offers', () => {
     const { client } = store(new Response('{}', { status: 401 }));
     await expect(client.offers('abc', 'h')).rejects.toThrow('401');
     await expect(client.openOffer('abc', {})).rejects.toThrow('401');
+  });
+});
+
+describe('an identity that the store does not know', () => {
+  it('is one typed failure of every read that needs the log', async () => {
+    const { client } = store(new Response('{}', { status: 404 }));
+    expect(await client.events('abc')).toBeUndefined();
+    for (const read of [client.log('abc'), client.datedEvents('abc')]) {
+      const failure = await read.catch((caught: unknown) => caught);
+      expect(failure).toBeInstanceOf(UnknownId);
+    }
+  });
+
+  it('is not what a failing store or a network error is', async () => {
+    const down = store(new Response('{}', { status: 500 }));
+    expect(await down.client.log('abc').catch((caught: unknown) => caught)).not.toBeInstanceOf(UnknownId);
   });
 });

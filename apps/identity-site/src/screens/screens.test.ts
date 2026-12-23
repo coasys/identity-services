@@ -26,6 +26,7 @@ import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
 import { runMePage } from './me.ts';
+import { UNKNOWN_TITLE } from './remove.ts';
 import { type RestoreDeps, runRestore, wordsOf } from './restore.ts';
 import { resumeChange } from './resume.ts';
 
@@ -40,10 +41,12 @@ describe('the create page', () => {
   });
   const refuses = (failure: VouchFailure) => vouching(() => Promise.reject(new VouchError(failure)));
 
-  const start = async (over: Partial<CreateDeps> = {}) => {
+  /** `known`: the IDs that the store has a log of. */
+  const start = async (over: Partial<CreateDeps> = {}, known: string[] = []) => {
     const root = document.createElement('div');
     const kept = memoryMasterVault();
     const net = linkStore();
+    for (const scid of known) net.logs.set(scid, createLog(new Uint8Array(16).fill(5)).events as unknown[]);
     const vouch = vouching();
     const record = { begin: vi.fn(async () => ({})) as unknown as PhoneRecord['begin'] };
     let checks = 0;
@@ -291,7 +294,7 @@ describe('the create page', () => {
   });
 
   it('publishes no second ID when another tab got one while the person was writing', async () => {
-    const w = await start();
+    const w = await start({}, ['other']);
     await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
@@ -299,19 +302,42 @@ describe('the create page', () => {
     await sealMaster(w.kept.vault, 'other', { index: 0, secret: new Uint8Array(32).fill(7) });
     await w.tap(words);
     await w.page.sees('You already have an ID here');
-    expect(w.net.calls).toEqual([]);
+    // Only the read that asks whether the store knows the other ID; nothing is published.
+    expect(w.net.calls).toEqual(['GET /v1/logs/other']);
     expect(w.kept.saved()).toMatchObject({ scid: 'other' });
   });
 
   it('does not start in a linked browser, which has an ID too', async () => {
-    const w = await start({ linked: { load: async () => ({ scid: 'QmLinked' }) as LinkedKey } });
+    const w = await start({ linked: { load: async () => ({ scid: 'QmLinked' }) as LinkedKey } }, ['QmLinked']);
+    expect(w.page.text()).toContain('You already have an ID here');
+  });
+
+  it('offers no way in to an ID that the store does not know, only its removal', async () => {
+    const kept = memoryMasterVault();
+    await sealMaster(kept.vault, 'gone', { index: 0, secret: new Uint8Array(32).fill(7) });
+    const w = await start({ vault: kept.vault });
+    expect(w.page.text()).toContain('This ID isn’t on Coasys anymore');
+    expect(w.page.text()).not.toContain('Open it');
+    expect([...w.root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Remove it', '/me#remove'],
+    ]);
+    expect(w.net.calls).toEqual(['GET /v1/logs/gone']);
+    expect(w.vouch.start).not.toHaveBeenCalled();
+  });
+
+  it('still offers to open the ID when the store cannot be reached', async () => {
+    const kept = memoryMasterVault();
+    await sealMaster(kept.vault, 'old', { index: 0, secret: new Uint8Array(32).fill(7) });
+    const net = linkStore();
+    net.fail('/v1/logs/old');
+    const w = await start({ vault: kept.vault, store: net.store });
     expect(w.page.text()).toContain('You already have an ID here');
   });
 
   it('does not start when this browser already holds an identity', async () => {
     const kept = memoryMasterVault();
     await sealMaster(kept.vault, 'old', { index: 0, secret: new Uint8Array(32).fill(7) });
-    const w = await start({ vault: kept.vault });
+    const w = await start({ vault: kept.vault }, ['old']);
     expect(w.page.text()).toContain('You already have an ID here');
     // Two ways on: to it, or away from it.
     expect([...w.root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
@@ -319,6 +345,55 @@ describe('the create page', () => {
       ['Use a different ID', '/me#remove'],
     ]);
     expect(w.vouch.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('the me page for an ID that the store does not know', () => {
+  const unknownPhone = async () => {
+    const net = linkStore();
+    const phone = await phoneWithIdentity(net);
+    net.logs.delete(phone.scid);
+    const root = document.createElement('div');
+    return { net, phone, root, page: person(root) };
+  };
+
+  it('says so and offers the removal, with no way to try again', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage(mePage(net, phone, new Stage(root)));
+    await page.sees(UNKNOWN_TITLE);
+    expect(root.textContent).toContain('It’s still on this device, but Coasys can’t find it.');
+    expect(root.textContent).not.toMatch(/store|\blog\b|Try again/);
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Remove it']);
+  });
+
+  it('removes the ID from this device at once and leads on to making a new one', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    const removed = vi.fn();
+    await runMePage({ ...mePage(net, phone, new Stage(root)), onRemoved: removed });
+    await page.press('Remove it');
+    await page.sees('Removed from this phone');
+    expect(removed).toHaveBeenCalledOnce();
+    expect(await withMaster(phone.vault, async () => true).catch(() => false)).toBe(false);
+    expect([...root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Create an ID', '/create'],
+      ['I already have one', '/restore'],
+    ]);
+    // Nothing was written to the store.
+    expect(net.calls.filter((call) => call.startsWith('POST') || call.startsWith('PUT'))).toEqual([]);
+  });
+
+  it('goes straight to the removal when it is opened for it, as from the create page', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
+    await page.sees('Removed from this phone');
+  });
+
+  it('still asks about the words for an ID that the store knows', async () => {
+    const net = linkStore();
+    const phone = await phoneWithIdentity(net);
+    const root = document.createElement('div');
+    await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
+    await person(root).sees('Remove this ID from this phone?');
   });
 });
 

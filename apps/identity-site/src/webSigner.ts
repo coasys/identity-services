@@ -15,7 +15,7 @@ import {
   type Statement,
   type StatementSigner,
 } from './session';
-import type { StoreClient } from './store';
+import { type StoreClient, UnknownId } from './store';
 import { ready } from './wasm';
 
 /** `signWebLogin` with the result shape the package documents (its generated type says `any`). */
@@ -87,7 +87,7 @@ async function currentKey(
 ): Promise<{ events: unknown[]; key: string }> {
   await ready();
   const events = await store.events(scid);
-  if (!events) throw new Error('The identity store has no log for this identity.');
+  if (!events) throw new UnknownId();
   const masters = (KelChain.fold(events).state() as { masters: { sign: string }[] }).masters;
   if (masters.length - 1 !== index) {
     throw new Refused('old-key', 'This browser holds an old key. Restore your ID with your 12 words.');

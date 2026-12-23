@@ -79,3 +79,4 @@ This is `apps/identity-site` in the identity-services pnpm workspace, beside the
 - `.probe` in `flow.css` is what `pageVisibility` measures. Without that rule every sign-in in Chromium is refused as "covered".
 - A form takes a submit only when it is in a document: a unit test attaches its root (`person` in `tests/page.ts`).
 - Firefox (Playwright's build) hangs on the way to the next page while Turnstile's frame is in a cross-origin isolated page. `captcha.ts` takes the frame away on `beforeunload`. The stand-in of the tests does not show the hang.
+- A missing key log is the typed `UnknownId` of `src/store.ts`, never a string to match. A page that reads the log shows `showUnknownId` (`src/screens/remove.ts`) for it, with the removal as its one way on, not "Try again".

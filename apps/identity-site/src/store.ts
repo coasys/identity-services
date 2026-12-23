@@ -33,6 +33,14 @@ export class StoreRefused extends Error {
   }
 }
 
+/** The store has no key log for the identity: a dev store that was reset, or a first upload that never arrived. */
+export class UnknownId extends Error {
+  constructor() {
+    super('Coasys can’t find this ID.');
+    this.name = 'UnknownId';
+  }
+}
+
 /** A page of a key log, as the store answered it: its events, when it took them, and its signed head. */
 export interface LogPage {
   events: unknown[];
@@ -83,7 +91,7 @@ export class StoreClient {
   /** The key log with the unix second at which the store took each event (the store's word, not in the log). */
   async datedEvents(scid: string): Promise<{ events: unknown[]; appendedAt: number[]; pages: LogPage[] }> {
     const pages = await this.pages(scid);
-    if (!pages) throw new Error('the store has no log for this identity');
+    if (!pages) throw new UnknownId();
     return {
       pages,
       events: pages.flatMap((page) => page.events),
@@ -122,7 +130,7 @@ export class StoreClient {
   async log(scid: string): Promise<KelHandle> {
     await ready();
     const events = await this.events(scid);
-    if (!events) throw new Error('the store has no log for this identity');
+    if (!events) throw new UnknownId();
     return KelChain.fold(events);
   }
 
