@@ -102,7 +102,7 @@ test('a person who has an ID here goes to their own page, and never sees the vis
 test('devices are cut off and added by keyboard, and every drawing and the list follow', async ({ page }) => {
   await still(page);
   await page.goto(`${SITE}/`);
-  await expect(devices(page)).toHaveText(['phone, counts as you', 'laptop, counts as you', 'server, counts as you']);
+  await expect(devices(page)).toHaveText(['phone, one of your devices', 'laptop, one of your devices', 'server, one of your devices']);
   await expect(keys(page)).toHaveCount(3);
   await press(page, 'Cut off phone');
   await expect(devices(page)).toHaveCount(2);
@@ -133,7 +133,7 @@ test('everything is lost, and the recovery phrase restores the ID', async ({ pag
   await expect(devices(page)).toHaveCount(0);
   await page.locator('#lose').getByRole('button', { name: 'Restore my ID' }).click();
   await expect(page.locator('#lose')).not.toHaveClass(/drained/);
-  await expect(devices(page)).toHaveText(['phone, counts as you']);
+  await expect(devices(page)).toHaveText(['phone, one of your devices']);
   await expect(lines(page).nth(3)).toHaveText('Restored with recovery phrase, signed by you');
   expect(problems).toEqual([]);
 });

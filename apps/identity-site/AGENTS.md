@@ -14,6 +14,7 @@ This is `apps/identity-site` in the identity-services pnpm workspace, beside the
 
 ## Rules
 
+- UI strings follow `docs/ui-copy.md` (repository root); `pnpm copy:check` enforces the term list.
 - No inline script, no inline style, no `innerHTML`; the CSP forbids them and a test reads the source for them. Make elements with `src/look/parts.ts`, which writes text only. The policy allows `img-src data:` for the QR code.
 - `headers.ts` is the only source of the header set, for `dist/_headers` and `dist/nginx-headers.conf`. Change it there; `tests/build.test.ts` reads both built files and checks they agree.
 - Cloudflare Pages adds the headers of every `_headers` rule that matches a path and cannot remove one. A rule matches its exact path: `/d` does not cover `/d/`, where Pages serves the page. Add a page to `pageRules`, which writes one rule per spelling, each with its whole header set, and no overlap.

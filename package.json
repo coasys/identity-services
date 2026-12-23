@@ -18,6 +18,8 @@
     "site:test": "pnpm --filter ./apps/identity-site test",
     "site:e2e": "pnpm --filter ./apps/identity-site test:e2e",
     "ad4m:pin": "node scripts/ad4m-pin.mjs",
+    "copy:check": "node scripts/copy-check.mjs",
+    "copy:test": "node --test scripts/copy-check-test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",

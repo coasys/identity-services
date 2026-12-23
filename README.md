@@ -39,6 +39,8 @@ pnpm site:build:all      # development, staging, production and e2e builds into 
 pnpm site:typecheck      # tsc --noEmit
 pnpm site:test           # vitest + happy-dom, and the build checks
 pnpm site:e2e            # Playwright against the e2e build
+pnpm copy:check          # forbidden phrases in the site's UI strings (docs/ui-copy.md)
+pnpm copy:test           # the tests of that check (node --test)
 pnpm ad4m:pin [commit]   # print, or move, the ad4m pin of the site (below)
 ```
 
