@@ -13,6 +13,12 @@ export interface InviteDeps {
   invite: { host: string; secret?: string } | undefined;
   /** The whole link, for the QR code a browser without the master key shows. */
   link: string;
+  /** Finishes a key change that an earlier visit left open (`resumeChange`); runs before anything uses the master key. */
+  resume: () => Promise<void>;
+  /** Calls `react` when another tab removes the ID (`followRemoval`); only where this browser holds one. */
+  follow: (react: () => void) => Promise<void>;
+  /** Whether the host is one of the person's devices already. */
+  listed: (host: string) => Promise<boolean>;
   /** What this browser holds of the person's ID. */
   holds: () => Promise<Holds>;
   /** Whether this browser offers create and restore (a phone): where it does not, there is no ID to make here. */
@@ -30,6 +36,9 @@ const RESTORE_ROUTE = '/restore';
 
 const refusals: string[] = Object.values(JOIN_REFUSED);
 
+/** A camera app opens the link in the phone's default browser, which may not be the one that holds the ID. */
+const HAVE_ONE = 'Have an ID already? Open the link in the browser that holds it.';
+
 /**
  * `/invite`: an operator's invite link, opened. Only the page that holds the master key adds the host, and only after
  * `Screen.newHost`, where the person reads the whole address and ticks the box. The link's text is never shown but the
@@ -41,10 +50,14 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
   if (!invite) {
     return stage.show(
       'This link doesn’t work',
-      paragraph('Ask the host’s operator for a new invite link.'),
+      paragraph('Open the invite link again, or ask the host’s operator for a new one.'),
     );
   }
   const address = shownAddress(invite.host);
+  await deps.resume();
+  await deps.follow(() =>
+    screen.message('This ID was removed', 'Open the invite link again when you have an ID.'),
+  );
   const holds = await deps.holds();
 
   if (holds === 'phone') return addHost();
@@ -53,6 +66,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       'Create your ID first',
       paragraph('This browser has no ID yet.'),
       quiet('Create or restore your ID here, then open the invite link again.'),
+      quiet(HAVE_ONE),
       actions(linkTo('Create my ID', CREATE_ROUTE, 'main'), linkTo('Restore my ID', RESTORE_ROUTE)),
     );
   }
@@ -70,6 +84,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
             : 'You need the phone that holds your ID to add a host.',
         ),
         paragraph('Scan this code with your phone to open the invite link there.'),
+        quiet(HAVE_ONE),
         quiet('Don’t show this code to anyone else.'),
         quiet('No phone? In Coasys on your computer, go to Settings > Devices > Add a hosted device and paste the link.'),
       ),
@@ -78,6 +93,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
 
   async function addHost(): Promise<void> {
     screen.message('One moment', 'Looking at the host…');
+    if (await deps.listed(invite!.host).catch(() => false)) return alreadyJoined();
     let info: HostInfo;
     try {
       info = await deps.hostInfo(invite!.host);
@@ -95,6 +111,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       await deps.join(invite!.host, invite!.secret);
     } catch (failure) {
       const known = failure instanceof HostJoinError;
+      if (known && failure.message === JOIN_REFUSED.alreadyJoined) return alreadyJoined();
       return failed(
         'Could not add this host',
         known ? failure.message : 'Something went wrong. Try again.',
@@ -105,6 +122,16 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       'Host added',
       node('p', address, 'address host'),
       paragraph('It is now one of your devices.'),
+      ...(deps.back ? [actions(linkTo('Back to Coasys', deps.back, 'main'))] : []),
+    );
+  }
+
+  /** A host of the person's list: nothing to add, and trying again would not change it. */
+  function alreadyJoined(): void {
+    stage.show(
+      'Host already added',
+      node('p', address, 'address host'),
+      paragraph(JOIN_REFUSED.alreadyJoined),
       ...(deps.back ? [actions(linkTo('Back to Coasys', deps.back, 'main'))] : []),
     );
   }

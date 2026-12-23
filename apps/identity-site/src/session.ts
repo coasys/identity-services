@@ -11,7 +11,15 @@ export const JOIN_REFUSED = {
   needsInvite: 'This host needs an invite link from its operator.',
   badInvite: 'This invite link was used, revoked or has expired. Ask for a new one.',
   full: 'This host is full.',
+  alreadyJoined: 'This host is already one of your devices.',
 } as const;
+
+/** The refusal code a `host.join` error starts with (its message is `<code>: <reason>`), or `undefined`. */
+export function refusalCode(failure: unknown): string | undefined {
+  const { message } = (failure ?? {}) as { message?: unknown };
+  if (typeof message !== 'string' || !message.includes(':')) return undefined;
+  return message.split(':')[0].trim();
+}
 
 /** The parts of `host.info` this site reads. `name` is the host's own word. */
 export interface HostInfo {

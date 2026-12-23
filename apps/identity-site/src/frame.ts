@@ -224,6 +224,13 @@ export function startFrame(deps: FrameDeps): () => void {
     }
   };
 
+  /** What the host says about taking new people; it may take up to 8 seconds, so the screen says what it waits for. */
+  async function signupOf(host: string): Promise<SignupPolicy | undefined> {
+    if (!deps.signup) return undefined;
+    screen.message('One moment', 'Looking at the host…');
+    return deps.signup(host);
+  }
+
   /**
    * Signs in at the host the person picks. Only a host of their own list needs one press. Any other one, typed or
    * named by the app, takes a step of its own first, whoever it is: a new host gets a key that acts as the person.
@@ -239,7 +246,7 @@ export function startFrame(deps: FrameDeps): () => void {
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
-        if (!(await screen.newHost(host, hosts.canAdd, await deps.signup?.(host)))) continue;
+        if (!(await screen.newHost(host, hosts.canAdd, await signupOf(host)))) continue;
         mayAdd = true;
       }
       for (;;) {
@@ -252,7 +259,7 @@ export function startFrame(deps: FrameDeps): () => void {
         } catch (failure) {
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
-          if (!(await screen.newHost(host, hosts.canAdd, await deps.signup?.(host)))) break;
+          if (!(await screen.newHost(host, hosts.canAdd, await signupOf(host)))) break;
           mayAdd = true;
         }
       }

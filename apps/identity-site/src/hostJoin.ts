@@ -1,7 +1,7 @@
 import { checkClaim, openNodeOffer, signAdd, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
-import { type Executor, JOIN_REFUSED, refusalOf } from './session';
+import { type Executor, JOIN_REFUSED, refusalCode, refusalOf } from './session';
 import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer } from './store';
 import { ready } from './wasm';
 
@@ -74,12 +74,6 @@ export class HostJoinError extends Error {
   }
 }
 
-/** Whether `host.join` refused the invite: the host's message starts with its refusal code. */
-function aboutInvite(failure: unknown): boolean {
-  const { message } = (failure ?? {}) as { message?: unknown };
-  return typeof message === 'string' && message.split(':')[0].trim() === 'invite-invalid';
-}
-
 const LIST_WAIT_SECONDS = 8;
 const STATUS_INTERVAL_MS = 1000;
 const encoder = new TextEncoder();
@@ -116,7 +110,9 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
     )
       .then((header) => store.cancelOffer(scid, offerId, header))
       .catch(() => undefined);
-    if (deps.inviteSecret && aboutInvite(failure)) throw new HostJoinError(JOIN_REFUSED.badInvite);
+    const code = refusalCode(failure);
+    if (deps.inviteSecret && code === 'invite-invalid') throw new HostJoinError(JOIN_REFUSED.badInvite);
+    if (code === 'already-a-tenant') throw new HostJoinError(JOIN_REFUSED.alreadyJoined);
     throw failure;
   }
 

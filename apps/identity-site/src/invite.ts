@@ -6,15 +6,18 @@ import { indexedDbBrowserKeyVault } from './browserKey';
 import { offersIdentityPages } from './device';
 import { pageAddress } from './gate';
 import { holds } from './holder';
+import { hostUrl } from './hostUrl';
 import { addHostedDevice, HostJoinError } from './hostJoin';
 import { PhoneHosts, within } from './hosts';
 import { inviteLink, readInvite } from './inviteLink';
 import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
-import { record, store } from './page';
+import { followRemoval, record, store, words } from './page';
 import { type AppEntry, nameOf } from './registry';
 import { runInvite } from './screens/invite';
+import { resumeChange } from './screens/resume';
 import { ad4mExecutor } from './session';
+import { usedHosts } from './usedHosts';
 
 /**
  * `/invite#host=<host origin>&secret=<secret>`: a host operator's invite link. The page that holds the master key adds
@@ -27,12 +30,26 @@ const invite = readInvite(window.location.hash);
 const link = invite ? inviteLink(pageAddress(window.location), invite) : '';
 window.history.replaceState(null, '', window.location.pathname);
 
+const stage = Stage.ofPage();
 const phoneHosts = new PhoneHosts(record, store, async () => (await indexedDbMasterVault.load())?.scid);
 const [back] = Object.entries(__ENDPOINTS__.apps).find(([, entry]) => nameOf(entry) === 'Coasys') ?? [];
 
 await runInvite({
-  stage: Stage.ofPage(),
+  stage,
   invite,
+  resume: () => resumeChange(stage, words),
+  follow: (react) => followRemoval(react),
+  listed: async (host) => {
+    if (!(await indexedDbMasterVault.load())) return false;
+    const { options } = await phoneHosts.list(usedHosts(window.localStorage));
+    return options.some((option) => {
+      try {
+        return hostUrl(option.url) === host;
+      } catch {
+        return false;
+      }
+    });
+  },
   link,
   holds: () => holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault }),
   makesIds: offersIdentityPages(),

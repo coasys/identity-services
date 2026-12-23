@@ -235,6 +235,22 @@ describe('the Connect frame', () => {
       expect(s.login).not.toHaveBeenCalled();
     });
 
+    it('says what it waits for while the host is asked how it takes people', async () => {
+      let answer: (policy: SignupPolicy) => void = () => undefined;
+      const signup = vi.fn(() => new Promise<SignupPolicy>((resolve) => void (answer = resolve)));
+      const f = setup({ signer: signer(), signup });
+      f.send(request({ host: `${EVIL}:8443` }));
+      await f.settle();
+      f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Sign in');
+      expect(signup).toHaveBeenCalledTimes(1);
+      expect(f.root.querySelector('h1')?.textContent).toBe('One moment');
+      expect(f.root.textContent).toContain('Looking at the host…');
+      answer('anyone');
+      await f.settle();
+      expect(f.root.textContent).toContain('Add a new host?');
+    });
+
     it('a host of the list that lost the person, and takes no one, says so instead of a step that would fail', async () => {
       const s = signer();
       s.login.mockRejectedValueOnce(new HostIsNew());

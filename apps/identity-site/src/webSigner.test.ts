@@ -312,6 +312,20 @@ describe('adding a host’s device', () => {
     ).rejects.toThrow(JOIN_REFUSED.badInvite);
   });
 
+  it('says that the host is one of the person’s devices already when host.join refuses with already-a-tenant, with or without an invite', async () => {
+    for (const inviteSecret of ['s3cret', undefined]) {
+      const { store, seen } = claimingStore({ state: 'claimed', claim: {} });
+      const { executor } = fakeExecutor();
+      vi.mocked(executor.hostJoin).mockRejectedValue(
+        Object.assign(new Error('already-a-tenant: this identity already has an account here'), { code: 403 }),
+      );
+      await expect(addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret })).rejects.toThrow(
+        JOIN_REFUSED.alreadyJoined,
+      );
+      expect(seen.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    }
+  });
+
   it('does not call another refusal of the host a bad invite, and takes the offer back', async () => {
     const { store, seen } = claimingStore({ state: 'claimed', claim: {} });
     const { executor } = fakeExecutor();

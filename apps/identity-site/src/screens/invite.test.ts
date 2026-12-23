@@ -64,6 +64,9 @@ describe('the invite page', () => {
       stage,
       invite,
       link: inviteLink('https://coasys.id/invite', invite),
+      resume: async () => undefined,
+      follow: async () => undefined,
+      listed: async (address) => (await hosts.list({})).options.some((option) => option.url === address),
       holds: async () => holds,
       makesIds: true,
       hostInfo,
@@ -89,13 +92,88 @@ describe('the invite page', () => {
   it('says so when the link names no host', async () => {
     const w = await open('phone', { invite: undefined });
     expect(w.page.text()).toContain('This link doesn’t work');
+    expect(w.page.text()).toContain('Open the invite link again, or ask the host’s operator for a new one.');
     expect(w.hostInfo).not.toHaveBeenCalled();
+  });
+
+  it('finishes an open key change before it looks at what the browser holds', async () => {
+    let finish: () => void = () => undefined;
+    const order: string[] = [];
+    const net = linkStore();
+    const phone = await phoneWithIdentity(net);
+    const garden = hostOn(net);
+    const stage = new Stage(document.createElement('div'));
+    const invite = { host: HOST, secret: 's3cret' };
+    void runInvite({
+      stage,
+      invite,
+      link: inviteLink('https://coasys.id/invite', invite),
+      resume: () => new Promise<void>((resolve) => void (finish = () => (order.push('resumed'), resolve()))),
+      follow: async () => void order.push('follow'),
+      listed: async () => false,
+      holds: async () => (order.push('holds'), 'phone'),
+      makesIds: true,
+      hostInfo: async () => (order.push('info'), garden.executor.hostInfo()),
+      join: async () => undefined,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    // The key that is here may be the old one: nothing reads it, signs or calls the host yet.
+    expect(order).toEqual([]);
+    expect(phone.scid).toBeTruthy();
+    finish();
+    await vi.waitFor(() => expect(order).toEqual(['resumed', 'follow', 'holds', 'info']));
+  });
+
+  it('says that the ID was removed when another tab removes it', async () => {
+    let removed: () => void = () => undefined;
+    const w = await open('phone', { follow: async (react) => void (removed = react) });
+    await w.page.sees('Add a new host?');
+    removed();
+    expect(w.page.text()).toContain('This ID was removed');
+    expect(w.root.querySelector('button')).toBeNull();
+    expect(w.join).not.toHaveBeenCalled();
+  });
+
+  it('says that a host of the person’s list is one of their devices, with no second try and no step to add it', async () => {
+    const w = await open('phone', { listed: async () => true });
+    expect(w.page.text()).toContain('This host is already one of your devices.');
+    expect(w.root.querySelector('.address')!.textContent).toBe('garden.example');
+    expect(links(w.root)).toEqual([['Back to Coasys', 'https://coasys.app']]);
+    expect(w.root.querySelector('button')).toBeNull();
+    expect(w.page.text()).not.toContain('Try again');
+    expect(w.hostInfo).not.toHaveBeenCalled();
+    expect(w.join).not.toHaveBeenCalled();
+  });
+
+  it('says the same when the host refuses the join because the person is a tenant there already', async () => {
+    const w = await open('phone', {
+      join: async () => {
+        throw new HostJoinError(JOIN_REFUSED.alreadyJoined);
+      },
+    });
+    await w.page.sees('Add a new host?');
+    w.tick();
+    await w.page.press('Add this host');
+    await w.page.sees('This host is already one of your devices.');
+    expect(w.root.querySelector('button')).toBeNull();
+    expect(w.page.text()).not.toContain('Try again');
+    expect(links(w.root)).toEqual([['Back to Coasys', 'https://coasys.app']]);
+  });
+
+  it('lists the host after a join, so that the same link says it is a device already', async () => {
+    const w = await open('phone', {}, { info: { signup: 'by_invite' }, good: ['s3cret'] });
+    await w.page.sees('Add a new host?');
+    w.tick();
+    await w.page.press('Add this host');
+    await w.page.sees('Host added');
+    expect(await w.hosts.list({}).then((list) => list.options.some((option) => option.url === HOST))).toBe(true);
   });
 
   it('sends a phone with no ID to make one, and to open the link again after', async () => {
     const w = await open('nothing');
     expect(w.page.text()).toContain('Create your ID first');
     expect(w.page.text()).toContain('open the invite link again');
+    expect(w.page.text()).toContain('Have an ID already? Open the link in the browser that holds it.');
     expect(links(w.root)).toEqual([
       ['Create my ID', '/create'],
       ['Restore my ID', '/restore'],
@@ -111,6 +189,7 @@ describe('the invite page', () => {
   ] as const)('shows the QR code with the whole link for %s, and joins nothing', async (_name, holds, makesIds) => {
     const w = await open(holds, { makesIds });
     expect(w.page.text()).toContain('Open this on your phone');
+    expect(w.page.text()).toContain('Have an ID already? Open the link in the browser that holds it.');
     const image = w.root.querySelector<HTMLImageElement>('img.qr')!;
     expect(image.src).toMatch(/^data:image\//);
     expect(image.alt).toBe('QR code of the invite link');
@@ -198,7 +277,8 @@ describe('the invite page', () => {
     expect(w.garden.keys).toEqual([]);
     expect(w.root.querySelector('button')).toBeNull();
     // The offer that the host never took is taken back from the store.
-    expect([...w.net.offers.values()].map((offer) => offer.state)).toEqual(['cancelled']);
+    // (The person's own list, read before the step, spent the offer of the phone's setup.)
+    expect([...w.net.offers.values()].map((offer) => offer.state)).toEqual(['spent', 'cancelled']);
   });
 
   it('offers another try when the host cannot be reached, with a step of its own again', async () => {
