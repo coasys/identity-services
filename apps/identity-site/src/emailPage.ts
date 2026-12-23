@@ -35,7 +35,7 @@ export function runEmailPage({ stage, vouch, captcha, request, app, go }: EmailP
     );
   const done = (token: string): void => {
     const address = emailAnswer(request, { token });
-    show('Your email is checked', address);
+    show('Email checked', address);
     // A phone's browser opens an app only after a tap, and without the app the token would be lost.
     if (request.waits === 'computer') go(address);
   };
@@ -52,9 +52,9 @@ export function runEmailPage({ stage, vouch, captcha, request, app, go }: EmailP
 
   stage.show(
     `Are you setting up your ID in the ${app} app?`,
-    paragraph('Check your email here for the new ID you are making.'),
+    paragraph('Check your email here for the ID you’re setting up.'),
     caution(
-      `Continue only if you are setting up your ID in the ${app} app now. Did someone send you this link? Then close this page.`,
+      `Continue only if you’re setting up your ID in the ${app} app right now. If someone sent you this link, close this page.`,
     ),
     actions(
       button('Continue', () => start(), 'main'),
@@ -65,7 +65,7 @@ export function runEmailPage({ stage, vouch, captcha, request, app, go }: EmailP
 
 const showWrongLink = (stage: Stage, app: string): void =>
   stage.show(
-    'This link does not work',
+    'This link doesn’t work',
     paragraph(`Go back to the ${app} app and start the email check again.`),
-    actions(linkTo('Go to the start', '/')),
+    actions(linkTo('Go to the home page', '/')),
   );

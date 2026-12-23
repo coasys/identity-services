@@ -124,7 +124,7 @@ async function linkComputer(): Promise<void> {
   const mobile = await phone.newPage();
   await mobile.goto(decodeQR({ width: size, height: size, data }));
   await mobile.getByRole('button', { name: 'Yes, it’s in front of me' }).click();
-  await pc.getByRole('button', { name: 'Yes, it is mine' }).click();
+  await pc.getByRole('button', { name: 'Yes, it’s mine' }).click();
   await mobile.getByLabel('Code on the computer').fill((await pc.locator('.match').textContent())!);
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(mobile.getByText('Browser added')).toBeVisible({ timeout: 20_000 });
@@ -294,7 +294,7 @@ test('an app’s message with a host that is not the person’s own takes a step
   const { popup, close } = await openConnect(phone, thief);
   const sockets: string[] = [];
   popup.on('websocket', (socket) => sockets.push(socket.url()));
-  await expect(popup.getByText('The app suggests this host. It is not in your list.')).toBeVisible({ timeout: 20_000 });
+  await expect(popup.getByText('Suggested by the app. It isn’t one of your hosts.')).toBeVisible({ timeout: 20_000 });
   await shot(popup, '17-app-suggests-a-host');
   await expect(popup.locator(`input[value="${thief}"]`)).not.toBeChecked();
   await popup.locator(`input[value="${thief}"]`).check();
@@ -332,7 +332,7 @@ test('a store that is slow, or never answers, leaves nobody in front of a dead s
   await expect(radios(dead.popup)).toHaveCount(2, { timeout: 20_000 });
   await dead.popup.route('**/v1/logs/**', () => undefined);
   await dead.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(dead.popup.getByRole('alert')).toHaveText('The identity store did not answer in time.', {
+  await expect(dead.popup.getByRole('alert')).toHaveText('Coasys didn’t answer in time. Check your connection and try again.', {
     timeout: 20_000,
   });
   await dead.popup.getByRole('button', { name: 'Back to the app' }).click();
@@ -352,7 +352,7 @@ test('a removed host is gone from the computer’s list', async () => {
 
   const only = await openConnect(computer);
   await expect(radios(only.popup)).toHaveCount(1, { timeout: 20_000 });
-  await expect(only.popup.getByText('You will sign in at this host.')).toBeVisible();
+  await expect(only.popup.getByText('You’ll sign in to this host.')).toBeVisible();
   await expect(only.popup.getByText('Attic')).toHaveCount(0);
   await shot(only.popup, '11-sign-in-one-host');
   // Its address still works by hand only for a host that knows the person, and this one no longer does.
@@ -418,7 +418,7 @@ test('a new phone gets the list back with the words', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto(`${SITE}/restore`);
   await typeWords(page, words);
-  await page.getByRole('button', { name: 'I still have it: keep both' }).click();
+  await page.getByRole('button', { name: 'I still have it' }).click();
   await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.goto(`${SITE}/me`);

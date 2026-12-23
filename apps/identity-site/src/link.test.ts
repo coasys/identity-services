@@ -103,7 +103,7 @@ async function world() {
     await vi.waitFor(() => expect(codes).toHaveLength(1));
     const mobile = await phonePage();
     await mobile.press('Scan the code');
-    await pc.press('Yes, it is mine');
+    await pc.press('Yes, it’s mine');
     await mobile.sees('Type the code');
     await vi.waitFor(() => expect(pc.root.querySelector('.match')).not.toBeNull());
     return { pc, mobile, code: pc.root.querySelector('.match')!.textContent };
@@ -119,7 +119,7 @@ describe('linking a browser', () => {
     expect(pc.root.querySelector('img.qr')).not.toBeNull();
     const mobile = await w.phonePage();
     // The warning is there before the scan.
-    expect(mobile.text()).toContain('ANOTHER browser');
+    expect(mobile.text()).toContain('another browser');
     await mobile.press('Scan the code');
 
     // The computer names the identity first; until the person agrees it claims nothing and shows no code.
@@ -129,7 +129,7 @@ describe('linking a browser', () => {
     expect(mobile.text()).toContain(idGroups(w.phone.scid));
     expect(pc.root.querySelector('.match')).toBeNull();
     expect([...w.net.offers.values()].some((o) => o.state === 'claimed')).toBe(false);
-    await pc.press('Yes, it is mine');
+    await pc.press('Yes, it’s mine');
 
     await mobile.sees('Firefox on Linux');
     await vi.waitFor(() => expect(pc.root.querySelector('.match')).not.toBeNull());
@@ -149,9 +149,9 @@ describe('linking a browser', () => {
     const { pc, mobile, code } = await w.toCode();
     mobile.type(code === 'AAA AAA' ? 'BBB BBB' : 'AAA AAA');
     await mobile.press('Add this browser');
-    await mobile.sees('That was not the code on the computer');
+    await mobile.sees('That code doesn’t match the one on the computer');
     expect(mobile.root.querySelector('input')).toBeNull();
-    await pc.sees('Your phone did not approve');
+    await pc.sees('Your phone didn’t approve');
     // Event 0 and the phone's own key.
     expect(w.net.logs.get(w.phone.scid)).toHaveLength(2);
     // The first offer was for the phone's own key.
@@ -164,7 +164,7 @@ describe('linking a browser', () => {
     const { pc, mobile } = await w.toCode();
     await mobile.press('Cancel');
     await mobile.sees('Linking cancelled');
-    await pc.sees('Your phone did not approve');
+    await pc.sees('Your phone didn’t approve');
     // Event 0 and the phone's own key.
     expect(w.net.logs.get(w.phone.scid)).toHaveLength(2);
   });
@@ -187,7 +187,7 @@ describe('linking a browser', () => {
     const pc = await w.computer();
     await vi.waitFor(() => expect(w.codes).toHaveLength(1));
     w.clock.offset = 301_000;
-    await pc.sees('This code ran out');
+    await pc.sees('This code expired');
     w.clock.offset = 0;
     await pc.press('Show a new code');
     await vi.waitFor(() => expect(w.codes).toHaveLength(2));
@@ -202,7 +202,7 @@ describe('linking a browser', () => {
     const pc = await w.computer();
     await vi.waitFor(() => expect(w.codes).toHaveLength(1));
     w.clock.offset = 301_000;
-    await pc.sees('This code ran out');
+    await pc.sees('This code expired');
   });
 
   it('goes on after a lost call to the store, on both sides', async () => {
@@ -212,7 +212,7 @@ describe('linking a browser', () => {
     w.net.fail(`POST /v1/logs/${w.phone.scid}/events`);
     mobile.type(code);
     await mobile.press('Add this browser');
-    await mobile.sees('Could not save the link');
+    await mobile.sees('Couldn’t save the link');
     await mobile.press('Try again');
     await mobile.sees('Browser added');
     await pc.sees('This browser is linked');
@@ -288,7 +288,7 @@ describe('the phone page', () => {
     const { pc, mobile } = await w.toCode();
     expect(mobile.text()).toContain('on web pages only');
     await mobile.press('Cancel');
-    await pc.sees('Your phone did not approve');
+    await pc.sees('Your phone didn’t approve');
   });
 
   it('does nothing with a link its camera opened until the person has read the warning and goes on', async () => {
@@ -297,7 +297,7 @@ describe('the phone page', () => {
     await vi.waitFor(() => expect(w.codes).toHaveLength(1));
     const before = w.net.calls.filter((c) => c.includes('/offers')).length;
     const mobile = await w.phonePage(w.codes[0]);
-    expect(mobile.text()).toContain('ANOTHER browser');
+    expect(mobile.text()).toContain('another browser');
     expect(mobile.text()).toContain('in front of you');
     await new Promise((r) => setTimeout(r, 20));
     expect(w.net.calls.filter((c) => c.includes('/offers'))).toHaveLength(before);
@@ -310,7 +310,7 @@ describe('the phone page', () => {
     const mobile = await w.phonePage();
     expect(mobile.root.querySelector('input,textarea')).toBeNull();
     const wrong = await w.phonePage(`${ORIGIN}/d#coasys:offer:1:abc`);
-    expect(wrong.text()).toContain('not a Coasys link code');
+    expect(wrong.text()).toContain('isn’t a Coasys link code');
     expect(isDeviceLink('https://coasys.id/d#coasys:device:1:abc')).toBe(true);
     expect(isDeviceLink('https://coasys.id/d?x#coasys:device:1:abc')).toBe(false);
     expect(isDeviceLink('https://example.org')).toBe(false);
@@ -324,7 +324,7 @@ describe('the phone page', () => {
       return stop;
     });
     await mobile.press('Scan the code');
-    await mobile.sees('That is not a Coasys link code.');
+    await mobile.sees('That isn’t a Coasys link code.');
     expect(stop).not.toHaveBeenCalled();
     await mobile.press('Cancel');
     expect(stop).toHaveBeenCalled();
@@ -333,7 +333,7 @@ describe('the phone page', () => {
   it.each([
     ['denied', 'The camera is blocked'],
     ['none', 'no camera this page can use'],
-    ['failed', 'did not start'],
+    ['failed', 'didn’t start'],
   ] as const)('says what to do when the camera is %s', async (kind, text) => {
     const w = await world();
     const mobile = await w.phonePage(undefined, () => Promise.reject(new CameraError(kind)));
@@ -413,7 +413,7 @@ describe('a person’s own page', () => {
     const root = document.createElement('div');
     await runMePage(mePage(w.net, w.phone, new Stage(root)));
     const list = person(root);
-    expect(list.text()).toContain('The names did not load');
+    expect(list.text()).toContain('The names didn’t load');
     await list.open('A browser (d2)');
     await list.sees('Remove it');
     await list.press('Keep it');
@@ -539,7 +539,7 @@ it('says on a page that holds the master key that it needs no link', async () =>
     hint: '',
     origin: ORIGIN,
   });
-  expect(root.textContent).toContain('This browser needs no link');
+  expect(root.textContent).toContain('This browser is already set up');
   expect(w.codes).toEqual([]);
 });
 

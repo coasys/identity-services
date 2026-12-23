@@ -66,7 +66,7 @@ export class StoreClient {
         return await http(input, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS), ...init });
       } catch (failure) {
         if ((failure as Error | undefined)?.name !== 'TimeoutError') throw failure;
-        throw new Error('The identity store did not answer in time.', { cause: failure });
+        throw new Error('Coasys didn’t answer in time. Check your connection and try again.', { cause: failure });
       }
     };
   }

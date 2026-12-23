@@ -160,7 +160,7 @@ test('the same browser takes the ID back with its words, and lets go of its entr
   const page = await phone.newPage();
   await page.goto(`${SITE}/restore`);
   await typeWords(page, words);
-  await page.getByRole('button', { name: 'I still have it: keep both' }).click();
+  await page.getByRole('button', { name: 'I still have it' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.goto(`${SITE}/me#remove`);

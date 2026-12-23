@@ -24,7 +24,7 @@ const NARROW = '(width < 348px)';
 
 const ERRORS = new Map(
   Object.entries({
-    load: 'The check could not load. A blocker or your network may stop challenges.cloudflare.com.',
+    load: 'The check didn’t load. An ad blocker or your network may be blocking challenges.cloudflare.com.',
     unsupported: 'This browser can’t do the check. Use another one.',
   }),
 );
@@ -81,7 +81,7 @@ export class Captcha implements CaptchaBox {
     this.broken = true;
     // A blocked page is a white box.
     if (this.frame) this.frame.hidden = code === 'load';
-    this.line.textContent = ERRORS.get(code) ?? 'The check did not work.';
+    this.line.textContent = ERRORS.get(code) ?? 'The check didn’t work. Try again.';
     // The frame stays in its place: moving it in the page would load it again.
     if (!this.element.querySelector('button')) this.element.append(button('Try again', () => this.open(), 'txt'));
   }
@@ -149,6 +149,6 @@ export class Captcha implements CaptchaBox {
     this.solved = type === 'token' && typeof token === 'string' ? { token, nonce } : undefined;
     if (this.solved) this.line.textContent = 'Check complete.';
     else if (type === 'interactive') this.line.textContent = 'Confirm that you are human in the frame above.';
-    else if (type === 'expired') this.line.textContent = 'The check ran out.';
+    else if (type === 'expired') this.line.textContent = 'The check expired. Do it again.';
   }
 }

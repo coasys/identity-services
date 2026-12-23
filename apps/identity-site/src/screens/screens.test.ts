@@ -100,7 +100,7 @@ describe('the create page', () => {
   it('checks the email, shows 12 words, checks the paper, and only then publishes and seals', async () => {
     const w = await start();
     await w.toCode();
-    await w.page.sees('Write these 12 words on paper');
+    await w.page.sees('Write down your recovery phrase');
     const words = w.shown();
     expect(words).toHaveLength(12);
     const [email, did, captcha] = w.vouch.start.mock.calls[0];
@@ -149,7 +149,7 @@ describe('the create page', () => {
     const vouch = refuses({ kind: 'code', triesLeft: 2 });
     const w = await start({ vouch });
     await w.toCode();
-    await w.page.sees('That code is not right. 2 tries left.');
+    await w.page.sees('That code isn’t right. 2 tries left.');
     expect(w.shown()).toEqual([]);
     await w.page.press('I didn’t get a code');
     await w.page.sees('Look in your spam folder');
@@ -172,7 +172,7 @@ describe('the create page', () => {
     expect(w.vouch.start).not.toHaveBeenCalled();
     const over = await start({ vouch: refuses({ kind: 'expired' }) });
     await over.toCode();
-    await over.page.sees('That code ran out. Ask for a new code.');
+    await over.page.sees('That code expired. Ask for a new one.');
     expect(over.root.querySelector<HTMLInputElement>('input[type=email]')?.value).toBe('a@example.org');
   });
 
@@ -183,7 +183,7 @@ describe('the create page', () => {
     const words = w.shown();
     await w.page.press('I wrote them down');
     await w.page.press('Done');
-    await w.page.sees('Not quite. Look at your paper again.');
+    await w.page.sees('Some words don’t match. Check your paper and try again.');
     // Other places than before, each with the right word and five that are not in the phrase.
     const groups = [...w.root.querySelectorAll('.pick')];
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Word 2', 'Word 7', 'Word 11']);
@@ -193,7 +193,7 @@ describe('the create page', () => {
       expect(offered.filter((word) => words.includes(word))).toEqual([words[[1, 6, 10][i]]]);
     }
     expect(w.net.calls).toEqual([]);
-    await w.page.press('Show the words again');
+    await w.page.press('Show the phrase again');
     expect(w.shown()).toEqual(words);
   });
 
@@ -213,7 +213,7 @@ describe('the create page', () => {
       .mockImplementation(real);
     await w.page.press('I wrote them down');
     await w.tap(words);
-    await w.page.sees('The email check ran out');
+    await w.page.sees('The email check expired');
     expect(w.kept.saved()).toBeUndefined();
     await w.toCode();
     await w.page.sees('Your ID is ready');
@@ -229,7 +229,7 @@ describe('the create page', () => {
     await w.page.press('I wrote them down');
     w.net.fail('POST /v1/logs');
     await w.tap(words);
-    await w.page.sees('Could not create your ID');
+    await w.page.sees('Couldn’t create your ID');
     expect(w.kept.saved()).toBeUndefined();
     await w.page.press('Try again');
     await w.page.sees('Your ID is ready');
@@ -242,7 +242,7 @@ describe('the create page', () => {
     const words = w.shown();
     await w.page.press('I wrote them down');
     await w.tap(words);
-    await w.page.sees('not saved yet');
+    await w.page.sees('isn’t saved yet');
     expect(w.kept.saved()).toBeDefined();
   });
 
@@ -394,7 +394,7 @@ describe('the restore page', () => {
     // The field is empty as soon as the words are read.
     await r.page.sees('Where is your old phone?');
     expect(r.root.querySelector('textarea')).toBeNull();
-    await r.page.press('I still have it: keep both');
+    await r.page.press('I still have it');
     await r.page.sees('Welcome back');
     expect(fresh.saved()).toMatchObject({ scid: old.scid, index: 0 });
     expect(await secretOf(fresh.vault)).toEqual(await secretOf(old.vault));
@@ -406,14 +406,14 @@ describe('the restore page', () => {
     const { net, old, fresh, words, signIn } = await twoPhones();
     const r = await restoreOn(net, fresh).open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.sees('What do you still have?');
     // Nothing is ticked for the person.
     expect(r.root.querySelectorAll('input:checked')).toHaveLength(0);
     expect(r.page.text()).toContain('It can do everything in your name until you finish.');
     r.tick('Garden');
     await r.page.press('Lock out the rest');
-    await r.page.sees('The old phone is locked out');
+    await r.page.sees('Old phone locked out');
     expect(r.page.text()).toContain('garden.example');
     expect(r.page.text()).toContain('several minutes');
 
@@ -424,7 +424,7 @@ describe('the restore page', () => {
     expect(live).toEqual(['d2', 'd3']);
     expect((await fresh.record.sync()).hosts.map((h) => h.name)).toEqual(['Garden']);
     expect((await signIn(fresh)).code).toBe('code-1');
-    await expect(signIn(old)).rejects.toThrow('This browser holds an old key');
+    await expect(signIn(old)).rejects.toThrow('This browser has an old master key');
     // The old phone's own page says what happened.
     const root = document.createElement('div');
     await runMePage(mePage(net, old, new Stage(root)));
@@ -441,9 +441,9 @@ describe('the restore page', () => {
     });
     const r = await open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.press('Lock out the rest');
-    await r.page.sees('Your key is not changed yet');
+    await r.page.sees('Master key not replaced yet');
     expect(r.page.text()).toContain('can still do everything in your name');
     expect(masters(net, old.scid)).toBe(1);
     expect(JSON.stringify(fresh.waiting()!.pending)).not.toContain(words[0]);
@@ -467,9 +467,9 @@ describe('the restore page', () => {
     });
     const r = await restoreOn(net, fresh).open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.press('Lock out the rest');
-    await r.page.sees('The old phone is locked out');
+    await r.page.sees('Old phone locked out');
     expect(masters(net, old.scid)).toBe(2);
   });
 
@@ -477,7 +477,7 @@ describe('the restore page', () => {
     const { net, old, fresh, words } = await twoPhones();
     const r = await restoreOn(net, fresh).open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.sees('What do you still have?');
     r.tick('Garden');
     // The thief is faster: a key of their own, added with the old master key.
@@ -491,7 +491,7 @@ describe('the restore page', () => {
     expect(r.root.querySelectorAll('.choices label')).toHaveLength(3);
     expect(r.root.querySelectorAll('input:checked')).toHaveLength(1);
     await r.page.press('Lock out the rest');
-    await r.page.sees('The old phone is locked out');
+    await r.page.sees('Old phone locked out');
     expect((await liveKeys(net.store, old.scid)).map((k) => k.id).sort()).toEqual(['d2', 'd4']);
   });
 
@@ -510,10 +510,10 @@ describe('the restore page', () => {
     });
     const r = await restoreOn(net, fresh).open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.sees('What do you still have?');
     await r.page.press('Lock out the rest');
-    await r.page.sees('The old phone is locked out');
+    await r.page.sees('Old phone locked out');
     // One key further than the first try: the store has noted a fork for that one.
     expect(fresh.saved()).toMatchObject({ index: 2 });
     expect((await liveKeys(net.store, old.scid)).map((k) => k.id)).toEqual(['d3']);
@@ -545,9 +545,9 @@ describe('the restore page', () => {
     vi.spyOn(net.store, 'appendEvents').mockImplementation((...args) => refusing.appendEvents(...args));
     const r = await restoreOn(net, fresh).open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.press('Lock out the rest');
-    await r.page.sees('The change was refused (pow). Nothing changed.');
+    await r.page.sees('Your master key wasn’t replaced (pow). Nothing changed.');
     expect(fresh.waiting()).toBeUndefined();
     expect(masters(net, old.scid)).toBe(1);
     expect(await finishChange(restoreOn(net, fresh).deps())).toBe('none');
@@ -562,7 +562,7 @@ describe('the restore page', () => {
     expect(r.root.querySelectorAll('.choices label')).toHaveLength(1);
     r.tick('Garden');
     await r.page.press('Lock out the rest');
-    await r.page.sees('Your key is changed');
+    await r.page.sees('Master key replaced');
     expect((await liveKeys(net.store, old.scid)).map((k) => k.id).sort()).toEqual(['d1', 'd2']);
     expect((await old.record.sync()).hosts.map((h) => h.name)).toEqual(['Garden']);
   });
@@ -577,12 +577,12 @@ describe('the restore page', () => {
     const words = masterWords(old.entropy);
     const r = await restoreOn(net, fresh).open();
     await r.give(words);
-    await r.page.press('It’s lost or stolen: lock it out');
+    await r.page.press('Lock it out');
     await r.page.press('Lock out the rest');
-    await r.page.sees('Your list does not open');
+    await r.page.sees('Your list doesn’t open');
     expect(r.page.text()).toContain('all names and addresses are lost');
     await r.page.press('Start a new list');
-    await r.page.sees('The old phone is locked out');
+    await r.page.sees('Old phone locked out');
     expect((await fresh.record.sync()).recoverable).toBe(true);
   });
 
@@ -594,7 +594,7 @@ describe('the restore page', () => {
     await r.page.sees('This browser holds another ID');
     expect(fresh.saved()).toMatchObject({ scid: 'other' });
     await r.page.press('Replace it');
-    await r.page.press('I still have it: keep both');
+    await r.page.press('I still have it');
     await r.page.sees('Welcome back');
     expect(fresh.saved()).toMatchObject({ scid: old.scid });
   });
@@ -604,12 +604,12 @@ describe('the restore page', () => {
     const restore = vi.fn((_entropy: Uint8Array) => Promise.reject(new TypeError('Failed to fetch')));
     const r = await restoreOn(net, fresh).open({ record: Object.assign(Object.create(fresh.record), { restore }) });
     await r.give(words);
-    await r.page.press('I still have it: keep both');
-    await r.page.sees('did not open');
+    await r.page.press('I still have it');
+    await r.page.sees('didn’t open');
     expect(fresh.saved()).toMatchObject({ scid: old.scid });
     // The words are not kept for the retry.
     await vi.waitFor(() => expect(restore.mock.calls[0][0].every((b) => b === 0)).toBe(true));
-    await r.page.press('Type the words');
+    await r.page.press('Enter recovery phrase');
     expect(r.root.querySelector('textarea')?.value).toBe('');
   });
 
@@ -620,7 +620,7 @@ describe('the restore page', () => {
     await r.give(['one', 'two', 'three']);
     await r.page.sees('That is 3 words. You need all 12.');
     await r.give(Array.from({ length: 12 }, () => 'zebra'));
-    await r.page.sees('These words don’t fit together');
+    await r.page.sees('This recovery phrase doesn’t match');
     expect(net.calls).toHaveLength(before);
   });
 
@@ -628,7 +628,7 @@ describe('the restore page', () => {
     const { net, fresh } = await twoPhones();
     const r = await restoreOn(net, fresh).open();
     await r.give(masterWords(new Uint8Array(16).fill(77)));
-    await r.page.sees('No ID has these words.');
+    await r.page.sees('No ID uses this recovery phrase.');
     expect(fresh.saved()).toBeUndefined();
   });
 
@@ -665,13 +665,13 @@ describe('the restore page', () => {
       await vi.advanceTimersByTimeAsync(9 * MINUTE);
       expect(w.page.text()).toContain('Where is your old phone?');
       await vi.advanceTimersByTimeAsync(MINUTE + 1000);
-      await w.page.sees('The time ran out, so your words were wiped.');
+      await w.page.sees('Time ran out, so your recovery phrase was cleared.');
       expect(w.entropy.every((b) => b === 0)).toBe(true);
       expect(w.root.querySelector('textarea')?.value).toBe('');
       expect(w.fresh.saved()).toBeUndefined();
       // The start works again, with a new limit.
       await w.give(w.words);
-      await w.page.press('I still have it: keep both');
+      await w.page.press('I still have it');
       await w.page.sees('Welcome back');
     });
 
@@ -685,7 +685,7 @@ describe('the restore page', () => {
       hide(true);
       await vi.advanceTimersByTimeAsync(2 * MINUTE + 1000);
       expect(w.entropy.every((b) => b === 0)).toBe(true);
-      expect(w.page.text()).toContain('The time ran out');
+      expect(w.page.text()).toContain('Time ran out');
     });
 
     it('wipes them at once when a phone wakes up whose timers slept', async () => {
@@ -693,14 +693,14 @@ describe('the restore page', () => {
       hide(true);
       vi.setSystemTime(Date.now() + 60 * MINUTE);
       hide(false);
-      await w.page.sees('The time ran out');
+      await w.page.sees('Time ran out');
       expect(w.entropy.every((b) => b === 0)).toBe(true);
     });
 
     it('wipes them when the person leaves the page', async () => {
       const w = await asked();
       window.dispatchEvent(new Event('pagehide'));
-      await w.page.sees('The time ran out');
+      await w.page.sees('Time ran out');
       expect(w.entropy.every((b) => b === 0)).toBe(true);
     });
 
@@ -713,12 +713,12 @@ describe('the restore page', () => {
       await vi.advanceTimersByTimeAsync(10 * MINUTE + 1000);
       expect(input.value).toBe('');
       expect(r.root.querySelector('textarea')?.value).toBe('');
-      expect(r.page.text()).toContain('The time ran out');
+      expect(r.page.text()).toContain('Time ran out');
     });
 
     it('does not cut a key change off: it ends, and then the words go', async () => {
       const w = await asked();
-      await w.page.press('It’s lost or stolen: lock it out');
+      await w.page.press('Lock it out');
       await w.page.sees('What do you still have?');
       const append = w.net.store.appendEvents.bind(w.net.store);
       let release = () => undefined as void;
@@ -728,12 +728,12 @@ describe('the restore page', () => {
       });
       await vi.advanceTimersByTimeAsync(10 * MINUTE - 5000);
       await w.page.press('Lock out the rest');
-      await w.page.sees('Changing your key');
+      await w.page.sees('Replacing your master key');
       await vi.waitFor(() => expect(w.fresh.waiting()).toBeDefined());
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(w.page.text()).toContain('Changing your key');
+      expect(w.page.text()).toContain('Replacing your master key');
       release();
-      await w.page.sees('The old phone is locked out');
+      await w.page.sees('Old phone locked out');
       expect(masters(w.net, w.old.scid)).toBe(2);
       await vi.waitFor(() => expect(w.entropy.every((b) => b === 0)).toBe(true));
     });
@@ -769,6 +769,6 @@ describe('a saved key log', () => {
     expect(changed).not.toBe(text);
     await expect(checkFile(changed, old.scid, net.store.storeKey)).rejects.toThrow('changed or damaged');
     await expect(checkFile(text, 'QmSomebodyElse', net.store.storeKey)).rejects.toThrow('another ID');
-    await expect(checkFile('{}', old.scid, net.store.storeKey)).rejects.toThrow('not a key log');
+    await expect(checkFile('{}', old.scid, net.store.storeKey)).rejects.toThrow('isn’t a key log');
   });
 });

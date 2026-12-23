@@ -90,23 +90,23 @@ export function vouchMessage(failure: VouchFailure): string {
   switch (failure.kind) {
     case 'code':
       return failure.triesLeft > 0
-        ? `That code is not right. ${failure.triesLeft} ${failure.triesLeft === 1 ? 'try' : 'tries'} left.`
-        : 'That code is not right.';
+        ? `That code isn’t right. ${failure.triesLeft} ${failure.triesLeft === 1 ? 'try' : 'tries'} left.`
+        : 'That code isn’t right.';
     case 'tries':
-      return 'Too many wrong codes. Ask for a new code.';
+      return 'Too many wrong codes. Ask for a new one.';
     case 'expired':
-      return 'That code ran out. Ask for a new code.';
+      return 'That code expired. Ask for a new one.';
     case 'already-vouched':
       return 'This email address belongs to another ID.';
     case 'captcha-required':
-      return 'The check was not done. Try it again.';
+      return 'Complete the check, then try again.';
     case 'captcha-invalid':
-      return 'That check ran out. Please do it again.';
+      return 'The check expired. Do it again.';
     case 'captcha-unavailable':
-      return 'The check is not available right now. Try again in a moment.';
+      return 'The check isn’t available right now. Try again in a moment.';
     case 'wait':
       return `Too many tries. Wait ${failure.seconds} seconds.`;
     case 'unavailable':
-      return 'The email check is not available right now. Try again in a moment.';
+      return 'The email check isn’t available right now. Try again in a moment.';
   }
 }

@@ -15,5 +15,5 @@ window.history.replaceState(null, '', window.location.pathname);
 const { name } = __ENDPOINTS__.nativeApp;
 Stage.ofPage().show(
   `Open the ${name} app`,
-  paragraph(`This phone did not go back to it by itself. Open it and check your email there once more.`),
+  paragraph(`It didn’t open by itself. Open it and check your email again there.`),
 );

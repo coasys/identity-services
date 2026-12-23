@@ -136,7 +136,7 @@ test('a computer is linked to the phone that will be lost', async () => {
   const mobile = await lost.newPage();
   await mobile.goto(decodeQR({ width: size, height: size, data }));
   await mobile.getByRole('button', { name: 'Yes, it’s in front of me' }).click();
-  await pc.getByRole('button', { name: 'Yes, it is mine' }).click();
+  await pc.getByRole('button', { name: 'Yes, it’s mine' }).click();
   await mobile.getByLabel('Code on the computer').fill((await pc.locator('.match').textContent())!);
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(pc.getByText('This browser is linked')).toBeVisible({ timeout: 20_000 });
@@ -154,18 +154,18 @@ test('a new phone locks the lost one out with the 12 words, and keeps the host a
   await typeWords(page, words);
   await expect(page.getByRole('heading', { name: 'Where is your old phone?' })).toBeVisible({ timeout: 20_000 });
   await shot(page, '51-restore-old-phone');
-  await page.getByRole('button', { name: 'It’s lost or stolen: lock it out' }).click();
+  await page.getByRole('button', { name: 'Lock it out' }).click();
   await keepOnly(page, /Garden/, /(Chrome|Firefox) on/);
   await shot(page, '52-restore-what-stays');
   await page.getByRole('button', { name: 'Lock out the rest' }).click();
-  await expect(page.getByRole('heading', { name: 'The old phone is locked out' })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole('heading', { name: 'Old phone locked out' })).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText(host.url)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await shot(page, '53-restore-locked-out');
   // The change and the end of the old phone, then the new phone's own entry.
   expect((await ops()).slice(-3)).toEqual(['rotate', 'revoke', 'add']);
   await page.getByRole('link', { name: 'See my ID' }).click();
-  await expect(page.getByText('You changed your key')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('You replaced your master key')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('button.item', { hasText: 'Garden' })).toBeVisible();
   await shot(page, '42b-my-id-after-lock-out');
   await page.close();
@@ -239,7 +239,7 @@ test('the lost phone can no longer sign in, link or write, also when it is shown
     .first()
     .click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Remove it' }).click();
-  await expect(page.getByRole('heading', { name: 'Could not remove it' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Couldn’t remove it' })).toBeVisible({ timeout: 20_000 });
   await page.close();
   await lost.unroute(`${store.url}/v1/logs/**`);
 
@@ -253,10 +253,10 @@ test('the lost phone can no longer sign in, link or write, also when it is shown
 
 test('a key change goes on after the page was closed in the middle, without the words', async () => {
   const start = await me(phone);
-  await start.locator('button.item', { hasText: 'Your 12 words' }).click();
+  await start.locator('button.item', { hasText: 'Recovery phrase' }).click();
   await shot(start, '45-your-12-words');
-  await start.getByRole('link', { name: 'Change my key with my 12 words' }).click();
-  await expect(start.getByRole('heading', { name: 'Change your key with your 12 words' })).toBeVisible();
+  await start.getByRole('link', { name: 'Replace master key' }).click();
+  await expect(start.getByRole('heading', { name: 'Replace your master key' })).toBeVisible();
   const rotated = (await ops()).filter((op) => op === 'rotate').length;
 
   // The network ends just before the change arrives.
@@ -266,21 +266,21 @@ test('a key change goes on after the page was closed in the middle, without the 
   // The person keeps the host, and lets the computer go.
   await keepOnly(start, /Garden/);
   await start.getByRole('button', { name: 'Lock out the rest' }).click();
-  await expect(start.getByRole('heading', { name: 'Your key is not changed yet' })).toBeVisible({ timeout: 40_000 });
+  await expect(start.getByRole('heading', { name: 'Master key not replaced yet' })).toBeVisible({ timeout: 40_000 });
   await shot(start, '54-change-not-finished');
   await start.close();
   expect((await ops()).filter((op) => op === 'rotate')).toHaveLength(rotated);
 
   const still = await phone.newPage();
   await still.goto(`${SITE}/`);
-  await expect(still.getByRole('heading', { name: 'Your key change is not finished' })).toBeVisible({
+  await expect(still.getByRole('heading', { name: 'Master key not replaced yet' })).toBeVisible({
     timeout: 40_000,
   });
   await phone.unroute(append);
   await still.getByRole('button', { name: 'Try again' }).click();
   await expect(still.getByRole('heading', { name: 'Your devices' })).toBeVisible({ timeout: 40_000 });
   expect((await ops()).filter((op) => op === 'rotate')).toHaveLength(rotated + 1);
-  await expect(still.getByText('You changed your key')).toHaveCount(2);
+  await expect(still.getByText('You replaced your master key')).toHaveCount(2);
   await expect(still.locator('button.item', { hasText: 'Garden' })).toBeVisible();
   await expect(still.locator('button.item', { hasText: /(Chrome|Firefox) on/ })).toHaveCount(0);
   await still.close();

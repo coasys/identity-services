@@ -71,7 +71,7 @@ describe('a store that takes a call and never answers', () => {
     await vi.advanceTimersByTimeAsync(seconds * 1000 - 100);
     expect(said).toBeUndefined();
     await vi.advanceTimersByTimeAsync(200);
-    expect(said).toBe('The identity store did not answer in time.');
+    expect(said).toBe('Coasys didn’t answer in time. Check your connection and try again.');
   });
 });
 

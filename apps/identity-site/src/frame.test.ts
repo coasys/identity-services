@@ -111,7 +111,7 @@ describe('the Connect frame', () => {
     send(request({ origin: 'https://evil.example' }), 'https://evil.example');
     await settle();
     expect(answers()).toEqual([]);
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(s.login).not.toHaveBeenCalled();
   });
 
@@ -121,7 +121,7 @@ describe('the Connect frame', () => {
     const claims = { origin: APP_ORIGIN, listed: true, app: { appId: 'notes', name: 'Notes', origin: APP_ORIGIN } };
     send(request(claims), 'https://evil.example');
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(root.textContent).not.toContain('Notes');
     expect(answers()).toEqual([]);
     expect(s.login).not.toHaveBeenCalled();
@@ -171,7 +171,7 @@ describe('the Connect frame', () => {
       f.send(request({ host: `${EVIL}:8443/path` }));
       await f.settle();
       // It is shown as what it is, and never picked for the person.
-      expect(f.root.textContent).toContain('The app suggests this host. It is not in your list.');
+      expect(f.root.textContent).toContain('Suggested by the app. It isn’t one of your hosts.');
       expect(f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.checked).toBe(false);
       f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
       await f.press('Sign in');
@@ -245,7 +245,7 @@ describe('the Connect frame', () => {
       await f.press('Sign in');
       expect(signup).toHaveBeenCalledTimes(1);
       expect(f.root.querySelector('h1')?.textContent).toBe('One moment');
-      expect(f.root.textContent).toContain('Looking at the host…');
+      expect(f.root.textContent).toContain('Checking the host…');
       answer('anyone');
       await f.settle();
       expect(f.root.textContent).toContain('Add a new host?');
@@ -360,9 +360,9 @@ describe('the Connect frame', () => {
     it.each([
       ['none', false, 'Sign in to a host on your phone once', false],
       ['none', true, 'Enter the address of one', true],
-      ['unnamed', false, 'Add its address', false],
+      ['unnamed', false, 'Add it at coasys.id', false],
       ['not-shared', false, 'Open coasys.id', false],
-      ['failed', false, 'did not load', true],
+      ['failed', false, 'didn’t load', true],
     ] as const)('says what to do when the list is empty: %s, master key here: %s', async (why, canAdd, text, field) => {
       const f = await open({ options: [], why, canAdd });
       expect(f.root.textContent).toContain(text);
@@ -722,7 +722,7 @@ describe('the redirect fallback', () => {
     const s = signer();
     const { go, root, settle } = redirected(query({ return: 'https://evil.example/steal' }), s);
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(go).not.toHaveBeenCalled();
     expect(s.login).not.toHaveBeenCalled();
   });
@@ -731,7 +731,7 @@ describe('the redirect fallback', () => {
     const s = signer();
     const { go, root, settle } = redirected(query({ origin: 'https://other.example' }), s);
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(go).not.toHaveBeenCalled();
   });
 });

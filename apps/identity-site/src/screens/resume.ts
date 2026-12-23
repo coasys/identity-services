@@ -13,7 +13,7 @@ export const DIFFERENT = 'Use a different ID';
 export async function resumeChange(stage: Stage, deps: WordsDeps): Promise<void> {
   if (!(await deps.vault.next())) return;
   for (;;) {
-    stage.wait('Finishing your key change', 'This takes a moment.');
+    stage.wait('Replacing your master key', 'This takes a moment.');
     let failure: unknown;
     try {
       const end = await finishChange(deps);
@@ -29,15 +29,15 @@ export async function resumeChange(stage: Stage, deps: WordsDeps): Promise<void>
     }
     if (!failure) {
       stage.show(
-        'Your key change needs your words',
+        'Finish replacing your master key',
         caution('Until you finish, a lost phone can still do everything in your name.'),
-        actions(linkTo('Type my 12 words', '/restore#change', 'main'), linkTo(DIFFERENT, REMOVE, 'txt')),
+        actions(linkTo('Enter recovery phrase', '/restore#change', 'main'), linkTo(DIFFERENT, REMOVE, 'txt')),
       );
       return new Promise(() => undefined);
     }
     await new Promise<void>((resolve) =>
       stage.show(
-        'Your key change is not finished',
+        'Master key not replaced yet',
         problem(reasonOf(failure)),
         caution('Until it is done, a lost phone can still do everything in your name.'),
         actions(

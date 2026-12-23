@@ -128,10 +128,10 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
       const listed = await store.offers(scid, header, wait);
       const mine = listed.find((entry) => entry.offer.offer.offerId === offerId);
       if (mine?.state.state === 'claimed') return mine.state.claim;
-      if (mine && mine.state.state !== 'open') throw new HostJoinError('The host did not take the offer.');
-      if (!mine) throw new HostJoinError('The offer is gone from the store.');
+      if (mine && mine.state.state !== 'open') throw new HostJoinError('The host didn’t accept the request. Try again.');
+      if (!mine) throw new HostJoinError('The request expired. Try again.');
     }
-    throw new HostJoinError('The host did not answer in time.');
+    throw new HostJoinError('The host didn’t answer in time. Try again.');
   }
 
   // A claim whose device signature does not cover the offer throws here: nothing is added for it.
@@ -152,9 +152,9 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
     const status = await host.hostJoinStatus(joinHandle);
     if (status.state === 'active') return;
     if (status.state === 'failed' || status.state === 'expired') {
-      throw new HostJoinError(`The host could not finish joining${status.reason ? `: ${status.reason}` : '.'}`);
+      throw new HostJoinError(`The host couldn’t finish joining${status.reason ? `: ${status.reason}` : '.'}`);
     }
-    if (now() >= until) throw new HostJoinError('The host did not finish joining in time.');
+    if (now() >= until) throw new HostJoinError('The host didn’t finish joining in time. Try again.');
     await sleep(STATUS_INTERVAL_MS);
   }
 }
