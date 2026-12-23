@@ -9,6 +9,8 @@ import {
   proofValue,
 } from '@coasys/identity-wasm';
 
+import { RpcError } from '@coasys/ad4m';
+
 import { makeKey, sign } from '../src/browserKey.ts';
 import type { Stage } from '../src/look/parts.ts';
 import { type MasterKey, type MasterVault, sealMaster } from '../src/masterVault.ts';
@@ -267,9 +269,7 @@ export function hostOn(
       secrets.push(inviteSecret);
       // As the real host refuses an invite that is used, revoked, expired or wrong.
       if (info.signup === 'by_invite' && !(inviteSecret && invites.includes(inviteSecret))) {
-        throw Object.assign(new Error('invite-invalid: no invite, or it is used, revoked, expired or unknown'), {
-          code: 403,
-        });
+        throw new RpcError(403, 'invite-invalid: no invite, or it is used, revoked, expired or unknown');
       }
       const { scid, offerId, s } = openOfferString(offerString);
       const signedOffer = net.offers.get(offerId)!.signed;

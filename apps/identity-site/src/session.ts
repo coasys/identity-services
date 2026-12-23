@@ -1,4 +1,4 @@
-import { Ad4mClient, type CapabilityInput, type SessionChallenge, type SignedKeyStatement } from '@coasys/ad4m';
+import { Ad4mClient, type CapabilityInput, RpcError, type SessionChallenge, type SignedKeyStatement } from '@coasys/ad4m';
 
 import type { RegisteredApp } from './registry';
 
@@ -15,11 +15,13 @@ export const JOIN_REFUSED = {
   earlierEntry: 'This host still has an earlier entry for you. Try again in a few minutes.',
 } as const;
 
-/** The refusal code a `host.join` error starts with (its message is `<code>: <reason>`), or `undefined`. */
+/**
+ * The refusal code of a failed `host.join`, or `undefined`. The client rejects with an `RpcError`, whose `body` is the
+ * executor's text `<code>: <reason>` (its `message` adds `RPC error <status>: ` in front).
+ */
 export function refusalCode(failure: unknown): string | undefined {
-  const { message } = (failure ?? {}) as { message?: unknown };
-  if (typeof message !== 'string' || !message.includes(':')) return undefined;
-  return message.split(':')[0].trim();
+  if (!(failure instanceof RpcError) || !failure.body.includes(':')) return undefined;
+  return failure.body.split(':')[0].trim();
 }
 
 /** The parts of `host.info` this site reads. `name` is the host's own word. */

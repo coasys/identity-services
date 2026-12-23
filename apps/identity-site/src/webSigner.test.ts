@@ -1,3 +1,4 @@
+import { RpcError } from '@coasys/ad4m';
 import { createLog } from '@coasys/identity-wasm';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -304,8 +305,9 @@ describe('adding a host’s device', () => {
   it('says that the invite is used, revoked or expired when host.join refuses it', async () => {
     const { store } = claimingStore({ state: 'claimed', claim: {} });
     const { executor } = fakeExecutor();
+    // The real client's shape: `message` is "RPC error 403: invite-invalid: …", `body` the executor's text.
     vi.mocked(executor.hostJoin).mockRejectedValue(
-      Object.assign(new Error('invite-invalid: no invite, or it is used, revoked, expired or unknown'), { code: 403 }),
+      new RpcError(403, 'invite-invalid: no invite, or it is used, revoked, expired or unknown'),
     );
     await expect(
       addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret: 's3cret' }),
@@ -317,7 +319,7 @@ describe('adding a host’s device', () => {
       const { store, seen } = claimingStore({ state: 'claimed', claim: {} });
       const { executor } = fakeExecutor();
       vi.mocked(executor.hostJoin).mockRejectedValue(
-        Object.assign(new Error('already-a-tenant: this identity already has an account here'), { code: 403 }),
+        new RpcError(403, 'already-a-tenant: this identity already has an account here'),
       );
       await expect(addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret })).rejects.toThrow(
         JOIN_REFUSED.earlierEntry,
@@ -331,7 +333,7 @@ describe('adding a host’s device', () => {
     const { executor } = fakeExecutor();
     const closed =
       "signups-closed: the host's sign-up setting refuses this sign-up: No one, or By invite without an invite";
-    vi.mocked(executor.hostJoin).mockRejectedValue(new Error(closed));
+    vi.mocked(executor.hostJoin).mockRejectedValue(new RpcError(403, closed));
     await expect(
       addHostedDevice({ ...(await deps(store, executor, ops())), inviteSecret: 's3cret' }),
     ).rejects.toThrow(closed);
