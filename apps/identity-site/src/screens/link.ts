@@ -83,7 +83,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       identity(key.scid),
       actions(
         linkTo('My ID', '/me', 'main'),
-        button('Remove this browser', () => unlink(key), 'txt'),
+        button('Remove from this browser', () => unlink(key), 'txt'),
       ),
     );
   };
@@ -200,8 +200,8 @@ const line = (...pieces: Piece[]): HTMLLIElement => {
 /** After the person unlinked this browser. */
 export function showUnlinked(stage: Stage, again: () => void): void {
   stage.show(
-    'This browser was removed',
-    paragraph('Remove it on your phone too.'),
+    'Removed from this browser',
+    paragraph('This browser is still on your list of devices. Remove it there on your phone.'),
     actions(button(USE_HERE, again), linkTo(DIFFERENT, '/', 'txt')),
   );
 }

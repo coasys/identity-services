@@ -92,8 +92,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       const link = await linkStatus(deps.linked, store);
       if (link.state === 'linked') return show(await seenAsLinked(link.key), note);
       stage.show(
-        'This browser was removed',
-        paragraph('It can no longer sign in as you.'),
+        'Removed from this browser',
+        paragraph('If this browser is still on your list of devices, remove it there on your phone.'),
         actions(linkTo(USE_HERE, LINK_ROUTE, 'main')),
       );
     } catch (failure) {

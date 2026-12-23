@@ -19,40 +19,40 @@ How the words on the identity site (`apps/identity-site`) are written: every tit
 
 ## Terms
 
-| Use | Never |
-| --- | --- |
-| **Recovery phrase.** "12 words" only in an instruction ("Enter the 12 words from your paper") and in the word counter ("3 of 12 words"). | "12 words" as a noun ("your 12 words"), mnemonic, seed phrase |
-| **Master key.** "Replace master key", "Master key replaced". | rotate, rotated |
-| **ID**, the product noun on this site. | identity (as the thing the person owns) |
-| **Continue** | "Go on", "Proceed" |
-| **Restore** | "bring back", "brings back" |
-| **Remove** a device | delete, unlink |
-| **Lock it out** for a lost or stolen device | cut off, revoke |
-| **Host** | node |
-| **Do everything in your name** / **Sign in as you** | "act as you", "counts as you" |
-| **Your devices** | "counts as you", "your keys" |
+| Use                                                                                                                                                                              | Never                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| **Recovery phrase.** "12 words" only in an instruction ("Enter the 12 words from your paper") and in the word counter ("3 of 12 words").                                         | "12 words" as a noun ("your 12 words"), mnemonic, seed phrase |
+| **Master key.** "Replace master key", "Master key replaced".                                                                                                                     | rotate, rotated                                               |
+| **ID**, the product noun on this site.                                                                                                                                           | identity (as the thing the person owns)                       |
+| **Continue**                                                                                                                                                                     | "Go on", "Proceed"                                            |
+| **Restore**                                                                                                                                                                      | "bring back", "brings back"                                   |
+| **Remove** a device (from your devices, on a device that holds the master key). **Remove from this browser** when only this browser's copy goes and the device stays on the list | delete, unlink                                                |
+| **Lock it out** for a lost or stolen device                                                                                                                                      | cut off, revoke                                               |
+| **Host**                                                                                                                                                                         | node                                                          |
+| **Do everything in your name** / **Sign in as you**                                                                                                                              | "act as you", "counts as you"                                 |
+| **Your devices**                                                                                                                                                                 | "counts as you", "your keys"                                  |
 
 ## Before and after
 
 From the copy pass of commit `1e688a0` and the one before it, in this repository's history.
 
-| Before | After |
-| --- | --- |
-| Go to the start | Go to the home page |
-| Could not sign in | Couldn’t sign in |
-| This browser could not keep its key. | This browser couldn’t save your ID. |
-| Your list of devices did not reach it yet. | Your list of devices hasn’t reached it yet. |
-| Pick the host to sign in at. | Choose a host to sign in to. |
-| Tap the right word for each number. | Choose the right word for each number. |
-| Show the words again | Show the phrase again |
-| Type my 12 words | Enter recovery phrase |
-| Your 12 words cannot open this list yet. Type them once to change that. | Your recovery phrase can’t open this list yet. Enter it once to fix that. |
-| If this browser is cleared, restore your ID with your 12 words. | If this browser’s data is cleared, restore your ID with your recovery phrase. |
-| Your key was changed with your 12 words on another device. | Your master key was replaced with your recovery phrase on another device. |
-| Your list of devices is not saved yet. That happens on your next visit. | Your list of devices isn’t saved yet. It’s saved on your next visit. |
-| This browser needs no link. | This browser is already set up. |
-| Your phone must show the same one. | Check that your phone shows the same ID. |
-| phone, counts as you | phone, one of your devices |
+| Before                                                                  | After                                                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Go to the start                                                         | Go to the home page                                                           |
+| Could not sign in                                                       | Couldn’t sign in                                                              |
+| This browser could not keep its key.                                    | This browser couldn’t save your ID.                                           |
+| Your list of devices did not reach it yet.                              | Your list of devices hasn’t reached it yet.                                   |
+| Pick the host to sign in at.                                            | Choose a host to sign in to.                                                  |
+| Tap the right word for each number.                                     | Choose the right word for each number.                                        |
+| Show the words again                                                    | Show the phrase again                                                         |
+| Type my 12 words                                                        | Enter recovery phrase                                                         |
+| Your 12 words cannot open this list yet. Type them once to change that. | Your recovery phrase can’t open this list yet. Enter it once to fix that.     |
+| If this browser is cleared, restore your ID with your 12 words.         | If this browser’s data is cleared, restore your ID with your recovery phrase. |
+| Your key was changed with your 12 words on another device.              | Your master key was replaced with your recovery phrase on another device.     |
+| Your list of devices is not saved yet. That happens on your next visit. | Your list of devices isn’t saved yet. It’s saved on your next visit.          |
+| This browser needs no link.                                             | This browser is already set up.                                               |
+| Your phone must show the same one.                                      | Check that your phone shows the same ID.                                      |
+| phone, counts as you                                                    | phone, one of your devices                                                    |
 
 ## The check
 
@@ -63,22 +63,22 @@ pnpm copy:test    # the check's own tests
 
 CI runs both after lint. A finding looks like `apps/identity-site/src/screens/me.ts:115: "12 words" -> recovery phrase`. The forbidden phrases, matched as whole words and without regard to case:
 
-| Phrase | Write instead |
-| --- | --- |
-| Go on | Continue |
-| proceed | Continue |
-| unlink, unlinked | remove |
-| node, nodes | host |
-| please | (drop it) |
-| invalid | say what is wrong |
-| act as you, acts as you | do everything in your name, or sign in as you |
-| counts as you, count as you | your devices |
-| bring back, brings back | restore |
-| 12 words (as a noun) | recovery phrase |
-| mnemonic, seed phrase | recovery phrase |
-| rotate, rotated, rotates | replace |
-| — (em dash) | a full stop |
-| `: ` in the label of `button(...)` or `linkTo(...)` | a verb of 1 to 3 words |
+| Phrase                                              | Write instead                                 |
+| --------------------------------------------------- | --------------------------------------------- |
+| Go on                                               | Continue                                      |
+| proceed                                             | Continue                                      |
+| unlink, unlinked                                    | remove                                        |
+| node, nodes                                         | host                                          |
+| please                                              | (drop it)                                     |
+| invalid                                             | say what is wrong                             |
+| act as you, acts as you                             | do everything in your name, or sign in as you |
+| counts as you, count as you                         | your devices                                  |
+| bring back, brings back                             | restore                                       |
+| 12 words (as a noun)                                | recovery phrase                               |
+| mnemonic, seed phrase                               | recovery phrase                               |
+| rotate, rotated, rotates                            | replace                                       |
+| — (em dash)                                         | a full stop                                   |
+| `: ` in the label of `button(...)` or `linkTo(...)` | a verb of 1 to 3 words                        |
 
 "12 words" passes after an instruction verb ("Enter the 12 words", "Write the 12 words") and in "N of 12 words".
 
