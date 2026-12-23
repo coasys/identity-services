@@ -8,7 +8,7 @@ The public HTTP services of the Coasys identity stack: one Cloudflare Worker (Ho
 | Staging | `https://staging.coasys.id/api/` |
 | Development | `https://dev.coasys.id/api/` |
 
-The Worker serves only the path `/api/*` of each host, and the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.coasys.id`, `dev-check.coasys.id`). The rest of each host is the identity site (Cloudflare Pages, project `coasys-id`: `/`, `/create`, `/restore`, `/connect`, `/o`), and the DID context (`/ns/…`), which stays free. The split is by route: the Worker never serves a site page, and the site has no `/api` page. The site is deployed on its own (`.github/workflows/site-deploy.yml`) and is described in `apps/identity-site/README.md`.
+The Worker serves only the path `/api/*` of each host, and the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.coasys.id`, `dev-check.coasys.id`). The rest of each host is the identity site (Cloudflare Pages, project `coasys-id`: `/`, `/create`, `/restore`, `/connect`, `/o`), and the DID context (`/ns/…`), which stays free. The split is by route: the Worker never serves a site page, and the site has no `/api` page. The site deploys with the Worker from the same commit (`.github/workflows/deploy.yml`) and is described in `apps/identity-site/README.md`.
 
 Contents: email check and vouching (`/api/vouch`). The hosting index is a separate service and does not live here.
 
@@ -66,7 +66,7 @@ scripts/ad4m-pin.mjs      moves the three ad4m snapshot pins together
 pnpm-workspace.yaml       packages: apps/*; the Worker is the root package
 migrations/               D1 SQL migrations (drizzle-kit output)
 wrangler.toml             one Worker, envs dev, staging and production
-.github/workflows/        ci.yml (Worker and site), deploy.yml (Worker: staging from `staging`, production from `main`), site-deploy.yml (site: tag `site-v*`, or by hand for development)
+.github/workflows/        ci.yml (Worker and site), deploy.yml (Worker and site: staging from `staging`, production from `main`)
 infra/scripts/smoke.sh    post-deploy smoke test
 docs/captcha.md           the captcha: contract with the site, isolation, limits
 docs/canonical-email.md   which addresses count as one mailbox

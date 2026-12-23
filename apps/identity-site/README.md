@@ -65,7 +65,7 @@ There is no sign-out message: the page keeps no session.
 | `config/<env>.json`, `config/endpoints.mjs`                        | The values of each environment.                                                                                 |
 | `scripts/check-live.ts`                                            | Compares a live site with its build (used by the deploy).                                                       |
 | `e2e/`                                                             | Playwright tests: the real pages, with an HTTP server for the embedding app.                                    |
-| `/.github/workflows/site-deploy.yml`                               | The deploy (at the repository root).                                                                            |
+| `/.github/workflows/deploy.yml`                                    | The deploy, with the Worker's (at the repository root).                                                         |
 | `/scripts/ad4m-pin.mjs`                                            | Moves the ad4m pin (below).                                                                                     |
 
 ## Build and test
@@ -104,9 +104,9 @@ The build writes `dist/_headers`, `dist/nginx-headers.conf` and `dist/.well-know
 
 ## Deploy
 
-Push a tag `site-vX.Y.Z` (`.github/workflows/site-deploy.yml`). The workflow builds in a container pinned by digest, deploys the staging build to the Pages branch `staging`, compares the live staging site with the build (every file hash and every header), then does the same for production. If the production check fails, production returns to the deployment it replaced.
+The site deploys with the Worker, from the same commit (`.github/workflows/deploy.yml`): a push to `staging` deploys staging, a push to `main` deploys production. So the merge to `main` is the release decision for both. After CI and the Worker's deploy, the workflow builds the site in a container pinned by digest, deploys it to its Pages branch, and compares the live site with the build (every file hash and every header). If the production check fails, production returns to the deployment it replaced.
 
-The workflow reads the repository variables `COASYS_STORE_KEY_STAGING` and `COASYS_STORE_KEY_PRODUCTION` and the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+The workflow reads the repository variables `COASYS_STORE_KEY_STAGING` and `COASYS_STORE_KEY_PRODUCTION` and the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. wrangler comes from the lockfile.
 
 The `development` build (dev.coasys.id) is not deployed by this workflow. The dev server builds it from the `dev` branch (`pnpm site:build` with `COASYS_ENV=development`) and serves `dist/` behind nginx with `dist/nginx-headers.conf`.
 

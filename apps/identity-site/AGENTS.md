@@ -10,7 +10,7 @@ Read `README.md` first. Rules for changes here:
 
 ## Layout
 
-This is `apps/identity-site` in the identity-services pnpm workspace, beside the Worker at the repository root. Its deploy is `.github/workflows/site-deploy.yml`. It depends on nothing in this repository outside `apps/identity-site`, except the pin script `scripts/ad4m-pin.mjs` and the root `pnpm.overrides` it moves. Keep the path `apps/identity-site`: changes from the site's former home are ported by path.
+This is `apps/identity-site` in the identity-services pnpm workspace, beside the Worker at the repository root. It deploys with the Worker in `.github/workflows/deploy.yml` (staging from `staging`, production from `main`). It depends on nothing in this repository outside `apps/identity-site`, except the pin script `scripts/ad4m-pin.mjs` and the root `pnpm.overrides` it moves. Keep the path `apps/identity-site`: changes from the site's former home are ported by path.
 
 ## Rules
 

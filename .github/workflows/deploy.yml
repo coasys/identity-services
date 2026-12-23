@@ -6,7 +6,10 @@ name: Deploy
 # Staging:    every push to `staging`. A manual staging run or rollback runs only from `staging`.
 # Production: every push to `main`. The merge to `main` is the release decision.
 # Each deploy runs CI first, applies D1 migrations, deploys the Worker and
-# runs infra/scripts/smoke.sh against it.
+# runs infra/scripts/smoke.sh against it. Staging and production also deploy the site
+# (apps/identity-site) to Cloudflare Pages from the same commit, and check the live site
+# against the build; a failed production check returns the site to its previous deployment.
+# The dev site is built on the dev host, like the dev Worker.
 # Rollback:   run this workflow by hand with action=rollback (see coasys/ops deploy/identity-services.md).
 
 on:
@@ -167,6 +170,90 @@ jobs:
             echo "If the Worker was deployed but the smoke test failed, roll back:"
             echo "run this workflow with environment=$TARGET, action=rollback (coasys/ops deploy/identity-services.md)."
           } >>"$GITHUB_STEP_SUMMARY"
+
+  site-build:
+    name: Build site ${{ needs.target.outputs.environment }}
+    needs: [target, ci]
+    if: needs.target.outputs.action == 'deploy' && needs.target.outputs.environment != 'dev'
+    runs-on: ubuntu-latest
+    # Pinned by digest, so a commit always builds the same files and anyone can rebuild them.
+    container:
+      image: node:22.12.0-bookworm-slim@sha256:35531c52ce27b6575d69755c73e65d4468dba93a25644eed56dc12879cae9213
+    env:
+      COASYS_ENV: ${{ needs.target.outputs.environment }}
+      # The store's head key (a did:key), a repository variable per environment.
+      COASYS_STORE_KEY: ${{ needs.target.outputs.environment == 'production' && vars.COASYS_STORE_KEY_PRODUCTION || vars.COASYS_STORE_KEY_STAGING }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --filter "@coasys/identity-site..."
+      - name: Build
+        working-directory: apps/identity-site
+        run: pnpm exec vite build --outDir dist --emptyOutDir
+      - uses: actions/upload-artifact@v4
+        with:
+          name: identity-site-dist
+          path: apps/identity-site/dist
+          include-hidden-files: true
+          if-no-files-found: error
+
+  site:
+    name: Deploy site ${{ needs.target.outputs.environment }}
+    # After the Worker: the site calls its /api.
+    needs: [target, site-build, deploy]
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.target.outputs.environment }}
+      url: ${{ needs.target.outputs.base_url }}
+    env:
+      TARGET: ${{ needs.target.outputs.environment }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # wrangler comes from the lockfile, not from npx.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: identity-site-dist
+          path: apps/identity-site/dist
+
+      - name: Deploy the site and check it
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          config="apps/identity-site/config/$TARGET.json"
+          project=$(jq -r .pagesProject "$config")
+          branch=$(jq -r .pagesBranch "$config")
+          domain=$(jq -r .authDomain "$config")
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          # The production deployment that is live now: a failed check returns to it.
+          previous=null
+          if [[ "$TARGET" == production ]]; then
+            previous=$(curl -fsS -H "$auth" "$api/deployments?env=production" | jq -r '.result[0].id')
+          fi
+          pnpm exec wrangler pages deploy apps/identity-site/dist --project-name "$project" --branch "$branch" \
+            --commit-message "${GITHUB_REF_NAME}@${GITHUB_SHA::12} (run ${GITHUB_RUN_ID})"
+          if ! node --experimental-strip-types apps/identity-site/scripts/check-live.ts apps/identity-site/dist "$domain"; then
+            if [[ "$TARGET" == production && "$previous" != null ]]; then
+              echo "The live site differs from the build: returning to $previous"
+              curl -fsS -X POST -H "$auth" "$api/deployments/$previous/rollback" > /dev/null
+            else
+              echo "The live site differs from the build"
+            fi
+            exit 1
+          fi
 
   rollback:
     name: Roll back ${{ needs.target.outputs.environment }}
