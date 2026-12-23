@@ -27,7 +27,7 @@ export class NeedsLink extends Error {
 /** The host does not know the person: it would become one of their devices, which takes a yes of its own. */
 export class HostIsNew extends Error {
   constructor() {
-    super('This host does not know you yet.');
+    super('This host doesn’t know you yet.');
     this.name = 'HostIsNew';
   }
 }
@@ -208,7 +208,7 @@ export function startFrame(deps: FrameDeps): () => void {
   const hostsOf = async (app: RegisteredApp): Promise<HostList | undefined> => {
     if (!deps.hosts) return { options: [], why: 'failed', canAdd: true };
     for (;;) {
-      screen.message('One moment', 'Looking for your hosts…');
+      screen.message('One moment', 'Finding your hosts…');
       try {
         return await deps.hosts();
       } catch (failure) {
@@ -227,7 +227,7 @@ export function startFrame(deps: FrameDeps): () => void {
   /** What the host says about taking new people; it may take up to 8 seconds, so the screen says what it waits for. */
   async function signupOf(host: string): Promise<SignupPolicy | undefined> {
     if (!deps.signup) return undefined;
-    screen.message('One moment', 'Looking at the host…');
+    screen.message('One moment', 'Checking the host…');
     return deps.signup(host);
   }
 
@@ -273,7 +273,7 @@ export function startFrame(deps: FrameDeps): () => void {
     capabilities: CapabilityInput[],
     reply: Reply,
   ): Promise<void> {
-    if (!deps.signer) throw new Refused('no-signer', 'This page cannot sign you in.');
+    if (!deps.signer) throw new Refused('no-signer', 'This page can’t sign you in.');
     await deps.onboard?.(app);
     const answer = await signIn({ request, app, origin, capabilities, screen });
     if (!answer) return;
@@ -378,7 +378,7 @@ const codeOf = (failure: unknown): DeniedCode =>
   failure instanceof Refused ? failure.code : failure instanceof NeedsLink ? 'no-identity' : 'failed';
 /** Why a call failed, for the person: an `Error`, or the `{code, reason}` the WASM throws. */
 const messageOf = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'It did not work.');
+  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'Something went wrong.');
 
 /** How one answer leaves the page: a message to the opener, or a redirect back to the app. */
 type Reply = (message: ConnectAnswer | ConnectDenied) => void;

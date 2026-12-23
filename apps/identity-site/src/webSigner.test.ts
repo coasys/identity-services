@@ -170,7 +170,7 @@ describe('the master signer', () => {
     );
     const { executor } = fakeExecutor();
     await expect(masterSigner({ vault: kept.vault, store, executor: () => executor }).login(ask())).rejects.toThrow(
-      'This browser holds an old key',
+      'This browser has an old master key',
     );
     expect(executor.sessionChallenge).not.toHaveBeenCalled();
   });
@@ -241,7 +241,7 @@ describe('adding a host’s device', () => {
     let t = 0;
     const open = claimingStore({ state: 'open' });
     const late = { ...(await deps(open.store, fakeExecutor().executor, ops())), now: () => (t += 10_000) };
-    await expect(addHostedDevice({ ...late, timeoutMs: 60_000 })).rejects.toThrow('did not answer in time');
+    await expect(addHostedDevice({ ...late, timeoutMs: 60_000 })).rejects.toThrow('didn’t answer in time');
     expect(lists(open.seen).slice(0, 3)).toEqual(['', '?wait=8', '?wait=8']);
   });
 
@@ -348,7 +348,7 @@ describe('adding a host’s device', () => {
     const { executor } = fakeExecutor();
     await expect(
       addHostedDevice({ ...(await deps(waiting.store, executor, ops())), now: () => (t += 40_000), timeoutMs: 60_000 }),
-    ).rejects.toThrow('did not answer in time');
+    ).rejects.toThrow('didn’t answer in time');
 
     const claimed = claimingStore({ state: 'claimed', claim: {} });
     const failing = fakeExecutor();

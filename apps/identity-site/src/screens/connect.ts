@@ -26,20 +26,20 @@ const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
     computer: 'You have no host yet. Sign in to a host on your phone once. Then you can pick it here.',
   },
   unnamed: {
-    phone: 'Your list has no address for your host. Enter it here.',
-    computer: 'Your list has no address for your host. Add its address at coasys.id on your phone.',
+    phone: 'Your host’s address is missing. Enter it here.',
+    computer: 'Your host’s address is missing. Add it at coasys.id on your phone.',
   },
   'not-shared': {
-    phone: 'This phone cannot open your list of hosts. Type your 12 words at coasys.id/restore to open it.',
-    computer: 'Your hosts are not in this browser yet. Open coasys.id on your phone, then try again.',
+    phone: 'This phone can’t open your list of hosts. Enter your recovery phrase at coasys.id/restore to open it.',
+    computer: 'Your hosts aren’t in this browser yet. Open coasys.id on your phone, then try again.',
   },
   removed: {
-    phone: 'This phone was removed from your list. Restore your ID with your 12 words to see it.',
-    computer: 'This browser was removed from your list.',
+    phone: 'This phone was removed from your devices. Restore your ID with your recovery phrase to use it here.',
+    computer: 'This browser was removed from your devices.',
   },
   failed: {
-    phone: 'Your hosts did not load. Enter the address of one.',
-    computer: 'Your hosts did not load. Enter the address of one, or try again later.',
+    phone: 'Your hosts didn’t load. Enter the address of one.',
+    computer: 'Your hosts didn’t load. Enter the address of one, or try again later.',
   },
 };
 
@@ -60,7 +60,7 @@ export class Screen {
       onBack();
       this.message('You can close this window');
     };
-    this.stage.show('Could not sign in', problem(text), actions(button('Back to the app', back, 'main')));
+    this.stage.show('Couldn’t sign in', problem(text), actions(button('Back to the app', back, 'main')));
   }
 
   /** This browser cannot sign in any more. `onLink` links it in this window; without it the way is a link. */
@@ -90,7 +90,7 @@ export class Screen {
   /** The screen of a request that was refused: it names nobody, because nobody was verified. */
   refused(): void {
     this.stage.above = undefined;
-    this.message('Request refused', 'This page can’t ask you to sign in.');
+    this.message('Can’t sign in here', 'This page can’t ask you to sign in.');
   }
 
   private ask(...parts: HTMLElement[]): void {
@@ -128,7 +128,7 @@ export class Screen {
         chosen: option.url === first,
       })),
       ...(foreign
-        ? [{ value: foreign, title: foreign, details: ['The app suggests this host. It is not in your list.'] }]
+        ? [{ value: foreign, title: foreign, details: ['Suggested by the app. It isn’t one of your hosts.'] }]
         : []),
     ]);
     const go = button(
@@ -142,7 +142,7 @@ export class Screen {
       'main',
     );
     this.ask(
-      quiet(own.length === 1 && !foreign ? 'You will sign in at this host.' : 'Pick the host to sign in at.'),
+      quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.'),
       picker.element,
       actions(go, other),
     );
@@ -172,13 +172,13 @@ export class Screen {
         sure.element.querySelector('input')?.focus();
       };
       this.stage.show(
-        canAdd ? 'Add a new host?' : 'This host is not in your list',
+        canAdd ? 'Add a new host?' : 'This isn’t one of your hosts',
         node('p', host, 'address host'),
         ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
         canAdd
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
           : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
-        paragraph('Did an app or a link send you to this address? Then stop, unless you know it.'),
+        paragraph('If an app or a link sent you here and you don’t know this address, stop.'),
         sure.element,
         actions(
           button(canAdd ? 'Add this host' : 'Continue', go, 'danger'),

@@ -238,7 +238,7 @@ export function beside(image: HTMLElement, ...text: HTMLElement[]): HTMLElement 
 
 /** Why a step failed, as words: an `Error`, or the `{code, reason}` the wasm throws. */
 export const reasonOf = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'It did not work.');
+  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'Something went wrong.');
 
 /** The one place of a page where its screens show. */
 export class Stage {

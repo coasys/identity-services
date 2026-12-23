@@ -46,27 +46,27 @@ export async function runRemove(deps: RemoveDeps): Promise<void> {
   const meaning = (): void =>
     stage.show(
       'Remove this ID from this phone?',
-      paragraph('This erases the key in this browser. Your ID isn’t deleted.'),
-      caution('If no other device holds your key, you need your 12 words to restore it.'),
+      paragraph('This removes your ID from this browser. Your ID itself isn’t deleted.'),
+      caution('If no other device has your master key, you need your recovery phrase to restore your ID.'),
       actions(button('Continue', confirm, 'danger'), button('Keep it', deps.onKeep)),
     );
 
   const confirm = async (error?: string): Promise<void> => {
     const own = (await vault.load()) && (await record.ownKey());
     const sure = choices('checkbox', 'Before you continue', [
-      { value: 'words', title: 'I have them, or I don’t need this ID any more' },
+      { value: 'words', title: 'I have my recovery phrase, or I don’t need this ID anymore' },
       ...(own ? [{ value: 'entry', title: 'Take this phone off my list of devices too', chosen: true }] : []),
     ]);
     const go = async (): Promise<void> => {
       const said = sure.chosen();
       if (!said.includes('words'))
-        return confirm('Tick the first line to continue. Without your words you can lose this ID.');
+        return confirm('Tick the first box to continue. Without your recovery phrase, you could lose this ID.');
       stage.wait('Removing');
       await erase(own ? (said.includes('entry') ? await endEntry(own) : 'left') : 'none');
     };
     stage.show(
-      'Do you have your 12 words?',
-      quiet('They can’t be shown again or replaced.'),
+      'Do you have your recovery phrase?',
+      quiet('It can’t be shown again or replaced.'),
       ...(error ? [problem(error)] : []),
       sure.element,
       actions(button('Remove this ID', go, 'danger'), button('Keep it', deps.onKeep)),
@@ -90,7 +90,7 @@ export async function runRemove(deps: RemoveDeps): Promise<void> {
       await eraseIdentity(deps, scid);
     } catch (failure) {
       stage.show(
-        'Could not remove it',
+        'Couldn’t remove it',
         problem(reasonOf(failure)),
         actions(
           button('Try again', () => erase(entry), 'main'),
@@ -104,7 +104,7 @@ export async function runRemove(deps: RemoveDeps): Promise<void> {
     stage.show(
       'Removed from this phone',
       ...(entry === 'left'
-        ? [caution('This phone stays in your list until you remove it on another device that holds your key.')]
+        ? [caution('This phone stays in your devices until you remove it on another device with your master key.')]
         : []),
       actions(linkTo('Create an ID', '/create', 'main'), linkTo('I already have one', '/restore')),
     );

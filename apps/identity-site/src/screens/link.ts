@@ -49,7 +49,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
   if (await deps.masterVault.load()) {
     stage.show(
       'Your ID is already here',
-      paragraph('This browser needs no link.'),
+      paragraph('This browser is already set up.'),
       actions(linkTo('Add a browser', '/d', 'main'), linkTo('My ID', '/me'), linkTo(DIFFERENT, REMOVE, 'txt')),
     );
     return;
@@ -65,7 +65,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       found = await linkStatus(vault, store);
     } catch (failure) {
       stage.show(
-        'Could not check this browser',
+        'Couldn’t check this browser',
         problem(reasonOf(failure)),
         actions(button('Try again', () => check(), 'main')),
       );
@@ -125,7 +125,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
               ...(note ? [problem(note)] : []),
               ways,
               why(
-                'This browser gets a key of its own to sign in as you. Your main key stays on your phone. You can remove the browser there at any time.',
+                'This browser can sign in as you. Your master key stays on your phone, and you can remove this browser there at any time.',
               ),
               ...(deps.onLinked ? [quiet('No ID yet? Scan the same code.')] : []),
               status('Waiting for your phone…'),
@@ -138,10 +138,10 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
             stop.signal.addEventListener('abort', () => resolve(false), { once: true });
             stage.show(
               'Is this your ID?',
-              paragraph('Your phone must show the same one.'),
+              paragraph('Check that your phone shows the same ID.'),
               identity(scid),
               actions(
-                button('Yes, it is mine', () => resolve(true), 'main'),
+                button('Yes, it’s mine', () => resolve(true), 'main'),
                 button('No', () => {
                   stop.abort();
                   ended('cancelled');
@@ -154,7 +154,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
           stage.show(
             'Type this code on your phone',
             node('p', code, 'match'),
-            paragraph('Only on your own phone. Don’t read it out.'),
+            paragraph('Enter it only on your own phone. Don’t read it out to anyone.'),
             status('Waiting for your phone…'),
             actions(cancel),
           );
@@ -167,7 +167,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       if (failure instanceof LinkEnded) ended(failure.end);
       else
         stage.show(
-          'Could not link',
+          'Couldn’t link',
           problem(reasonOf(failure)),
           actions(button('Try again', () => void start(), 'main')),
         );
@@ -176,14 +176,14 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
 
   const ended = (end: LinkEnded['end']): void => {
     const [title, text] = {
-      expired: ['This code ran out', 'A code works for a few minutes.'],
-      refused: ['Your phone did not approve', 'The code was wrong, or you cancelled there.'],
-      cancelled: ['Linking cancelled', 'This browser was not linked.'],
+      expired: ['This code expired', 'Codes work for a few minutes. Show a new one.'],
+      refused: ['Your phone didn’t approve', 'The code was wrong, or you cancelled on your phone.'],
+      cancelled: ['Linking cancelled', 'This browser wasn’t linked.'],
       'app-offer': [
         'This link is for an app',
-        'A web page can’t have the access of an app. This browser was not linked. Open coasys.id on your phone and scan a new code.',
+        'A web page can’t have an app’s access. This browser wasn’t linked. Open coasys.id on your phone and scan a new code.',
       ],
-      ended: ['The link ended', 'This browser was not linked.'],
+      ended: ['Linking stopped', 'This browser wasn’t linked.'],
     }[end];
     stage.show(title, paragraph(text), actions(button('Show a new code', () => void start(), 'main')));
   };

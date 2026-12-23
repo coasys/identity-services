@@ -74,7 +74,7 @@ type Sent = { path: string; body: string; header: string };
 /** The store took none of the change: `message` says why, and nothing waits any more. */
 export class ChangeRefused extends Error {
   constructor(reason: string) {
-    super(`The change was refused (${reason}). Nothing changed.`);
+    super(`Your master key wasn’t replaced (${reason}). Nothing changed.`);
     this.name = 'ChangeRefused';
   }
 }
@@ -267,7 +267,7 @@ export async function finishChange(deps: Pick<WordsDeps, 'vault' | 'state' | 'st
     if (end.state === 'again') return 'again';
     await publish(deps, next, end.events);
   }
-  throw new Error('The identity store did not confirm the change yet.');
+  throw new Error('Coasys hasn’t confirmed the new master key yet. Try again in a moment.');
 }
 
 /** One try to publish. Only a refusal for good (400) is a failure here; the log says what became of the rest. */

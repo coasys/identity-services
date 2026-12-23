@@ -187,7 +187,7 @@ async function fitsLongWords(page: Page): Promise<void> {
 
 /** Types the 12 words on `/restore` or in its place, up to the first question. */
 export async function typeWords(page: Page, words: string[], submit = 'Restore my ID'): Promise<void> {
-  await page.getByLabel('12 words').fill(words.join(' '));
+  await page.getByLabel('Recovery phrase').fill(words.join(' '));
   await page.getByRole('button', { name: submit }).click();
 }
 

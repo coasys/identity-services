@@ -94,14 +94,14 @@ describe('"Remove this ID from this phone"', () => {
     return { root, onKeep, onRemoved, tick, ...person(root) };
   };
 
-  it('says what is lost, and goes on only with a yes to having the 12 words', async () => {
+  it('says what is lost, and goes on only with a yes to having the recovery phrase', async () => {
     const w = await world();
     const page = await open(w);
-    expect(page.text()).toContain('Your ID isn’t deleted.');
-    expect(page.text()).toContain('you need your 12 words to restore it');
+    expect(page.text()).toContain('Your ID itself isn’t deleted.');
+    expect(page.text()).toContain('you need your recovery phrase to restore your ID');
     await page.press('Continue');
     await page.press('Remove this ID');
-    await page.sees('Tick the first line');
+    await page.sees('Tick the first box');
     expect(await w.phone.vault.load()).toBeDefined();
     await page.press('Keep it');
     expect(page.onKeep).toHaveBeenCalledOnce();
@@ -113,7 +113,7 @@ describe('"Remove this ID from this phone"', () => {
     const page = await open(w);
     await page.press('Continue');
     await page.sees('Take this phone off my list');
-    page.tick('I have them');
+    page.tick('I have my recovery phrase');
     await page.press('Remove this ID');
     await page.sees('Removed from this phone');
     expect(page.text()).not.toContain('stays in your list');
@@ -128,9 +128,9 @@ describe('"Remove this ID from this phone"', () => {
     const page = await open(w);
     await page.press('Continue');
     await page.sees('Take this phone off my list');
-    page.tick('I have them');
+    page.tick('I have my recovery phrase');
     await page.press('Remove this ID');
-    await page.sees('This phone stays in your list');
+    await page.sees('This phone stays in your devices');
     expect(await liveKeys(w.net.store, w.phone.scid)).toHaveLength(1);
     await w.nothingLeft();
   });
@@ -141,9 +141,9 @@ describe('"Remove this ID from this phone"', () => {
     await page.press('Continue');
     await page.sees('Take this phone off my list');
     page.tick('Take this phone off my list');
-    page.tick('I have them');
+    page.tick('I have my recovery phrase');
     await page.press('Remove this ID');
-    await page.sees('This phone stays in your list');
+    await page.sees('This phone stays in your devices');
     expect(await liveKeys(w.net.store, w.phone.scid)).toHaveLength(1);
   });
 

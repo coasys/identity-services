@@ -75,14 +75,14 @@ test('without the check nothing is sent, and the person is led to it', async () 
 test('a check that does not load says so; the services still send nothing without one', async () => {
   captcha.mode = 'blocked';
   await page.goto(`${SITE}/create`);
-  await expect(page.getByText('The check could not load.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('The check didn’t load.')).toBeVisible({ timeout: 15_000 });
   await shot(page, '01b-create-captcha-blocked');
   await page.getByLabel('Email address').fill('you@example.org');
   await send().click();
-  await expect(page.getByRole('alert')).toHaveText('The check was not done. Try it again.');
+  await expect(page.getByRole('alert')).toHaveText('Complete the check, then try again.');
   expect(sent).toHaveLength(1);
   expect(sent[0].captcha).toBeUndefined();
-  await expect(page.getByText('The check could not load.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('The check didn’t load.')).toBeVisible({ timeout: 15_000 });
   captcha.mode = 'token';
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(line()).toHaveText('Check complete.');
