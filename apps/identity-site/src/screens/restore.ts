@@ -88,7 +88,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       TITLES[wants],
       paragraph('From your paper, in the same order.'),
       ...(error ? [problem(error)] : []),
-      form(wants === 'restore' ? 'Bring my ID back' : 'Continue', () => take(words.input), words.label, count),
+      form(wants === 'restore' ? 'Restore my ID' : 'Continue', () => take(words.input), words.label, count),
       caution('Only on your own phone. We never ask for them in a message.'),
     );
     if (error) words.input.focus();
@@ -136,7 +136,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     ask<boolean>((answer) =>
       stage.show(
         'This browser holds another ID',
-        caution('It will be replaced. Only its own 12 words bring it back.'),
+        caution('It will be replaced. You need its own 12 words to restore it.'),
         actions(
           button('Replace it', () => answer(true), 'danger'),
           button('Stop', () => answer(false)),
@@ -148,19 +148,19 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     ask<boolean>((answer) =>
       stage.show(
         'Where is your old phone?',
-        paragraph('It can still act as you.'),
+        paragraph('It can still sign in as you.'),
         actions(
           button('It’s lost or stolen: lock it out', () => answer(true), 'main'),
           button('I still have it: keep both', () => answer(false)),
         ),
-        quiet('You removed your ID there yourself? Then nothing has to be locked out: keep both.'),
+        quiet('Did you remove your ID there yourself? Then nothing needs locking out. Keep both.'),
       ),
     );
 
   // ---- Restore only.
 
   const keep = async (words: Words): Promise<void> => {
-    stage.wait('Bringing your ID back');
+    stage.wait('Restoring your ID');
     await words.keep();
     await finish(words, 'Welcome back', []);
   };
@@ -183,7 +183,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       stage.show(
         'Changing your key',
         paragraph('Keep this page open.'),
-        caution(bold(`Until this is done, ${who} can still act as you.`)),
+        caution(bold(`Until this is done, ${who} can still sign in as you.`)),
       );
       try {
         await words.change(choice);
@@ -219,7 +219,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       stage.show(
         'Your key is not changed yet',
         problem(reasonOf(failure)),
-        ...(failure instanceof ChangeRefused ? [] : [caution(`Until this is done, ${who} can still act as you.`)]),
+        ...(failure instanceof ChangeRefused ? [] : [caution(`Until this is done, ${who} can still sign in as you.`)]),
         actions(
           button('Try again', () => answer(true), 'main'),
           button('Stop', () => answer(false), 'txt'),
@@ -244,7 +244,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
         paragraph('Tick what you have. Everything else is locked out.'),
         ...(note ? [problem(note)] : []),
         list.element,
-        ...(lost ? [caution(bold('Leave the lost phone unticked.'), ' It can act as you until you finish.')] : []),
+        ...(lost ? [caution(bold('Leave the lost phone unticked.'), ' It can sign in as you until you finish.')] : []),
         actions(button('Lock out the rest', () => answer(list.chosen()), 'main')),
       );
     });
@@ -252,7 +252,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
   const changed = (out: number): HTMLElement[] => [
     paragraph(
       out
-        ? `${out === 1 ? 'One device' : `${out} devices`} no longer ${out === 1 ? 'counts' : 'count'} as you. Your 12 words stay the same.`
+        ? `${out === 1 ? 'One device is' : `${out} devices are`} locked out. Your 12 words stay the same.`
         : 'Only this browser holds the new key. Your 12 words stay the same.',
     ),
     why('Apps there can take several minutes to sign out.'),

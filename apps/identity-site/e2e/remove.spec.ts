@@ -75,13 +75,13 @@ const ops = async () =>
 async function me(): Promise<Page> {
   const page = await phone.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
   return page;
 }
 /** From the first screen of the removal to its end. */
 async function remove(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Remove this ID from this phone?' })).toBeVisible();
-  await page.getByRole('button', { name: 'Go on' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('checkbox', { name: 'I have them' }).check();
   await page.getByRole('button', { name: 'Remove this ID' }).click();
   await expect(page.getByRole('heading', { name: 'Removed from this phone' })).toBeVisible({ timeout: 30_000 });
@@ -103,7 +103,7 @@ test('a person who wants a new ID where there is one gets to it, or to its remov
   // The address does not stay on the removal: a reload shows the page.
   expect(page.url()).toBe(`${SITE}/me/`);
   await page.getByRole('button', { name: 'Keep it' }).click();
-  await expect(page.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
   await page.close();
 });
 
@@ -126,7 +126,7 @@ test('removing it offline erases this browser’s copy, and every open tab react
   await shot(page, '49-this-phone');
   await page.getByRole('button', { name: 'Remove this ID from this phone' }).click();
   await shot(page, '49a-remove-this-id');
-  await page.getByRole('button', { name: 'Go on' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Remove this ID' }).click();
   await expect(page.getByRole('alert')).toContainText('Tick the first line');
   expect(await leftovers(page)).toHaveLength(3);

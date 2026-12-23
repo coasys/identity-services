@@ -83,7 +83,7 @@ test.afterAll(async () => {
 async function me(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 30_000 });
   return page;
 }
 
@@ -116,7 +116,7 @@ test('an app sends a phone with no ID: the person creates one there and is signe
   // The app is named above every step.
   await expect(popup.locator('.from')).toContainText(APP_ORIGIN);
   await shot(popup, '08-from-an-app-ready');
-  await popup.getByRole('button', { name: 'Go on to Coasys' }).click();
+  await popup.getByRole('button', { name: 'Continue to Coasys' }).click();
   await expect(popup.getByRole('heading', { name: 'Sign in to Coasys?' })).toBeVisible({ timeout: 20_000 });
   await type(host.url);
   const answer = await connect();
@@ -278,7 +278,7 @@ test('a key change goes on after the page was closed in the middle, without the 
   });
   await phone.unroute(append);
   await still.getByRole('button', { name: 'Try again' }).click();
-  await expect(still.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 40_000 });
+  await expect(still.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 40_000 });
   expect((await ops()).filter((op) => op === 'rotate')).toHaveLength(rotated + 1);
   await expect(still.getByText('You changed your key')).toHaveCount(2);
   await expect(still.locator('button.item', { hasText: 'Garden' })).toBeVisible();
@@ -297,7 +297,7 @@ test('a key change goes on after the page was closed in the middle, without the 
 test('a saved key log verifies, and a changed one does not', async () => {
   const page = await me(phone);
   await page.locator('button.item', { hasText: 'Save my key log' }).click();
-  await expect(page.getByText('It cannot bring your ID back yet')).toBeVisible();
+  await expect(page.getByText('can’t restore your ID yet')).toBeVisible();
   await shot(page, '46-save-key-log');
   const [download] = await Promise.all([
     page.waitForEvent('download'),

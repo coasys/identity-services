@@ -181,7 +181,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       cancelled: ['Linking cancelled', 'This browser was not linked.'],
       'app-offer': [
         'This link is for an app',
-        'A web page must not have the rights of an app. This browser was not linked. Open coasys.id on your phone and scan a new code.',
+        'A web page can’t have the access of an app. This browser was not linked. Open coasys.id on your phone and scan a new code.',
       ],
       ended: ['The link ended', 'This browser was not linked.'],
     }[end];

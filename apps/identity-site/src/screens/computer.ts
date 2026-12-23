@@ -28,7 +28,7 @@ export function showComputerGuidance(stage: Stage, address: string): void {
       node('p', address.replace(/^https:\/\//, ''), 'address'),
       quiet('No phone? Use the Coasys desktop app.'),
       node('h2', 'Already have an ID?'),
-      paragraph('Use it in this browser. You need your phone, and no app on this computer.'),
+      paragraph('Use it in this browser. You need your phone.'),
       actions(linkTo(USE_HERE, LINK_ROUTE)),
     ),
   );

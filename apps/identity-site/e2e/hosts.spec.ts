@@ -93,7 +93,7 @@ async function losePuts(context: BrowserContext): Promise<() => Promise<void>> {
 async function me(): Promise<Page> {
   const page = await phone.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
   return page;
 }
 
@@ -111,7 +111,7 @@ const device = (page: Page, name: string | RegExp) => page.locator('button.item'
 async function remove(page: Page, name: string | RegExp): Promise<void> {
   await device(page, name).click();
   await page.getByRole('button', { name: 'Remove it' }).click();
-  await expect(page.getByText('no longer counts as you')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('was removed.')).toBeVisible({ timeout: 20_000 });
 }
 
 const radios = (page: Page) => page.getByRole('radio');
@@ -352,7 +352,7 @@ test('a removed host is gone from the computer’s list', async () => {
 
   const only = await openConnect(computer);
   await expect(radios(only.popup)).toHaveCount(1, { timeout: 20_000 });
-  await expect(only.popup.getByText('You sign in at this host:')).toBeVisible();
+  await expect(only.popup.getByText('You will sign in at this host.')).toBeVisible();
   await expect(only.popup.getByText('Attic')).toHaveCount(0);
   await shot(only.popup, '11-sign-in-one-host');
   // Its address still works by hand only for a host that knows the person, and this one no longer does.
@@ -385,7 +385,7 @@ test('a host’s name is only text, on the phone and on the computer', async () 
   await list.getByLabel('Address').fill('http://host.example');
   await list.getByLabel('Name').fill('Cellar');
   await list.getByRole('button', { name: 'Save' }).click();
-  await expect(list.getByRole('alert')).toContainText('not a host address');
+  await expect(list.getByRole('alert')).toContainText('Enter a host address');
   await shot(list, '44-change-address');
   await list.getByLabel('Address').fill(cellar.url);
   await list.getByLabel('Name').fill('Cellar');
@@ -405,7 +405,7 @@ test('two tabs of the phone write at the same time and lose nothing', async () =
   };
   await Promise.all([rename(a, 'Garden', 'Garden 2'), rename(b, 'Cellar', 'Cellar 2')]);
   for (const page of [a, b])
-    await expect(page.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
   await Promise.all([a.close(), b.close()]);
   const list = await me();
   await expect(device(list, 'Garden 2')).toBeVisible();

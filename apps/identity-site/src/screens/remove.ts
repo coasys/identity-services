@@ -46,27 +46,27 @@ export async function runRemove(deps: RemoveDeps): Promise<void> {
   const meaning = (): void =>
     stage.show(
       'Remove this ID from this phone?',
-      paragraph('This erases the key in this browser. Your ID lives on.'),
-      caution('If no other place holds your key, only your 12 words bring it back.'),
-      actions(button('Go on', confirm, 'danger'), button('Keep it', deps.onKeep)),
+      paragraph('This erases the key in this browser. Your ID isn’t deleted.'),
+      caution('If no other device holds your key, you need your 12 words to restore it.'),
+      actions(button('Continue', confirm, 'danger'), button('Keep it', deps.onKeep)),
     );
 
   const confirm = async (error?: string): Promise<void> => {
     const own = (await vault.load()) && (await record.ownKey());
-    const sure = choices('checkbox', 'Before you go on', [
+    const sure = choices('checkbox', 'Before you continue', [
       { value: 'words', title: 'I have them, or I don’t need this ID any more' },
       ...(own ? [{ value: 'entry', title: 'Take this phone off my list of devices too', chosen: true }] : []),
     ]);
     const go = async (): Promise<void> => {
       const said = sure.chosen();
       if (!said.includes('words'))
-        return confirm('Tick the first line to go on. Without your words you can lose this ID.');
+        return confirm('Tick the first line to continue. Without your words you can lose this ID.');
       stage.wait('Removing');
       await erase(own ? (said.includes('entry') ? await endEntry(own) : 'left') : 'none');
     };
     stage.show(
       'Do you have your 12 words?',
-      quiet('We can’t show them again or replace them.'),
+      quiet('They can’t be shown again or replaced.'),
       ...(error ? [problem(error)] : []),
       sure.element,
       actions(button('Remove this ID', go, 'danger'), button('Keep it', deps.onKeep)),

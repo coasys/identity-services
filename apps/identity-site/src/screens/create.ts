@@ -126,7 +126,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     stage.show(
       'Write these 12 words on paper',
       step(2, 3, 'your 12 words'),
-      paragraph('Only they bring your ID back if you lose this phone. We show them once.'),
+      paragraph('You need them to restore your ID if you lose this phone. They are shown once.'),
       list,
       quiet('Keep them secret. Don’t photograph or send them.'),
       actions(button('I wrote them down', () => showCheck(token), 'main')),
@@ -202,7 +202,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
       stage.show(
         'Your ID exists, but not here',
         problem('This browser could not keep its key.'),
-        actions(linkTo('Bring my ID back', '/restore', 'main')),
+        actions(linkTo('Restore my ID', '/restore', 'main')),
       );
       return;
     }
@@ -217,7 +217,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
       'Your ID is ready',
       step(3, 3, 'done'),
       first,
-      quiet('If this browser is cleared, your 12 words bring it back.'),
+      quiet('If this browser is cleared, restore your ID with your 12 words.'),
       ...(listed ? [] : [paragraph('Your list of devices is not saved yet. That happens on your next visit.')]),
       actions(deps.goOn ? button(deps.goOn.text, deps.goOn.go, 'main') : linkTo('See my ID', '/me', 'main')),
     );

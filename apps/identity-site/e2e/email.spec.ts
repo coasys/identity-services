@@ -61,14 +61,14 @@ async function sendCode(address: string) {
 test('the app gets the token of the check, and nobody else does', async () => {
   await page.goto(link());
   await expect(page.getByRole('heading', { name: 'Are you setting up your ID in the Coasys app?' })).toBeVisible();
-  await expect(page.getByText('Only go on if you are setting up your ID in the Coasys app now.')).toBeVisible();
+  await expect(page.getByText('Continue only if you are setting up your ID in the Coasys app now.')).toBeVisible();
   // Nothing of the link stays in the address, and nothing starts by itself.
   expect(new URL(page.url()).search).toBe('');
   await expect(page.locator('iframe')).toHaveCount(0);
   expect(asked).toEqual([]);
   await shot(page, '60-email-start');
 
-  await press('Go on');
+  await press('Continue');
   await expect(page.locator('.captcha [role=status]')).toHaveText('Check complete.');
   await shot(page, '61-email-address');
   await page.getByLabel('Email address').fill('you@example.org');
@@ -90,7 +90,7 @@ test('the app gets the token of the check, and nobody else does', async () => {
 
 test('a used address leads to another one, and Stop tells the app', async () => {
   await page.goto(link());
-  await press('Go on');
+  await press('Continue');
   await sendCode(USED_EMAIL);
   await press('Continue');
   await expect(page.getByRole('heading', { name: 'This address belongs to another ID' })).toBeVisible();
@@ -135,7 +135,7 @@ test('a phone brings the token to the app’s address in the fragment, after a t
   const requests: string[] = [];
   page.on('request', (request) => requests.push(request.url()));
   await page.goto(link({ return: done }));
-  await press('Go on');
+  await press('Continue');
   await sendCode('you@example.org');
   await press('Continue');
   await expect(page.getByRole('heading', { name: 'Your email is checked' })).toBeVisible();

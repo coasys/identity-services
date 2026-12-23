@@ -166,12 +166,12 @@ async function toCode(): Promise<{ pc: Page; mobile: Page; code: string }> {
 async function removeComputers(): Promise<void> {
   const page = await phone.newPage();
   await page.goto(`${SITE}/me`);
-  await expect(page.getByRole('heading', { name: 'These count as you' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Linked devices' })).toBeVisible({ timeout: 20_000 });
   const entry = page.getByRole('button', { name: /(Chrome|Firefox|Safari) on (Linux|macOS|Windows)/ });
   while (await entry.count()) {
     await entry.first().click();
     await page.getByRole('button', { name: 'Remove it' }).click();
-    await expect(page.getByText('no longer counts as you')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('was removed.')).toBeVisible({ timeout: 20_000 });
   }
   await page.close();
 }
@@ -373,7 +373,7 @@ test('a code runs out on the computer, and the right code is refused on the phon
   await ahead(mobile, 181_000);
   await mobile.getByLabel('Code on the computer').fill(code);
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
-  await expect(mobile.getByText('The code ran out')).toBeVisible();
+  await expect(mobile.getByText('The code has expired')).toBeVisible();
   await shot(mobile, '38-phone-code-ran-out');
   expect(await log()).toHaveLength(before);
   await other.close();

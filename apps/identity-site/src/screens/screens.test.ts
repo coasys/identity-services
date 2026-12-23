@@ -151,7 +151,7 @@ describe('the create page', () => {
     await w.toCode();
     await w.page.sees('That code is not right. 2 tries left.');
     expect(w.shown()).toEqual([]);
-    await w.page.press('I got no code');
+    await w.page.press('I didn’t get a code');
     await w.page.sees('Look in your spam folder');
     await w.page.press('Send me a code');
     await w.page.sees('Enter the code');
@@ -280,13 +280,13 @@ describe('the create page', () => {
 
   it('leads back to the app that sent the person', async () => {
     const go = vi.fn();
-    const w = await start({ goOn: { text: 'Go on to Coasys', go } });
+    const w = await start({ goOn: { text: 'Continue to Coasys', go } });
     await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     await w.page.press('I wrote them down');
     await w.tap(words);
-    await w.page.press('Go on to Coasys');
+    await w.page.press('Continue to Coasys');
     expect(go).toHaveBeenCalledOnce();
   });
 
@@ -367,7 +367,7 @@ function restoreOn(
     const all = deps(over);
     await runRestore(all);
     const page = person(all.stage.root);
-    const give = async (words: string[], submit = 'Bring my ID back') => {
+    const give = async (words: string[], submit = 'Restore my ID') => {
       page.type(words.join(' '));
       await page.press(submit);
     };
@@ -410,7 +410,7 @@ describe('the restore page', () => {
     await r.page.sees('What do you still have?');
     // Nothing is ticked for the person.
     expect(r.root.querySelectorAll('input:checked')).toHaveLength(0);
-    expect(r.page.text()).toContain('It can act as you until you finish.');
+    expect(r.page.text()).toContain('It can sign in as you until you finish.');
     r.tick('Garden');
     await r.page.press('Lock out the rest');
     await r.page.sees('The old phone is locked out');
@@ -444,7 +444,7 @@ describe('the restore page', () => {
     await r.page.press('It’s lost or stolen: lock it out');
     await r.page.press('Lock out the rest');
     await r.page.sees('Your key is not changed yet');
-    expect(r.page.text()).toContain('can still act as you');
+    expect(r.page.text()).toContain('can still sign in as you');
     expect(masters(net, old.scid)).toBe(1);
     expect(JSON.stringify(fresh.waiting()!.pending)).not.toContain(words[0]);
     append.mockRestore();

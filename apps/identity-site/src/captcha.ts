@@ -25,7 +25,7 @@ const NARROW = '(width < 348px)';
 const ERRORS = new Map(
   Object.entries({
     load: 'The check could not load. A blocker or your network may stop challenges.cloudflare.com.',
-    unsupported: 'This browser cannot do the check. Please use another one.',
+    unsupported: 'This browser can’t do the check. Use another one.',
   }),
 );
 
@@ -148,7 +148,7 @@ export class Captcha implements CaptchaBox {
     if (type === 'ready') return;
     this.solved = type === 'token' && typeof token === 'string' ? { token, nonce } : undefined;
     if (this.solved) this.line.textContent = 'Check complete.';
-    else if (type === 'interactive') this.line.textContent = 'Please confirm that you are human, in the frame above.';
+    else if (type === 'interactive') this.line.textContent = 'Confirm that you are human in the frame above.';
     else if (type === 'expired') this.line.textContent = 'The check ran out.';
   }
 }

@@ -33,7 +33,7 @@ const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
     computer: 'Your hosts are not in this browser yet. Open coasys.id on your phone, then try again.',
   },
   removed: {
-    phone: 'This phone was removed from your list. Bring your ID back with your 12 words to see it.',
+    phone: 'This phone was removed from your list. Restore your ID with your 12 words to see it.',
     computer: 'This browser was removed from your list.',
   },
   failed: {
@@ -89,7 +89,7 @@ export class Screen {
   /** The screen of a request that was refused: it names nobody, because nobody was verified. */
   refused(): void {
     this.stage.above = undefined;
-    this.message('Request refused', 'This page may not ask to sign you in.');
+    this.message('Request refused', 'This page can’t ask you to sign in.');
   }
 
   private ask(...parts: HTMLElement[]): void {
@@ -141,7 +141,7 @@ export class Screen {
       'main',
     );
     this.ask(
-      quiet(own.length === 1 && !foreign ? 'You sign in at this host:' : 'Pick the host to sign in at.'),
+      quiet(own.length === 1 && !foreign ? 'You will sign in at this host.' : 'Pick the host to sign in at.'),
       picker.element,
       actions(go, other),
     );
@@ -153,7 +153,7 @@ export class Screen {
    */
   newHost(host: string, canAdd: boolean): Promise<boolean> {
     return new Promise((resolve) => {
-      const sure = choices('checkbox', 'Before you go on', [
+      const sure = choices('checkbox', 'Before you continue', [
         { value: 'known', title: 'I know this address and who runs it' },
       ]);
       const go = (): void => {
@@ -164,12 +164,12 @@ export class Screen {
         canAdd ? 'Add a new host?' : 'This host is not in your list',
         node('p', host, 'address host'),
         canAdd
-          ? caution(bold('It becomes one of your devices.'), ' It can act as you until you remove it.')
-          : caution('Only your phone can add a host. This one learns who you are if you go on.'),
-        paragraph('Did an app or a link bring you to this address? Then stop, unless you know it.'),
+          ? caution(bold('It becomes one of your devices.'), ' It can sign in as you until you remove it.')
+          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
+        paragraph('Did an app or a link send you to this address? Then stop, unless you know it.'),
         sure.element,
         actions(
-          button(canAdd ? 'Add this host' : 'Go on', go, 'danger'),
+          button(canAdd ? 'Add this host' : 'Continue', go, 'danger'),
           button('Stop', () => resolve(false)),
         ),
       );
@@ -188,7 +188,7 @@ export class Screen {
       try {
         host = hostUrl(where.input.value);
       } catch {
-        return this.typed(onPick, where.input.value, text, 'That is not a host address. It looks like host.example.');
+        return this.typed(onPick, where.input.value, text, 'Enter a host address, like host.example.');
       }
       gone = true;
       onPick(host);

@@ -44,7 +44,7 @@ test('a code mail takes a solved check, and each further mail a new one', async 
   // A code by hand of the person needs no check: the frame is gone.
   await expect(page.locator('iframe')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'I got no code' }).click();
+  await page.getByRole('button', { name: 'I didn’t get a code' }).click();
   await expect(page.getByLabel('Email address')).toHaveValue('you@example.org');
   await expect(line()).toHaveText('Check complete.');
   await send().click();
@@ -58,7 +58,7 @@ test('a code mail takes a solved check, and each further mail a new one', async 
 test('without the check nothing is sent, and the person is led to it', async () => {
   captcha.mode = 'interactive';
   await page.goto(`${SITE}/create`);
-  await expect(line()).toHaveText('Please confirm that you are human, in the frame above.');
+  await expect(line()).toHaveText('Confirm that you are human in the frame above.');
   await shot(page, '01a-create-captcha');
   await page.getByLabel('Email address').fill('you@example.org');
   await send().click();

@@ -90,7 +90,7 @@ async function currentKey(
   if (!events) throw new Error('The identity store has no log for this identity.');
   const masters = (KelChain.fold(events).state() as { masters: { sign: string }[] }).masters;
   if (masters.length - 1 !== index) {
-    throw new Refused('old-key', 'This browser holds an old key. Bring your ID back with your 12 words.');
+    throw new Refused('old-key', 'This browser holds an old key. Restore your ID with your 12 words.');
   }
   return { events, key: masters[index].sign };
 }

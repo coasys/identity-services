@@ -97,9 +97,9 @@ describe('"Remove this ID from this phone"', () => {
   it('says what is lost, and goes on only with a yes to having the 12 words', async () => {
     const w = await world();
     const page = await open(w);
-    expect(page.text()).toContain('Your ID lives on.');
-    expect(page.text()).toContain('only your 12 words bring it back');
-    await page.press('Go on');
+    expect(page.text()).toContain('Your ID isn’t deleted.');
+    expect(page.text()).toContain('you need your 12 words to restore it');
+    await page.press('Continue');
     await page.press('Remove this ID');
     await page.sees('Tick the first line');
     expect(await w.phone.vault.load()).toBeDefined();
@@ -111,7 +111,7 @@ describe('"Remove this ID from this phone"', () => {
   it('ends this browser’s own entry first, then erases, and tells the other tabs', async () => {
     const w = await world();
     const page = await open(w);
-    await page.press('Go on');
+    await page.press('Continue');
     await page.sees('Take this phone off my list');
     page.tick('I have them');
     await page.press('Remove this ID');
@@ -126,7 +126,7 @@ describe('"Remove this ID from this phone"', () => {
     const w = await world();
     w.net.fail('GET /v1/logs');
     const page = await open(w);
-    await page.press('Go on');
+    await page.press('Continue');
     await page.sees('Take this phone off my list');
     page.tick('I have them');
     await page.press('Remove this ID');
@@ -138,7 +138,7 @@ describe('"Remove this ID from this phone"', () => {
   it('leaves the entry when the person says so', async () => {
     const w = await world();
     const page = await open(w);
-    await page.press('Go on');
+    await page.press('Continue');
     await page.sees('Take this phone off my list');
     page.tick('Take this phone off my list');
     page.tick('I have them');

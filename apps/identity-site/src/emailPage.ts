@@ -52,12 +52,12 @@ export function runEmailPage({ stage, vouch, captcha, request, app, go }: EmailP
 
   stage.show(
     `Are you setting up your ID in the ${app} app?`,
-    paragraph('Then check your email here. It is for the new ID you are making right now.'),
+    paragraph('Check your email here for the new ID you are making.'),
     caution(
-      `Only go on if you are setting up your ID in the ${app} app now. Did somebody send you this link? Then close this page.`,
+      `Continue only if you are setting up your ID in the ${app} app now. Did someone send you this link? Then close this page.`,
     ),
     actions(
-      button('Go on', () => start(), 'main'),
+      button('Continue', () => start(), 'main'),
       stop(),
     ),
   );
