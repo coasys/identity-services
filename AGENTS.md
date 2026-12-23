@@ -1,15 +1,18 @@
 # AGENTS.md
 
 ## What this is
-One Cloudflare Worker serving the identity stack's public services: today the email check and vouching. It answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev), and serves the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.`, `dev-check.`); the rest of each host stays free for the identity site, the DID context (`/ns`) and the offer page (`/o`). The hosting index is a separate service.
+A pnpm workspace of two packages: one Cloudflare Worker at the root serving the identity stack's public services (today the email check and vouching), and the coasys.id static site in `apps/identity-site/` (Cloudflare Pages), which has its own AGENTS.md and README.md. The Worker answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev), and serves the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.`, `dev-check.`); the rest of each host is the identity site (its pages, among them the offer page `/o`) and the DID context (`/ns`). The hosting index is a separate service.
 
 It is not a user-account service for executors, not billing, and not executor provisioning.
 
 ## Commands
-`pnpm lint`, `pnpm typecheck`, `pnpm test` must all pass before a change is done. See README.md for the rest.
+`pnpm lint`, `pnpm typecheck`, `pnpm test` must all pass before a change is done; for a change in `apps/identity-site/` also `pnpm site:typecheck` and `pnpm site:test`. `pnpm test` runs only the Worker's tests (workerd); the site's run through `pnpm site:test`. Run `unset NODE_ENV` before `pnpm install`. See README.md for the rest.
 
 ## Layout
 See README.md. A feature owns its own folder under `src/` (routes, service logic, tests) and mounts its routes in `src/index.ts`. Shared pieces stay small: `src/lib/errors.ts`, `src/openapi.ts`, `src/middleware/`.
+
+## The site
+`apps/identity-site/` is standalone: it imports nothing from WE and nothing from the Worker. Its look is its own CSS (`src/look/`, `src/site/`). Keep that path (changes from the site's former home are ported by path). The Worker and the site split each host by route: `/api/*` and the captcha hosts are the Worker's, everything else the site's; do not serve a site page from the Worker or an `/api` page from the site. The three ad4m packages (`@coasys/ad4m`, `connect`, `identity-wasm`) are one pin in the root `pnpm.overrides`: move them only with `pnpm ad4m:pin <commit>`, never one at a time. The site deploys with the Worker in `.github/workflows/deploy.yml`, from the same commit: staging from `staging`, production from `main`. Do not add a second path to production (a tag or a manual run from another ref).
 
 ## Conventions
 - Create routers with `createOpenAPIApp()` and `createRoute`, so every route is in `/api/openapi.json`.

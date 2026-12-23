@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
 
 const migrations = await readD1Migrations(fileURLToPath(new URL('./migrations', import.meta.url)));
@@ -26,5 +26,7 @@ export default defineConfig({
   ],
   test: {
     setupFiles: ['./src/test-setup.ts'],
+    // apps/identity-site is its own package with its own tests (`pnpm site:test`); these run in workerd.
+    exclude: [...configDefaults.exclude, 'apps/**'],
   },
 });
