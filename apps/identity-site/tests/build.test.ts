@@ -578,6 +578,7 @@ describe('endpoints', () => {
   it('refuses an unknown environment and a missing store key', () => {
     expect(() => endpoints('prod', STORE_KEY)).toThrow(/COASYS_ENV/);
     expect(() => endpoints('staging', undefined)).toThrow(/COASYS_STORE_KEY/);
+    expect([development, staging, production].map((env) => env.unlistedApps)).toEqual([true, false, false]);
   });
 
   it('names the phone’s app of each environment, and no value that nobody gave', () => {

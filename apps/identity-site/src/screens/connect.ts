@@ -77,13 +77,41 @@ export class Screen {
    * name the app chose. Both stay above every screen after this call; what the app asks for is on the screen
    * with the go-ahead, whole.
    */
-  askedBy(appName: string, origin: string, asks: string, uncheckedCover = false): void {
+  askedBy(appName: string, origin: string, asks: string, uncheckedCover = false, unlisted = false): void {
     this.app = appName;
-    this.stage.above = appCard(appName, origin);
+    this.stage.above = unlisted ? appCard('Not a listed app', origin, false) : appCard(appName, origin);
     this.asks = [
       paragraph(`It asks for ${asks}.`),
       ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
     ];
+  }
+
+  /**
+   * The step before anything else for an app this site does not list: its exact address, what a yes gives away, and a
+   * tick, so that no run of clicks at one place gets through. Answers whether the person goes on.
+   */
+  unlistedApp(origin: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const sure = choices('checkbox', 'Before you continue', [
+        { value: 'known', title: 'I know this app and who runs it' },
+      ]);
+      const go = (): void => {
+        if (sure.chosen().length) return resolve(true);
+        sure.element.querySelector('input')?.focus();
+      };
+      this.stage.show(
+        'Coasys does not know this app',
+        node('p', origin, 'address host'),
+        caution(bold('Nobody at Coasys checked it.'), ' If you sign in, it can do what it asks for, in your name.'),
+        ...this.asks,
+        paragraph('Did a message or a link send you here? Then stop, unless you know it.'),
+        sure.element,
+        actions(
+          button('Continue', go, 'danger'),
+          button('Stop', () => resolve(false)),
+        ),
+      );
+    });
   }
 
   /** The screen of a request that was refused: it names nobody, because nobody was verified. */

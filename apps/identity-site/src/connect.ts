@@ -12,7 +12,7 @@ import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
 import { createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
 import { indexedDbRecordVault } from './record';
-import { type AppEntry, type RegisteredApp, staticRegistry } from './registry';
+import { type AppEntry, type RegisteredApp, openRegistry, staticRegistry } from './registry';
 import { arrive } from './screens/arrive';
 import { Screen } from './screens/connect';
 import { resumeChange } from './screens/resume';
@@ -20,7 +20,7 @@ import { ad4mExecutor } from './session';
 import { approvedHosts, lastHost, rememberHost, usedHosts } from './usedHosts';
 import { masterSigner } from './webSigner';
 
-declare const __ENDPOINTS__: { apps: Record<string, AppEntry> };
+declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boolean };
 
 const stage = Stage.ofPage();
 const screen = new Screen(stage);
@@ -56,10 +56,12 @@ async function onboard(app: RegisteredApp, again = false): Promise<void> {
 /** Another tab removed the ID: nothing here can sign any more. The app hears it from its own closed window. */
 const removed = () => screen.message('This ID was removed', 'Go back to the app and try again.');
 
+const listed = staticRegistry(__ENDPOINTS__.apps);
+
 const deps = {
   self: window,
   screen,
-  registry: staticRegistry(__ENDPOINTS__.apps),
+  registry: __ENDPOINTS__.unlistedApps ? openRegistry(listed, window.location.origin) : listed,
   signer: {
     ...signer,
     login: async (ask: LoginAsk) => {

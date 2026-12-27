@@ -12,7 +12,7 @@ import {
 } from './frame.ts';
 import type { HostList } from './hosts.ts';
 import { Stage } from './look/parts.ts';
-import { type RegisteredApp, staticRegistry } from './registry.ts';
+import { openRegistry, type RegisteredApp, staticRegistry } from './registry.ts';
 import { Screen } from './screens/connect.ts';
 import { approvedHosts } from './usedHosts.ts';
 
@@ -47,6 +47,7 @@ function setup(
     apps?: RegisteredApp[];
     hosts?: () => Promise<HostList>;
     onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+    unlistedApps?: boolean;
   } = {},
 ) {
   let listener: ((event: MessageEvent) => void) | undefined;
@@ -58,11 +59,12 @@ function setup(
   const root = document.createElement('div');
   // A form takes a submit only in a document.
   document.body.append(root);
+  const listed = staticRegistry(Object.fromEntries((opts.apps ?? [APP]).map((a) => [a.origin, a.name])));
   const stop = startFrame({
     self: self as unknown as Window,
     host: host as unknown as Window,
     screen: new Screen(new Stage(root)),
-    registry: staticRegistry(Object.fromEntries((opts.apps ?? [APP]).map((a) => [a.origin, a.name]))),
+    registry: opts.unlistedApps ? openRegistry(listed, 'https://coasys.id') : listed,
     signer: opts.signer,
     hosts: opts.hosts ?? (async () => MINE),
     approved: approvedHosts(window.localStorage),
@@ -557,6 +559,79 @@ describe('a renewal in a freshly opened popup', () => {
   });
 });
 
+describe('an app that this build does not list, where the build lets it ask', () => {
+  const LOCAL = 'http://127.0.0.1:4177';
+  const ask = (over = {}) => request({ origin: LOCAL, app: { appId: 'x', name: 'Coasys' }, ...over });
+  const tick = (root: HTMLElement) => root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+
+  it('is shown by its address before anything, also before the person gets an ID', async () => {
+    const s = signer();
+    const onboard = vi.fn(async () => {});
+    const { send, answers, settle, root } = setup({ signer: s, onboard, unlistedApps: true });
+    send(ask(), LOCAL);
+    await settle();
+    expect(root.textContent).toContain('Coasys does not know this app');
+    expect(root.textContent).toContain(LOCAL);
+    expect(root.textContent).toContain('READ on everything');
+    expect(root.querySelector('.from div b')?.textContent).toBe('Not a listed app');
+    expect(root.querySelector('.from svg')).toBeNull();
+    expect(onboard).not.toHaveBeenCalled();
+    expect(s.login).not.toHaveBeenCalled();
+    expect(answers()).toEqual([]);
+  });
+
+  it('goes on only with the tick, and signs for its real origin', async () => {
+    const s = signer();
+    const { send, answers, settle, root, press } = setup({ signer: s, unlistedApps: true });
+    send(ask(), LOCAL);
+    await settle();
+    await press('Continue');
+    expect(root.textContent).toContain('Coasys does not know this app');
+    tick(root);
+    await press('Continue');
+    expect(root.textContent).toContain('Sign in to 127.0.0.1:4177?');
+    expect(s.login).not.toHaveBeenCalled();
+    await press('Sign in');
+    expect(s.login).toHaveBeenCalledWith(expect.objectContaining({ origin: LOCAL }));
+    expect(answers()).toMatchObject([{ type: 'connected', state: 's1' }]);
+  });
+
+  it('is told no when the person stops', async () => {
+    const s = signer();
+    const { send, answers, settle, press } = setup({ signer: s, unlistedApps: true });
+    send(ask(), LOCAL);
+    await settle();
+    await press('Stop');
+    expect(answers()).toEqual([{ type: 'denied', state: 's1', reason: 'declined' }]);
+    expect(s.login).not.toHaveBeenCalled();
+  });
+
+  it('is refused when it says it is another origin', async () => {
+    const { send, answers, settle, root } = setup({ signer: signer(), unlistedApps: true });
+    send(ask({ origin: APP_ORIGIN }), LOCAL);
+    await settle();
+    expect(root.textContent).toContain('Request refused');
+    expect(answers()).toEqual([]);
+  });
+
+  it('gets no renewal for a host that nobody approved for it', async () => {
+    const s = signer();
+    const { send, answers, settle } = setup({ signer: s, unlistedApps: true });
+    send({ type: 'renew', state: 's', executor: HOST, grantId: 'g1', challenge: {} }, LOCAL);
+    await settle();
+    expect(s.renew).not.toHaveBeenCalled();
+    expect(answers()).toEqual([{ type: 'denied', state: 's', reason: 'not-approved' }]);
+  });
+
+  it('leaves a listed app without the warning', async () => {
+    const { send, settle, root } = setup({ signer: signer(), unlistedApps: true });
+    send(request());
+    await settle();
+    expect(root.textContent).toContain('Sign in to Notes?');
+    expect(root.textContent).not.toContain('does not know');
+  });
+});
+
 describe('the redirect fallback', () => {
   const query = (over: Record<string, string> = {}) =>
     '?' +
@@ -598,6 +673,25 @@ describe('the redirect fallback', () => {
     return { go, root, settle, press };
   }
   const answerIn = (url: string) => JSON.parse(new URLSearchParams(new URL(url).hash.slice(1)).get('coasys-connect')!);
+
+  it('refuses a page this build does not list, also where such a page may ask from its popup: anybody can write a link', async () => {
+    const evil = 'https://evil.example';
+    const parsed = requestFromQuery(query({ origin: evil, return: `${evil}/back` }))!;
+    const go = vi.fn();
+    const s = signer();
+    const root = document.createElement('div');
+    startFrame({
+      self: window,
+      screen: new Screen(new Stage(root)),
+      registry: openRegistry(staticRegistry({ [APP_ORIGIN]: 'Notes' }), 'https://coasys.id'),
+      signer: s,
+      redirect: { ...parsed, go },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(root.textContent).toContain('Request refused');
+    expect(go).not.toHaveBeenCalled();
+    expect(s.login).not.toHaveBeenCalled();
+  });
 
   it('reads the request from the query, and no host, name, text or icon', () => {
     const parsed = requestFromQuery(query({ host: 'https://evil.example', iconPath: 'https://evil.example/i.png' }))!;

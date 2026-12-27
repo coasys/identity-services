@@ -28,6 +28,7 @@ export default defineConfig({
       identityServices: site.identityServices,
       captchaPage: site.captchaPage,
       apps: site.apps,
+      unlistedApps: site.unlistedApps,
       nativeApp: { name: site.nativeApp.name },
     }),
   },
