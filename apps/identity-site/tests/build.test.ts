@@ -199,6 +199,22 @@ describe('dist/_headers', () => {
     expect(development.identityServices).toBe('https://dev.coasys.id');
   });
 
+  it('lets /connect of development reach a host on this computer, and no other page and no other environment', () => {
+    const own = 'http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*';
+    const sources = (dist: string, page: string) =>
+      directive(rule(dist, page)['Content-Security-Policy'], 'connect-src');
+    for (const page of ['/connect', '/connect/', '/connect/index.html']) {
+      expect(sources(developmentDist, page), page).toContain(` https: wss: ${own}`);
+      // Firefox would dial it with TLS, which it does not speak.
+      expect(rule(developmentDist, page)['Content-Security-Policy'], page).not.toContain('upgrade-insecure-requests');
+      for (const dist of [stagingDist, productionDist]) expect(sources(dist, page), page).not.toMatch(/127\.0|localhost/);
+    }
+    for (const page of ['/', '/create', '/restore', '/link', '/d', '/me']) {
+      expect(sources(developmentDist, page), page).not.toMatch(/127\.0|localhost/);
+      expect(rule(developmentDist, page)['Content-Security-Policy'], page).toContain('upgrade-insecure-requests');
+    }
+  });
+
   it('lets /connect reach any executor over https and wss, and no other route', () => {
     expect(directive(rule(productionDist, '/connect')['Content-Security-Policy'], 'connect-src')).toMatch(
       / https: wss:/,

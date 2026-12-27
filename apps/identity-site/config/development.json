@@ -11,6 +11,7 @@
   "store": "https://store-dev.coasys.app",
   "apps": { "https://dev.coasys.app": "Coasys" },
   "unlistedApps": true,
+  "connectExtra": ["http://127.0.0.1:*", "ws://127.0.0.1:*", "http://localhost:*", "ws://localhost:*"],
   "pagesProject": "coasys-id",
   "pagesBranch": "development"
 }

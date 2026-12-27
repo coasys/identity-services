@@ -22,7 +22,10 @@ export interface SiteEndpoints {
   captchaPage: string;
   /** The phone's Coasys app, for the files that let it take `/email/done`. */
   nativeApp: NativeApp;
-  /** Extra `connect-src` sources a local test build needs; empty in production and staging. */
+  /**
+   * Extra `connect-src` sources of `/connect`: a host on the person's own computer (`development`) and the programs of a
+   * local test (`e2e`). Empty in production and staging.
+   */
   connectExtra: string[];
 }
 
@@ -75,7 +78,9 @@ function rule(path: string, e: SiteEndpoints, route: Route): Rule {
     "require-trusted-types-for 'script'",
     "trusted-types 'none'",
     // A local test build is served over http: the policy would upgrade its own fetches.
-    ...(local ? [] : ['upgrade-insecure-requests']),
+    // Firefox does the same to a host on the person's own computer. `connect-src` names every source of this page, and none
+    // of them is plain but this computer.
+    ...(local || (route === 'connect' && e.connectExtra.length) ? [] : ['upgrade-insecure-requests']),
   ].join('; ');
   const headers: Record<string, string> = {
     'Content-Security-Policy': csp,
