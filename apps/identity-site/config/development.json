@@ -10,6 +10,7 @@
   "identityServices": "https://dev.coasys.id",
   "store": "https://store-dev.coasys.app",
   "apps": { "https://dev.coasys.app": "Coasys" },
+  "unlistedApps": true,
   "pagesProject": "coasys-id",
   "pagesBranch": "development"
 }

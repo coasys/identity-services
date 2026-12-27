@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const ENVS = ['production', 'staging', 'development', 'e2e'];
+/** Where an app that `apps` does not list may ask, after a warning. Never where people keep a real identity. */
+const UNLISTED_APPS_IN = ['development', 'e2e'];
 
 /**
  * The endpoints this build serves: `config/<COASYS_ENV>.json`, `staging` when unset (a developer's
@@ -22,12 +24,16 @@ export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = 
   const result = {
     connectExtra: [],
     apps: {},
+    unlistedApps: false,
     ...file,
     ...live,
     env,
     storeKey: live.storeKey ?? file.storeKey ?? storeKey,
   };
   result.identityServices ??= result.authDomain;
+  if (result.unlistedApps && !UNLISTED_APPS_IN.includes(env)) {
+    throw new Error(`unlistedApps is only for ${UNLISTED_APPS_IN.join(' and ')}`);
+  }
   const { origin } = new URL(result.captchaPage);
   if (origin !== result.captchaPage || origin === result.authDomain) {
     throw new Error("captchaPage must be an exact origin that is not the site's own");

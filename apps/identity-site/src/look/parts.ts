@@ -205,12 +205,15 @@ export function step(at: number, of: number, name: string): HTMLElement {
 }
 
 /** The app that sent the person here: the name this site's list gives it, and the origin the browser reported. */
-export function appCard(name: string, origin: string): HTMLElement {
+export function appCard(name: string, origin: string, ours = true): HTMLElement {
   const card = node('div', '', 'from');
   const mark = node('span', '', 'mark');
-  mark.append(
-    svg('svg', { viewBox: '0 0 61 60', 'aria-hidden': 'true' }, svg('path', { d: LOGO, fill: 'currentColor' })),
-  );
+  // Our mark beside a page that nobody here checked would vouch for it.
+  if (ours)
+    mark.append(
+      svg('svg', { viewBox: '0 0 61 60', 'aria-hidden': 'true' }, svg('path', { d: LOGO, fill: 'currentColor' })),
+    );
+  else mark.append(node('b', '?'));
   const text = node('div');
   text.append(node('b', name), node('small', origin));
   card.append(mark, text);

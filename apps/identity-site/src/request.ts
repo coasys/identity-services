@@ -2,7 +2,7 @@ import type { CapabilityInput } from '@coasys/ad4m';
 
 /**
  * What the page takes from an app's request, by message or by query. It holds nothing that a person reads as a fact:
- * the app's name comes from this build's list (`registry.ts`), and `host` is only a suggestion of a listed app's
+ * the app's name comes from this build's list (`registry.ts`) or is its address, and `host` is only a suggestion of a listed app's
  * message, never of a query. The app's own name, description and icon are left out here.
  */
 export interface SiteRequest {
@@ -19,6 +19,8 @@ export type DeniedCode =
   | 'no-capabilities'
   | 'no-signer'
   | 'no-identity'
+  /** The person stopped at an app this site does not list. */
+  | 'declined'
   /** Another page covers this window. */
   | 'covered'
   /** The host does not know the person, and this browser cannot add it. */

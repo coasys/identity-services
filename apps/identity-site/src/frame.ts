@@ -185,7 +185,7 @@ function namedHost(host: string | undefined): string | undefined {
 
 /**
  * The Connect page, a top-level popup of the app. It answers an app only at the origin the registry
- * lists and the browser reported for the message; everything else is refused without an answer.
+ * knows and the browser reported for the message; everything else is refused without an answer.
  */
 export function startFrame(deps: FrameDeps): () => void {
   const { screen } = deps;
@@ -275,7 +275,8 @@ export function startFrame(deps: FrameDeps): () => void {
    */
   async function answer(request: SiteRequest, origin: string, reply: Reply): Promise<void> {
     const app = deps.registry(origin);
-    if (!app || originOf(request.origin) !== origin) {
+    // A link anybody can write must not start a sign-in for a page nobody listed: such an app needs its own popup.
+    if (!app || originOf(request.origin) !== origin || (app.unlisted && deps.redirect)) {
       return screen.refused();
     }
     const capabilities = cleanCapabilities(request.capabilities);
@@ -283,7 +284,11 @@ export function startFrame(deps: FrameDeps): () => void {
     const asks = describeCapabilities(capabilities);
     if (capabilities.length > MAX_CAPABILITIES || asks.length > MAX_ASKS)
       return reply({ type: 'denied', state: request.state, reason: 'failed' });
-    screen.askedBy(app.name, origin, asks, !visible);
+    screen.askedBy(app.name, origin, asks, !visible, app.unlisted);
+    if (app.unlisted && !(await screen.unlistedApp(origin))) {
+      reply({ type: 'denied', state: request.state, reason: 'declined' });
+      return screen.message('You did not sign in', 'You can close this window.');
+    }
     try {
       await connect(request, app, origin, capabilities, reply);
     } catch (failure) {
