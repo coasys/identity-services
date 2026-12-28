@@ -351,6 +351,38 @@ describe('the sealed master key', () => {
     }
   });
 
+  it('forgets the old slot on the next page load when forget fails once after a save', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
+      const old = { ...plugin.stashes.get('scid-a')! };
+      let fails = 1;
+      const forget = plugin.forget.bind(plugin);
+      plugin.forget = async (options) => {
+        if (fails > 0 && options.slot === 'scid-a') {
+          fails -= 1;
+          throw new Error('keystore busy');
+        }
+        return forget(options);
+      };
+      await sealMaster(indexedDbMasterVault, 'scid-b', key(2), { replace: true, now: 2 });
+      expect(plugin.stashes.has('scid-b')).toBe(true);
+      expect(plugin.stashes.has('scid-a')).toBe(true);
+      await indexedDbMasterVault.load();
+      expect(plugin.stashes.has('scid-a')).toBe(false);
+      expect(plugin.stashes.has('scid-a#meta')).toBe(false);
+      await expect(plugin.open({ slot: 'scid-a', iv: old.iv, data: old.data })).rejects.toThrow();
+      expect(plugin.stashes.has('scid-b')).toBe(true);
+      expect((await indexedDbMasterVault.load())?.scid).toBe('scid-b');
+    } finally {
+      plugin.forget = async () => undefined;
+      await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);
+      usePlugin(undefined);
+    }
+  });
+
   it('forgets the previous identity when keepNext replaces it with a different one', async () => {
     installIndexedDb();
     const plugin = echoingPlugin();
