@@ -469,7 +469,7 @@ describe('the Connect frame', () => {
       expect(f.root.querySelector('input')).toBeNull();
       await f.press('Add another node');
       if (canAdd) expect(f.root.querySelector('input')?.value).toBe('');
-      else expect(f.root.querySelector('img')?.alt).toContain('/me#add-node');
+      else expect(f.root.querySelector('img')?.alt).toContain('/connect#add');
       expect(f.host()).toBeUndefined();
     });
 

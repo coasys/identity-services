@@ -19,7 +19,7 @@ it('does not offer a linked browser a join form', async () => {
 });
 
 it('does not take an address or consent from the QR URL', async () => {
-  history.replaceState(null, '', '/me?host=evil.example#add-node');
+  history.replaceState(null, '', '/connect?host=evil.example#add');
   try {
     const root = await open(true);
     const input = root.querySelector('input')!;
@@ -27,6 +27,7 @@ it('does not take an address or consent from the QR URL', async () => {
     input.value = 'home.example';
     root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(root.textContent).toContain('https://home.example');
+    expect(root.textContent).toContain('can’t check that no other page covers');
     expect(root.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
   } finally {
     history.replaceState(null, '', '/');

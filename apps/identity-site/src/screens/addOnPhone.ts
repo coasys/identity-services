@@ -35,7 +35,7 @@ export async function addOnPhone(stage: Stage, vault: MasterVault, record: Phone
         return enter('Enter a secure address, like home.example.');
       }
       submitted = true;
-      if (!(await screen.newHost(address, true))) return enter();
+      if (!(await screen.newHost(address, true, !visible))) return enter();
       stage.show('One moment', paragraph(`Adding the ${NODE}…`));
       try {
         if ((await vault.load())?.scid !== scid || (visible && !(await visible()))) {

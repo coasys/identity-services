@@ -253,7 +253,7 @@ test('a linked computer refreshes its list after the phone adds a node', async (
   await shot(early.popup, '24-sign-in-computer-new-host');
   const { size, data } = await picture(early.popup);
   const target = decodeQR({ width: size, height: size, data });
-  expect(target).toBe(SITE + '/me#add-node');
+  expect(target).toBe(SITE + '/connect#add');
   expect(await log()).toHaveLength(before);
 
   const linked = await computer.newPage();

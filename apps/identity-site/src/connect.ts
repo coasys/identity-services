@@ -2,6 +2,7 @@ import './look/tokens.css';
 import './look/base.css';
 import './look/flow.css';
 
+import { ADD_ROUTE } from './addRoute';
 import { indexedDbBrowserKeyVault } from './browserKey';
 import { browserSigner, pageSigner } from './browserSigner';
 import { offersIdentityPages } from './device';
@@ -88,4 +89,10 @@ const nobody = () => screen.message('Open this from an app', 'Go back to the app
 if (window.top !== window) nobody();
 else if (window.opener) startFrame({ ...deps, host: window.opener as Window });
 else if (redirect) startFrame({ ...deps, redirect: { ...redirect, go: (url) => window.location.assign(url) } });
-else nobody();
+else if (location.hash === new URL(ADD_ROUTE, location.origin).hash && !location.search) {
+  // Only /connect can reach an executor. Never take a destination from the QR.
+  await followRemoval();
+  await resumeChange(stage, words);
+  const { addOnPhone } = await import('./screens/addOnPhone');
+  await addOnPhone(stage, indexedDbMasterVault, record, store);
+} else nobody();

@@ -169,7 +169,7 @@ export class Screen {
       }, 'main');
     }
     if (!picker.hasLocal) {
-      parts.push(node('p', `Want to run a ${NODE} on your computer? Get Coasys Browser.`, 'node-tip'));
+      parts.push(node('p', `Want to run a ${NODE} on your computer? Get Coasys Browser.`, 'local-tip'));
     }
     this.stage.show(
       'Where is your AD4M running?',
@@ -195,7 +195,7 @@ export class Screen {
    * The step before a host that is not in the person's list: its whole address, what it means, and a tick, so that no
    * run of clicks at one place gets through. Answers whether the person goes on.
    */
-  newHost(host: string, canAdd: boolean): Promise<boolean> {
+  newHost(host: string, canAdd: boolean, uncheckedCover = false): Promise<boolean> {
     return new Promise((resolve) => {
       const sure = choices('checkbox', 'Before you continue', [
         { value: 'known', title: 'I know this address and who runs it' },
@@ -211,6 +211,7 @@ export class Screen {
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
           : caution(`Only your phone can add a ${NODE}. If you continue, this ${NODE} can see your ID.`),
         paragraph('Did an app or a link send you to this address? Then stop, unless you know it.'),
+        ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
         sure.element,
         actions(
           button(canAdd ? `Add this ${NODE}` : 'Continue', go, 'danger'),

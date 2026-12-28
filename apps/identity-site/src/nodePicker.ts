@@ -1,3 +1,4 @@
+import { ADD_ROUTE } from './addRoute';
 import './nodePicker.css';
 import type { HostOption } from './hosts';
 import { hostUrl } from './hostUrl';
@@ -50,7 +51,7 @@ export function nodePicker(options: HostOption[], phone: boolean, named?: string
 
 /** A public page only. No app, address, request data, or authorization travels in the code. */
 export function addCode(): HTMLImageElement {
-  const url = location.origin + '/me#add-node';
+  const url = location.origin + ADD_ROUTE;
   const code = node('img', '', 'qr add-code');
   code.alt = `Open ${url} on your phone`;
   code.src = qrDataUri(url);

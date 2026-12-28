@@ -43,7 +43,7 @@
   margin: 0 auto 16px;
 }
 
-.flow .node-tip {
+.flow .local-tip {
   font-size: 15px;
   color: var(--muted);
 }

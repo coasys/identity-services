@@ -16,20 +16,16 @@ declare const __ENDPOINTS__: { apps: Record<string, AppEntry> };
 addEventListener('pageshow', (event) => event.persisted && location.reload());
 
 // `/me#remove` leads straight to the removal, also from this page, and past a key change that cannot be finished.
-const adding = window.location.hash === '#add-node';
 const removing = window.location.hash === '#remove';
-if (removing || adding) history.replaceState(null, '', window.location.pathname);
-window.addEventListener('hashchange', () => ['#remove', '#add-node'].includes(window.location.hash) && window.location.reload());
+if (removing) history.replaceState(null, '', window.location.pathname);
+window.addEventListener('hashchange', () => window.location.hash === '#remove' && window.location.reload());
 
 if ((await holds({ master: kept.vault, linked: kept.linked })) === 'nothing') location.replace('/');
 else {
   await followRemoval();
   const stage = Stage.ofPage();
   if (!removing) await resumeChange(stage, words);
-  if (adding) {
-    const { addOnPhone } = await import('./screens/addOnPhone');
-    await addOnPhone(stage, kept.vault, record, store);
-  } else await runMePage({
+  await runMePage({
     ...kept,
     stage,
     store,
