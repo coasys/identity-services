@@ -206,18 +206,26 @@ export const indexedDbMasterVault: MasterVault = {
         keepNext: async (settled) => {
           let kept = false;
           let current: SealedMaster | undefined;
+          let previous: SealedMaster | undefined;
           await run<void>('readwrite', (s) => {
-            const found = s.get(NEXT) as IDBRequest<SealedNext | undefined>;
-            found.onsuccess = () => {
-              if (!found.result || !sameSeal(found.result, settled)) return;
-              kept = true;
-              const { pending: _done, ...sealed } = found.result;
-              current = sealed;
-              s.put(sealed, SLOT);
-              s.delete(NEXT);
+            const prevReq = s.get(SLOT) as IDBRequest<SealedMaster | undefined>;
+            prevReq.onsuccess = () => {
+              previous = prevReq.result ?? undefined;
+              const found = s.get(NEXT) as IDBRequest<SealedNext | undefined>;
+              found.onsuccess = () => {
+                if (!found.result || !sameSeal(found.result, settled)) return;
+                kept = true;
+                const { pending: _done, ...sealed } = found.result;
+                current = sealed;
+                s.put(sealed, SLOT);
+                s.delete(NEXT);
+              };
             };
           });
-          if (kept && current) await remember(current);
+          if (kept && current) {
+            await forgetReplaced(previous, current);
+            await remember(current);
+          }
           return kept;
         },
         dropNext: (refused) =>
