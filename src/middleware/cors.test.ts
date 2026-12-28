@@ -5,6 +5,7 @@ import type { AppEnv } from '../env';
 import { corsForListedOrigins, corsOrigins } from './cors';
 
 const APP = 'https://coasys-id.invalid';
+const IOS = 'capacitor://coasys-id.invalid';
 
 function app() {
   const a = new Hono<AppEnv>();
@@ -18,8 +19,25 @@ const call = (method: string, origin: string | undefined, list: string | undefin
 
 describe('corsOrigins', () => {
   it('keeps exact https origins and drops everything else', () => {
-    expect(corsOrigins(`${APP}, https://dev.coasys.id`)).toEqual([APP, 'https://dev.coasys.id']);
-    for (const bad of ['*', 'https://*.coasys.id', 'http://localhost', 'https://localhost:8443', 'https://a.b/path', 'https://u@a.b', 'localhost', '']) {
+    expect(corsOrigins(`${APP}, https://dev.coasys.id, ${IOS}`)).toEqual([APP, 'https://dev.coasys.id', IOS]);
+    for (const bad of [
+      '*',
+      'https://*.coasys.id',
+      'http://localhost',
+      'https://localhost',
+      'https://app.localhost',
+      'capacitor://localhost',
+      'capacitor://*',
+      'capacitor://a.b/path',
+      'capacitor://a.b:80',
+      'capacitor://A.B',
+      'ionic://coasys-id.invalid',
+      'https://localhost:8443',
+      'https://a.b/path',
+      'https://u@a.b',
+      'localhost',
+      '',
+    ]) {
       expect(corsOrigins(bad), bad).toEqual([]);
     }
     expect(corsOrigins(undefined)).toEqual([]);
@@ -35,8 +53,14 @@ describe('corsForListedOrigins', () => {
     expect(res.headers.get('Access-Control-Allow-Credentials')).toBeNull();
   });
 
-  it('gives no header to an origin that is not listed, https://localhost included', async () => {
-    for (const origin of ['https://localhost', 'https://evil.example', 'http://localhost', APP + '.evil']) {
+  it('answers the iOS app origin with itself when it is listed', async () => {
+    const res = await call('POST', IOS, `${APP},${IOS}`);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(IOS);
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBeNull();
+  });
+
+  it('gives no header to an origin that is not listed, localhost included', async () => {
+    for (const origin of ['https://localhost', 'capacitor://localhost', 'https://evil.example', 'http://localhost', APP + '.evil', 'capacitor://other.invalid']) {
       const res = await call('POST', origin, APP);
       expect(res.headers.get('Access-Control-Allow-Origin'), origin).toBeNull();
     }
@@ -69,6 +93,8 @@ describe('the Worker', () => {
     const listed = await SELF.fetch('http://localhost/api/vouch/key', { headers: { Origin: APP } });
     expect(listed.headers.get('Access-Control-Allow-Origin')).toBe(APP);
     expect(listed.headers.get('Access-Control-Allow-Credentials')).toBeNull();
+    const ios = await SELF.fetch('http://localhost/api/vouch/key', { headers: { Origin: IOS } });
+    expect(ios.headers.get('Access-Control-Allow-Origin')).toBe(IOS);
     const local = await SELF.fetch('http://localhost/api/vouch/key', { headers: { Origin: 'https://localhost' } });
     expect(local.headers.get('Access-Control-Allow-Origin')).toBeNull();
     expect(local.headers.get('Access-Control-Allow-Credentials')).toBeNull();
