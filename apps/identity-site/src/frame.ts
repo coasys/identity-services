@@ -119,6 +119,11 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 /** A name of a domain, a pointer or an action: an identifier or an address, with no room for a sentence. */
 const isNameText = (v: unknown): v is string => typeof v === 'string' && /^[\w.:/*-]{1,200}$/.test(v);
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isNameText);
+/**
+ * A domain is a name, or `artificial intelligence`: the one domain of AD4M with a space in it, let through by its
+ * whole text only.
+ */
+const isDomain = (v: unknown): v is string => v === 'artificial intelligence' || isNameText(v);
 
 /**
  * The capabilities as the statement signs them: only the known members, so the bytes the executor
@@ -129,7 +134,7 @@ export function cleanCapabilities(value: unknown): CapabilityInput[] | undefined
   if (!Array.isArray(value) || !value.length) return undefined;
   const clean: CapabilityInput[] = [];
   for (const c of value as { with?: { domain?: unknown; pointers?: unknown }; can?: unknown }[]) {
-    if (!isNameText(c?.with?.domain) || !isTexts(c.with.pointers) || !isTexts(c.can)) return undefined;
+    if (!isDomain(c?.with?.domain) || !isTexts(c.with.pointers) || !isTexts(c.can)) return undefined;
     clean.push({ with: { domain: c.with.domain, pointers: [...c.with.pointers] }, can: [...c.can] });
   }
   return clean;
