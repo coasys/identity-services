@@ -11,11 +11,11 @@ it('shows the loopback address and when this browser last used it', () => {
   expect(view.chosen()).toEqual([local.url]);
 });
 
-it('shows a remote machine alone, without selecting it if suggested', () => {
+it('preselects the saved machine named by the app', () => {
   const view = nodePicker([remote], false, remote.url);
   expect(view.element.textContent).toContain('On another machine');
   expect(view.element.textContent).toContain('The app suggests');
-  expect(view.chosen()).toEqual([]);
+  expect(view.chosen()).toEqual([remote.url]);
 });
 
 it('puts a remote machine first on the phone but keeps desktop recency order', () => {

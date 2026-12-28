@@ -268,15 +268,15 @@ describe('the Connect frame', () => {
       expect(f.host()).toBe('https://garden.example');
     });
 
-    it('never selects a suggestion automatically, even from the saved list', async () => {
+    it('picks the host the app names when it is the person’s own, and offers the others too', async () => {
       const f = await open({ options: [option('garden'), option('host')], canAdd: false }, {});
       const radios = [...f.root.querySelectorAll<HTMLInputElement>('input[type=radio]')];
       expect(radios.map((r) => [r.value, r.checked])).toEqual([
-        ['https://garden.example', true],
-        [HOST, false],
+        ['https://garden.example', false],
+        [HOST, true],
       ]);
       await f.press('Sign in');
-      expect(f.host()).toBe('https://garden.example');
+      expect(f.host()).toBe(HOST);
     });
 
     describe('a host the app names and the person approved for it before', () => {
@@ -292,13 +292,9 @@ describe('the Connect frame', () => {
         return { s, f };
       };
 
-      it('still asks the person to choose after prior approval', async () => {
+      it('signs in at once, with no host to pick', async () => {
         const { s, f } = await named();
-        expect(s.login).not.toHaveBeenCalled();
-        const suggested = f.root.querySelector<HTMLInputElement>(`input[value="${HOST}"]`)!;
-        expect(suggested.checked).toBe(false);
-        suggested.click();
-        await f.click();
+        expect(f.root.querySelector('input[type=radio]')).toBeNull();
         expect(s.login).toHaveBeenCalledOnce();
         expect(s.login.mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false });
         expect(f.answers()).toMatchObject([{ type: 'connected', state: 's1', executor: HOST }]);
@@ -319,17 +315,13 @@ describe('the Connect frame', () => {
         expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
       });
 
-      it('still asks for a subset of the capabilities it was approved for', async () => {
+      it('signs in at once for a subset of the capabilities it was approved for', async () => {
         const kept = [...CAPS, { with: { domain: 'perspective', pointers: ['p1', 'p2'] }, can: ['READ', 'UPDATE'] }];
         const { s, f } = await named({
           kept,
           asks: [{ with: { domain: 'perspective', pointers: ['p2', 'p1'] }, can: ['UPDATE', 'READ'] }],
         });
-        expect(s.login).not.toHaveBeenCalled();
-        const suggested = f.root.querySelector<HTMLInputElement>(`input[value="${HOST}"]`)!;
-        expect(suggested.checked).toBe(false);
-        suggested.click();
-        await f.click();
+        expect(f.root.querySelector('input[type=radio]')).toBeNull();
         expect(s.login).toHaveBeenCalledOnce();
       });
 
@@ -361,24 +353,68 @@ describe('the Connect frame', () => {
         expect(s.renew).toHaveBeenCalledOnce();
       });
 
+      it('shows the picker with a note that names the host when it did not answer', async () => {
+        let calls = 0;
+        const { s, f } = await named({
+          login: async (ask) => {
+            if (calls++ === 0) throw new Error('offline');
+            return { executor: ask.host, code: 'c1', did: 'did:scid:coasys:1:abc' };
+          },
+        });
+        expect(s.login).toHaveBeenCalledOnce();
+        expect(f.answers()).toEqual([]);
+        expect(f.root.textContent).toContain('Couldn’t sign in at host.example.');
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+        await f.press('Sign in');
+        expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+      });
+
+      it('denies, with no picker, when the window is covered', async () => {
+        approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
+        const s = signer();
+        const f = setup({ signer: s, hosts: async () => list, visible: async () => false });
+        f.send(request());
+        await f.settle();
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.answers()).toEqual([{ type: 'denied', state: 's1', reason: 'covered' }]);
+      });
+
+      it('shows the picker without that note when the host only lost the key', async () => {
+        const { f } = await named({
+          login: async () => {
+            throw new HostIsNew();
+          },
+        });
+        expect(f.root.textContent).not.toContain('Couldn’t sign in at');
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+      });
+
+      it('shows the picker when the host lost the person’s key', async () => {
+        let calls = 0;
+        const { s, f } = await named({
+          login: async (ask) => {
+            if (calls++ === 0) throw new HostIsNew();
+            return { executor: ask.host, code: 'c1', did: 'did:scid:coasys:1:abc' };
+          },
+        });
+        expect(s.login).toHaveBeenCalledOnce();
+        expect(f.answers()).toEqual([]);
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+        await f.press('Sign in');
+        expect(s.login).toHaveBeenCalledTimes(2);
+        expect(f.answers()).toMatchObject([{ type: 'connected', executor: HOST }]);
+      });
+
       it('cannot add a device from a linked browser even if the server lost its key', async () => {
-        const { s, f } = await named({ login: async () => { throw new HostIsNew(); } });
+        const { s, f } = await named({
+          approvedFor: 'https://other.example',
+          login: async () => { throw new HostIsNew(); },
+        });
         expect(s.login).not.toHaveBeenCalled();
         await f.click();
         expect(s.login).toHaveBeenCalledOnce();
         expect(s.login.mock.calls[0][0].mayAdd).toBe(false);
         expect(f.root.querySelector('input[type=checkbox]')).toBeNull();
-      });
-
-      it('does not sign from a covered window after previous approval', async () => {
-        approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
-        const s = signer();
-        const f = setup({ signer: s, visible: async () => false });
-        f.send(request());
-        await f.settle();
-        await f.click();
-        expect(s.login).not.toHaveBeenCalled();
-        expect(f.answers()).toMatchObject([{ type: 'denied', reason: 'covered' }]);
       });
     });
 

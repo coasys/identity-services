@@ -19,7 +19,7 @@ function lastUse(ms?: number): string {
 export function nodePicker(options: HostOption[], phone: boolean, named?: string) {
   const own = options.map((option) => ({ ...option, url: hostUrl(option.url) }));
   if (phone) own.sort((a, b) => Number(a.onlyThere) - Number(b.onlyThere));
-  const first = own.find(({ url }) => url !== named);
+  const first = own.find(({ url }) => url === named) ?? own[0];
   const cards = own.map((option) => ({
     value: option.url,
     title: option.name,

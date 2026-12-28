@@ -50,7 +50,7 @@ export function covers(kept: CapabilityInput[], asked: CapabilityInput[]): boole
 
 /**
  * The hosts the person signed in to for an app in this browser, by the app's origin, with the capabilities they signed
- * for there. A renewal needs only the host (`has`). The stored capability set can be compared
+ * for there. A renewal needs only the host (`has`); the picker is skipped only for capabilities the last consent held
  * (`allows`). An entry of the old format, a bare host, counts for `has` and never for `allows`.
  */
 export function approvedHosts(storage: Storage | undefined) {

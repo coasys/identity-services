@@ -104,7 +104,7 @@ export interface FrameDeps {
    * when the browser holds a key. `again`: the key that is here no longer counts. Absent: the signer says so.
    */
   onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
-  /** The hosts previously approved by this browser for renewals. */
+  /** Prior consent for renewals and capability-checked reloads. */
   approved?: {
     has(origin: string, host: string): boolean;
     allows(origin: string, host: string, capabilities: CapabilityInput[]): boolean;
@@ -234,13 +234,16 @@ export function startFrame(deps: FrameDeps): () => void {
     const asked = namedHost(ask.request.host);
     let list = await hostsOf(ask.app);
     let note: string | undefined;
-    // Login requires a choice even after a previous approval. Renewals are separate.
+    // Only the initial list can authorize a silent reload. A refresh is an explicit choice.
+    let initial = true;
     while (list) {
       const hosts: HostList = list;
       const own = hosts.options.some((option) => namedHost(option.url) === asked);
       // A redirect link is anybody’s. Never show a foreign address from it.
       const named = deps.redirect && !own ? undefined : asked;
-      const host = await new Promise<string | undefined>((resolve, reject) =>
+      const approved = initial && own && named && deps.approved?.allows(ask.origin, named, ask.capabilities);
+      initial = false;
+      const host = approved ? named : await new Promise<string | undefined>((resolve, reject) =>
         screen.pick(hosts, resolve, {
           named,
           note,
@@ -271,6 +274,10 @@ export function startFrame(deps: FrameDeps): () => void {
         try {
           return await deps.signer!.login({ ...ask, host, mayAdd, nowSeconds: Math.floor(now() / 1000) });
         } catch (failure) {
+          if (approved && !(failure instanceof NeedsLink)) {
+            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}.`;
+            break;
+          }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd || !hosts.canAdd) throw failure;
           if (!(await screen.newHost(host, hosts.canAdd))) break;
