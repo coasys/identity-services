@@ -18,3 +18,10 @@ fun webViewMajor(versionName: String?): Int {
     val head = versionName.takeWhile { it.isDigit() }
     return head.toIntOrNull() ?: 0
 }
+
+/**
+ * Whether a key may be made with `setUnlockedDeviceRequired(true)`. Only from Android 15 (API 35): Android 12 to 14
+ * delete all such keys when the secure lock screen is removed (documented bug), and here the key is the only copy next
+ * to the 12 words. Below 35 the key works while the phone is locked.
+ */
+fun unlockedDeviceRequired(sdk: Int): Boolean = sdk >= 35

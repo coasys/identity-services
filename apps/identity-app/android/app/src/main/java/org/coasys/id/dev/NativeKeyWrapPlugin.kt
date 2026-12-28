@@ -282,11 +282,10 @@ class NativeKeyWrapPlugin : Plugin() {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
-        // The key works only while the phone is unlocked. API 28 and newer. There is no biometric prompt.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            builder.setUnlockedDeviceRequired(true)
-            if (strongBox) builder.setIsStrongBoxBacked(true)
-        }
+        // The key works only while the phone is unlocked. Android 15 and newer only: before that, removing the lock
+        // screen deleted such keys (see `unlockedDeviceRequired`). There is no biometric prompt.
+        if (unlockedDeviceRequired(Build.VERSION.SDK_INT)) builder.setUnlockedDeviceRequired(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && strongBox) builder.setIsStrongBoxBacked(true)
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(builder.build())
         return generator.generateKey()
