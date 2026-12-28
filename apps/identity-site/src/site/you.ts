@@ -103,7 +103,7 @@ export class You {
     }
     this.stages[0].slots.querySelector('.add')?.remove();
     await this.drain();
-    say('Every device is gone. Your 12 words are on paper.');
+    say('Every device is gone. Your recovery phrase is on paper.');
     this.busy = false;
   }
 
@@ -394,7 +394,7 @@ export class You {
     this.stages.forEach(({ root }) => root.classList.add('drained'));
     await Promise.all(this.stages.map(({ full }) => play(full, empty, { duration: 620, easing: 'ease-in-out' })));
     this.back.hidden = false;
-    this.act.textContent = 'Use my 12 words';
+    this.act.textContent = 'Restore my ID';
   }
 
   /** Draws the line of each key that counts, in every drawing of you, and the devices in AD4M. */

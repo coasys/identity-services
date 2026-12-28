@@ -155,7 +155,7 @@ describe('the invite page', () => {
     w.tick();
     await w.page.press('Add this host');
     await w.page.sees('This host still has an earlier entry for you. Try again in a few minutes.');
-    expect(w.page.text()).toContain('Could not add this host');
+    expect(w.page.text()).toContain('Couldn’t add this host');
     expect(w.page.text()).not.toContain('This host is already one of your devices.');
     expect(w.page.text()).toContain('Try again');
   });
@@ -306,7 +306,7 @@ describe('the invite page', () => {
     await w.page.sees('Add a new host?');
     w.tick();
     await w.page.press('Add this host');
-    await w.page.sees('Could not add this host');
+    await w.page.sees('Couldn’t add this host');
     expect(w.page.text()).toContain('Something went wrong. Try again.');
     expect(w.page.text()).not.toContain('disco');
     await w.page.press('Try again');
@@ -316,13 +316,13 @@ describe('the invite page', () => {
   it('shows the reason of a join that the host did not finish', async () => {
     const w = await open('phone', {
       join: async () => {
-        throw new HostJoinError('The host did not answer in time.');
+        throw new HostJoinError('The host didn’t answer in time. Try again.');
       },
     });
     await w.page.sees('Add a new host?');
     w.tick();
     await w.page.press('Add this host');
-    await w.page.sees('The host did not answer in time.');
+    await w.page.sees('The host didn’t answer in time. Try again.');
   });
 
   it('shows no Back button when the build lists no Coasys app', async () => {

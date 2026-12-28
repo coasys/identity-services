@@ -35,14 +35,14 @@ test('a listed app is shown by the build’s name; with no identity here the per
   await expect(connect.getByText('Page-chosen name')).toHaveCount(0);
   await expect(connect.getByRole('button', { name: 'Create my ID' })).toBeVisible();
   await connect.getByRole('button', { name: 'I already have one' }).click();
-  await expect(connect.getByLabel('12 words')).toBeVisible();
+  await expect(connect.getByLabel('Recovery phrase')).toBeVisible();
   // The app is told nothing meanwhile, so it keeps the window open.
   expect((await log(page)).filter((m) => m.data.type !== 'ready')).toEqual([]);
 });
 
 test('an app that is not on the list gets no answer', async ({ page }) => {
   const connect = await openApp(page, STRANGER_ORIGIN);
-  await expect(connect.getByText('Request refused')).toBeVisible();
+  await expect(connect.getByText('Can’t sign in here')).toBeVisible();
   expect((await log(page)).filter((m) => m.data.type !== 'ready')).toEqual([]);
   // Nor when it says that it is the listed one.
   await page.evaluate(
@@ -50,7 +50,7 @@ test('an app that is not on the list gets no answer', async ({ page }) => {
     APP_ORIGIN,
   );
   await page.waitForTimeout(300);
-  await expect(connect.getByText('Request refused')).toBeVisible();
+  await expect(connect.getByText('Can’t sign in here')).toBeVisible();
   expect((await log(page)).filter((m) => m.data.type !== 'ready')).toEqual([]);
 });
 
@@ -121,5 +121,5 @@ test('the create and restore pages load and start their first step', async ({ pa
   await page.goto(`${SITE}/create`);
   await expect(page.getByText('What’s your email?')).toBeVisible();
   await page.goto(`${SITE}/restore`);
-  await expect(page.getByText('Type your 12 words')).toBeVisible();
+  await expect(page.getByText('Enter your recovery phrase')).toBeVisible();
 });

@@ -50,7 +50,7 @@ const press = async (page: Page, name: string) => {
 test('a visitor reads the home page and goes on to create on the phone', async ({ page }) => {
   await page.goto(`${SITE}/`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('You own your identity.');
-  await expect(page.getByRole('link', { name: 'I have one' })).toHaveAttribute('href', '/restore');
+  await expect(page.getByRole('link', { name: 'Restore', exact: true })).toHaveAttribute('href', '/restore');
   await expect(page.getByRole('link', { name: 'Built by Coasys' })).toHaveAttribute('href', 'https://coasys.org');
   await expect(page.getByRole('link', { name: 'How it works' }).first()).toHaveAttribute('href', '/how-it-works');
   await page.getByRole('link', { name: 'Create my ID' }).click();
@@ -124,17 +124,17 @@ test('devices are cut off and added by keyboard, and every drawing and the list 
   expect(problems).toEqual([]);
 });
 
-test('everything is lost, and the 12 words bring you back', async ({ page }) => {
+test('everything is lost, and the recovery phrase restores the ID', async ({ page }) => {
   await still(page);
   await page.goto(`${SITE}/`);
   await press(page, 'Lose everything');
   await expect(page.locator('#lose')).toHaveClass(/drained/);
   await expect(keys(page)).toHaveCount(0);
   await expect(devices(page)).toHaveCount(0);
-  await page.locator('#lose').getByRole('button', { name: 'Use my 12 words' }).click();
+  await page.locator('#lose').getByRole('button', { name: 'Restore my ID' }).click();
   await expect(page.locator('#lose')).not.toHaveClass(/drained/);
   await expect(devices(page)).toHaveText(['phone, counts as you']);
-  await expect(lines(page).nth(3)).toHaveText('Came back with 12 words, signed by you');
+  await expect(lines(page).nth(3)).toHaveText('Restored with recovery phrase, signed by you');
   expect(problems).toEqual([]);
 });
 

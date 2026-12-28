@@ -93,7 +93,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
   }
 
   async function addHost(): Promise<void> {
-    screen.message('One moment', 'Looking at the host…');
+    screen.message('One moment', 'Checking the host…');
     if (await deps.listed(invite!.host).catch(() => false)) return alreadyJoined();
     let info: HostInfo;
     try {
@@ -113,7 +113,7 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
     } catch (failure) {
       const known = failure instanceof HostJoinError;
       return failed(
-        'Could not add this host',
+        'Couldn’t add this host',
         known ? failure.message : 'Something went wrong. Try again.',
         !known || !refusals.includes(failure.message),
       );

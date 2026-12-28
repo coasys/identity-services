@@ -39,24 +39,24 @@ export interface ApprovePageDeps {
 /** What the person must know before a browser gets anything. The same words for both ways of scanning. */
 const warning = () =>
   caution(
-    'This lets ANOTHER browser sign in as you, on web pages only, until you remove it. ',
-    bold('Did someone send you this code or link? Then stop.'),
+    'This lets another browser sign in as you, on web pages only, until you remove it. ',
+    bold('If someone sent you this code or link, stop here.'),
   );
 
 const reasons: Record<string, string> = {
-  WrongCode: 'That was not the code on the computer.',
+  WrongCode: 'That code doesn’t match the one on the computer.',
   Expired: 'The code has expired.',
   TooLong: 'That code doesn’t work. Check the clock on both devices.',
   OtherStore: 'That code is from another Coasys site.',
-  Malformed: 'That is not a Coasys link code.',
+  Malformed: 'That isn’t a Coasys link code.',
   // As the core calls a text that it cannot read.
-  malformed: 'That is not a Coasys link code.',
-  Gone: 'The link ended.',
+  malformed: 'That isn’t a Coasys link code.',
+  Gone: 'Linking stopped on the computer.',
   NotAnApp: 'That code is from a browser, not from an app. Scan it again.',
   AsksForMaster: 'That browser asked for more access than a link allows.',
   MasterNotAllowed: 'A web page can’t hold your master key.',
   NotASignIn: 'That code is from an app, not from a browser. Scan it again.',
-  NotMaster: 'This phone holds an old key. Restore your ID with your 12 words.',
+  NotMaster: 'This phone has an old master key. Restore your ID with your recovery phrase.',
 };
 
 const why = (failure: unknown): string => {
@@ -135,7 +135,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       stop = await (deps.scan ?? scanCamera)(video, (text) => {
         if (left) return;
         if (!isDeviceLink(text)) {
-          hint.textContent = 'That is not a Coasys link code.';
+          hint.textContent = 'That isn’t a Coasys link code.';
           return;
         }
         leave();
@@ -152,7 +152,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
           {
             denied: 'The camera is blocked. Allow it for this site in your browser settings, then try again.',
             none: 'This device has no camera this page can use.',
-            failed: 'The camera did not start. Close other apps that use it, then try again.',
+            failed: 'The camera didn’t start. Close other apps that use it, then try again.',
           }[kind],
         ),
         actions(button('Try again', () => void camera(), 'main')),
@@ -291,7 +291,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
         return;
       }
       stage.show(
-        'Could not save the link',
+        'Couldn’t save the link',
         problem(reasonOf(failure)),
         actions(
           button('Try again', () => void finish(claimed, typed), 'main'),
@@ -317,7 +317,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       app ? 'App added' : 'Browser added',
       ...(app ? [paragraph(bold('Now confirm on the computer too.'), ' The app joins only after that.')] : []),
       paragraph(`If you lose that computer, remove the ${app ? 'app' : 'browser'} on this phone.`),
-      ...(shared ? [] : [problem('Your list of devices did not reach it yet.')]),
+      ...(shared ? [] : [problem('Your list of devices hasn’t reached it yet.')]),
       actions(
         ...(shared ? [] : [button('Send the list again', () => share(claimed), 'main')]),
         linkTo('My ID', '/me', shared ? 'main' : 'plain'),
