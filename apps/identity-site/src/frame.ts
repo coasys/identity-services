@@ -267,7 +267,14 @@ export function startFrame(deps: FrameDeps): () => void {
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
-        if (!(await screen.newHost(host, hosts.canAdd, await signupOf(host)))) continue;
+        // No connection to a host that is new to the person before their yes: the host is asked what it says about
+        // new people only after "Add this host", and its answer is the screen after that.
+        if (!(await screen.newHost(host, hosts.canAdd))) continue;
+        const policy = await signupOf(host);
+        if (policy === 'by_invite' || policy === 'no_one') {
+          await screen.cannotJoin(host, policy);
+          continue;
+        }
         mayAdd = true;
       }
       for (;;) {

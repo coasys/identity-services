@@ -178,22 +178,26 @@ export class Screen {
     );
   }
 
+  /** A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing. */
+  cannotJoin(host: string, signup: 'by_invite' | 'no_one'): Promise<void> {
+    return new Promise((resolve) => {
+      this.stage.show(
+        'Can’t join this host',
+        node('p', host, 'address host'),
+        problem(signup === 'by_invite' ? JOIN_REFUSED.needsInvite : JOIN_REFUSED.closed),
+        actions(button('Back', () => resolve(), 'main')),
+      );
+    });
+  }
+
   /**
    * The step before a host that is not in the person's list: its whole address, what it means, and a tick, so that no
    * run of clicks at one place gets through. Answers whether the person goes on.
    */
   newHost(host: string, canAdd: boolean, signup?: SignupPolicy): Promise<boolean> {
+    // A host of the person's own list that lost them is asked before this step (`signup`); a new host is not (see `cannotJoin`).
+    if (signup === 'by_invite' || signup === 'no_one') return this.cannotJoin(host, signup).then(() => false);
     return new Promise((resolve) => {
-      // A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing.
-      if (signup === 'by_invite' || signup === 'no_one') {
-        this.stage.show(
-          'Can’t join this host',
-          node('p', host, 'address host'),
-          problem(signup === 'by_invite' ? JOIN_REFUSED.needsInvite : JOIN_REFUSED.closed),
-          actions(button('Back', () => resolve(false), 'main')),
-        );
-        return;
-      }
       const sure = choices('checkbox', 'Before you continue', [
         { value: 'known', title: 'I know this address and who runs it' },
       ]);
