@@ -268,6 +268,57 @@ describe('the Connect frame', () => {
       expect(f.host()).toBe(HOST);
     });
 
+    describe('a host the app names and the person approved for it before', () => {
+      const list: HostList = { options: [option('garden'), option('host')], canAdd: false };
+      const named = async (over: { approvedFor?: string; login?: WebSigner['login'] } = {}) => {
+        approvedHosts(window.localStorage).add(over.approvedFor ?? APP_ORIGIN, HOST);
+        const s = signer(over.login);
+        const f = setup({ signer: s, hosts: async () => list });
+        f.send(request());
+        await f.settle();
+        return { s, f };
+      };
+
+      it('signs in at once, with no host to pick', async () => {
+        const { s, f } = await named();
+        expect(f.root.querySelector('input[type=radio]')).toBeNull();
+        expect(s.login).toHaveBeenCalledOnce();
+        expect(s.login.mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false });
+        expect(f.answers()).toMatchObject([{ type: 'connected', state: 's1', executor: HOST }]);
+      });
+
+      it('shows the picker when nobody approved the host', async () => {
+        const s = signer();
+        const f = setup({ signer: s, hosts: async () => list });
+        f.send(request());
+        await f.settle();
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+      });
+
+      it('shows the picker when the person approved it for another app only', async () => {
+        const { s, f } = await named({ approvedFor: 'https://other.example' });
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+      });
+
+      it('shows the picker when the host lost the person’s key', async () => {
+        let calls = 0;
+        const { s, f } = await named({
+          login: async (ask) => {
+            if (calls++ === 0) throw new HostIsNew();
+            return { executor: ask.host, code: 'c1', did: 'did:scid:coasys:1:abc' };
+          },
+        });
+        expect(s.login).toHaveBeenCalledOnce();
+        expect(f.answers()).toEqual([]);
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+        await f.press('Sign in');
+        expect(s.login).toHaveBeenCalledTimes(2);
+        expect(f.answers()).toMatchObject([{ type: 'connected', executor: HOST }]);
+      });
+    });
+
     it('sends a browser whose link is over to the link page, and keeps the window open for it', async () => {
       const s = signer();
       const f = setup({ signer: s, hosts: () => Promise.reject(new NeedsLink('This browser was removed.')) });
@@ -693,8 +744,13 @@ describe('the redirect fallback', () => {
     expect(s.login).not.toHaveBeenCalled();
   });
 
-  it('reads the request from the query, and no host, name, text or icon', () => {
-    const parsed = requestFromQuery(query({ host: 'https://evil.example', iconPath: 'https://evil.example/i.png' }))!;
+  it('reads the host the app names, and leaves it out when the query has none', () => {
+    expect(requestFromQuery(query({ host: HOST }))!.request.host).toBe(HOST);
+    expect(requestFromQuery(query())!.request).not.toHaveProperty('host');
+  });
+
+  it('reads the request from the query, and no name, text or icon', () => {
+    const parsed = requestFromQuery(query({ iconPath: 'https://evil.example/i.png' }))!;
     expect(parsed.returnUrl.href).toBe(`${APP_ORIGIN}/back?x=1`);
     expect(parsed.request).toEqual({
       app: { appId: 'notes' },
@@ -705,7 +761,7 @@ describe('the redirect fallback', () => {
     });
   });
 
-  it('a link of anybody with a real app’s origin and the host of a thief leads to the person’s own hosts', async () => {
+  it('a link of anybody with a real app’s origin and the host of a thief only suggests that host, and signs in at the person’s own', async () => {
     const s = signer();
     const link = query({
       host: 'https://evil.example',
@@ -716,12 +772,18 @@ describe('the redirect fallback', () => {
     const { go, root, settle, press } = redirected(link, s);
     await settle();
     expect(root.textContent).toContain('Notes');
-    expect(root.textContent).not.toContain('evil');
-    expect([...root.querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)).toEqual([HOST]);
+    expect(root.textContent).not.toContain('Trust evil');
+    expect(root.textContent).not.toContain('your new home');
+    // The host of the link is a suggestion that is not picked.
+    expect(
+      [...root.querySelectorAll<HTMLInputElement>('input[type=radio]')].map((input) => [input.value, input.checked]),
+    ).toEqual([
+      [HOST, true],
+      ['https://evil.example', false],
+    ]);
     await press('Sign in');
     expect(s.login).toHaveBeenCalledOnce();
     expect(vi.mocked(s.login).mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false, app: { name: 'Notes' } });
-    expect(JSON.stringify(vi.mocked(s.login).mock.calls[0][0].request)).not.toContain('evil');
     // And back to a page this site lists for the app, not to the one of the link.
     expect((go.mock.calls[0][0] as string).split('#')[0]).toBe(`${APP_ORIGIN}/`);
   });

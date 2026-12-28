@@ -226,10 +226,18 @@ export function startFrame(deps: FrameDeps): () => void {
     const hosts = await hostsOf(ask.app);
     if (!hosts) return undefined;
     const named = namedHost(ask.request.host);
+    // The person approved this host for this app before (a reload signs in again): no pick is needed.
+    let approved =
+      named !== undefined &&
+      hosts.options.some((option) => namedHost(option.url) === named) &&
+      !!deps.approved?.has(ask.origin, named);
     for (;;) {
-      const host = await new Promise<string>((resolve) =>
-        screen.pick(hosts, resolve, { named, suggested: deps.lastHost }),
-      );
+      const host =
+        approved && named
+          ? named
+          : await new Promise<string>((resolve) =>
+              screen.pick(hosts, resolve, { named, suggested: deps.lastHost }),
+            );
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
@@ -246,6 +254,11 @@ export function startFrame(deps: FrameDeps): () => void {
         } catch (failure) {
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
+          // An approved host that lost the key: the person must agree again, so the picker comes.
+          if (approved) {
+            approved = false;
+            break;
+          }
           if (!(await screen.newHost(host, hosts.canAdd))) break;
           mayAdd = true;
         }
@@ -383,8 +396,9 @@ export const ANSWER_KEY = 'coasys-connect';
  * the browser blocked the popup. Undefined when the query is not one, `capabilities` is not JSON or `return` is not an
  * http(s) address.
  *
- * Anybody can write such a link, with the origin of a listed app in it. So a `host`, a name, a description or an icon
- * in it is never read: the person picks the host, and this site knows the app's name.
+ * Anybody can write such a link, with the origin of a listed app in it. So a name, a description or an icon in it is
+ * never read: this site knows the app's name. A `host` in it is only a name: it is signed in at without a pick only when
+ * the person approved it for this app in this browser, and any other one is a suggestion the person may refuse.
  */
 export function requestFromQuery(search: string): { request: SiteRequest; returnUrl: URL } | undefined {
   const q = new URLSearchParams(search);
@@ -403,6 +417,7 @@ export function requestFromQuery(search: string): { request: SiteRequest; return
     capabilities,
     state: q.get('state'),
     codeChallenge: q.get('codeChallenge'),
+    ...(q.has('host') ? { host: q.get('host') } : {}),
   });
   return request && { request, returnUrl };
 }
