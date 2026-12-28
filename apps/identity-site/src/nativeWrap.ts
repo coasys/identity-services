@@ -22,6 +22,9 @@ export interface NativeWrap {
 /** Shown when the native key cannot be opened. The 12 words are the way back. No secret in the text. */
 export const UNREADABLE = 'The key on this phone cannot be opened. Restore your ID with the 12 words.';
 
+/** The app is running and the native plugin is not there. A web key must not stand in for it. */
+export const NATIVE_MISSING = 'This phone has no key store. Coasys ID will not keep a key here.';
+
 /** The person must agree before a stash from a fresh WebView is used. */
 export const STASH_QUESTION = 'This phone still holds an identity. Use it?';
 
@@ -40,12 +43,21 @@ interface CapacitorGlobal {
   Plugins?: { NativeKeyWrap?: NativeWrap };
 }
 
-/** The native plugin, or undefined in a browser and in tests that do not set one. */
+/** True inside the app. Platform detection uses `androidBridge`, which the fail-closed path removes. */
+function runningInApp(cap: CapacitorGlobal | undefined): boolean {
+  if (cap?.isNativePlatform?.()) return true;
+  return typeof (globalThis as { WEBVIEW_SERVER_URL?: unknown }).WEBVIEW_SERVER_URL === 'string';
+}
+
+/**
+ * The native plugin, or undefined in a browser and in tests that do not set one.
+ * Inside the app a missing plugin is an error: the page must not seal a web key instead.
+ */
 export function readNativeWrap(): NativeWrap | undefined {
   const cap = (globalThis as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (!cap?.isNativePlatform?.()) return undefined;
-  const plugin = cap.Plugins?.NativeKeyWrap;
-  if (!plugin?.seal || !plugin.open || !plugin.forget) return undefined;
+  if (!runningInApp(cap)) return undefined;
+  const plugin = cap?.Plugins?.NativeKeyWrap;
+  if (!plugin?.seal || !plugin.open || !plugin.forget) throw new Error(NATIVE_MISSING);
   return plugin;
 }
 
@@ -123,9 +135,24 @@ export async function pendingStash(plugin: NativeWrap | undefined = readNativeWr
   }
 }
 
-/** Drops the native key and its stash. A missing slot is not an error. */
+/** A slot that was never there. Any other failure must reach the caller. */
+function missingItem(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : '';
+  return /missing item/i.test(message);
+}
+
+async function forgetOne(plugin: NativeWrap, slot: string): Promise<void> {
+  try {
+    await plugin.forget({ slot });
+  } catch (error) {
+    if (missingItem(error)) return;
+    throw error;
+  }
+}
+
+/** Drops the native key and its stash. A missing slot is not an error. Any other error is. */
 export async function forgetSlot(plugin: NativeWrap, slot: string): Promise<void> {
-  await plugin.forget({ slot }).catch(() => undefined);
-  await plugin.forget({ slot: `${slot}#meta` }).catch(() => undefined);
-  await plugin.forget({ slot: INDEX_SLOT }).catch(() => undefined);
+  await forgetOne(plugin, slot);
+  await forgetOne(plugin, `${slot}#meta`);
+  await forgetOne(plugin, INDEX_SLOT);
 }
