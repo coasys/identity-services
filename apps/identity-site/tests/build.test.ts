@@ -7,7 +7,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { appLinkFiles, type NativeApp } from '../appLinks.ts';
-import { endpoints } from '../config/endpoints.mjs';
+import { endpoints, refuseDebugFingerprint } from '../config/endpoints.mjs';
 import { parseHeaders, renderHeaders, renderNginxHeaders } from '../headers.ts';
 import { checkLive, urlOf } from '../scripts/check-live.ts';
 
@@ -365,6 +365,70 @@ describe('the files that let a phone’s app take /email/done', () => {
     expect(headers['Content-Type']).toBe('application/json');
     expect(filesUnder(stagingDist)).not.toContain('.well-known/assetlinks.json');
     expect(filesUnder(productionDist)).not.toContain('.well-known/assetlinks.json');
+  });
+
+  /**
+   * The committed debug keystore is public. Anybody can sign `org.coasys.id.dev`.
+   * That fingerprint is the development assetlinks entry and nothing else.
+   */
+  const DEBUG_PRINT =
+    '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+
+  it('lists exactly the debug fingerprint of org.coasys.id.dev in the development build', () => {
+    const built = JSON.parse(readFileSync(path.join(developmentDist, '.well-known/assetlinks.json'), 'utf8')) as {
+      target: { package_name: string; sha256_cert_fingerprints: string[] };
+    }[];
+    expect(built).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'org.coasys.id.dev',
+          sha256_cert_fingerprints: [DEBUG_PRINT],
+        },
+      },
+    ]);
+  });
+
+  it('keeps the debug fingerprint and every org.coasys.id package out of staging and production', () => {
+    const bare = DEBUG_PRINT.replace(/:/g, '');
+    const configDir = path.resolve(import.meta.dirname, '../config');
+    for (const name of ['staging.json', 'production.json']) {
+      const text = readFileSync(path.join(configDir, name), 'utf8').toUpperCase();
+      expect(text, name).not.toContain(DEBUG_PRINT);
+      expect(text, name).not.toContain(bare);
+      expect(text, name).not.toContain('ORG.COASYS.ID');
+    }
+    for (const [label, dist] of [
+      ['staging', stagingDist],
+      ['production', productionDist],
+    ] as const) {
+      for (const rel of filesUnder(dist)) {
+        const text = readFileSync(path.join(dist, rel)).toString('latin1').toUpperCase();
+        expect(text, `${label} ${rel}`).not.toContain(DEBUG_PRINT);
+        expect(text, `${label} ${rel}`).not.toContain(bare);
+        expect(text, `${label} ${rel}`).not.toMatch(/ORG\.COASYS\.ID/);
+      }
+    }
+  });
+});
+
+describe('the public debug signing key', () => {
+  const print =
+    '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+
+  it('is refused in a staging or production config, including without colons', () => {
+    for (const env of ['staging', 'production'] as const) {
+      expect(() => refuseDebugFingerprint(env, { identityApp: { androidCertificates: { x: [print] } } })).toThrow(
+        /debug signing key/,
+      );
+      expect(() => refuseDebugFingerprint(env, { note: print.toLowerCase() })).toThrow(/debug signing key/);
+      expect(() => refuseDebugFingerprint(env, { note: print.replace(/:/g, '') })).toThrow(/debug signing key/);
+    }
+    expect(() => refuseDebugFingerprint('development', { note: print })).not.toThrow();
+    expect(() => refuseDebugFingerprint('e2e', { note: print })).not.toThrow();
+    expect(() => endpoints('staging', STORE_KEY)).not.toThrow();
+    expect(() => endpoints('production', STORE_KEY)).not.toThrow();
   });
 });
 

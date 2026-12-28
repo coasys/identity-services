@@ -4,6 +4,24 @@ import path from 'node:path';
 const ENVS = ['production', 'staging', 'development', 'e2e'];
 /** Where an app that `apps` does not list may ask, after a warning. Never where people keep a real identity. */
 const UNLISTED_APPS_IN = ['development', 'e2e'];
+/** Staging and production must not publish the public debug key. Development may. */
+const RELEASE_ENVS = ['staging', 'production'];
+/**
+ * SHA-256 of `apps/identity-app/android/app/debug.keystore` (alias `androiddebugkey`).
+ * The file is public. A staging or production config that carries it would let that key take verified links.
+ */
+export const DEBUG_KEY_FINGERPRINT =
+  '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+
+/** Throws when a staging or production config contains the public debug fingerprint. */
+export function refuseDebugFingerprint(env, config) {
+  if (!RELEASE_ENVS.includes(env)) return;
+  const text = JSON.stringify(config).toUpperCase();
+  const print = DEBUG_KEY_FINGERPRINT;
+  if (text.includes(print) || text.includes(print.replace(/:/g, ''))) {
+    throw new Error('the public debug signing key must not be listed in a staging or production config');
+  }
+}
 
 /**
  * The endpoints this build serves: `config/<COASYS_ENV>.json`, `staging` when unset (a developer's
@@ -20,6 +38,7 @@ const UNLISTED_APPS_IN = ['development', 'e2e'];
 export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = process.env.COASYS_STORE_KEY) {
   if (!ENVS.includes(env)) throw new Error(`COASYS_ENV must be one of ${ENVS.join(', ')}, got "${env}"`);
   const file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, `${env}.json`), 'utf8'));
+  refuseDebugFingerprint(env, file);
   // The live suite (a suite outside this repository) serves the site beside real programs on ports it picks at run
   // time: it names them in `COASYS_E2E_ENDPOINTS` (JSON, the same fields as the file). Only `e2e` reads it.
   const live = env === 'e2e' && process.env.COASYS_E2E_ENDPOINTS ? JSON.parse(process.env.COASYS_E2E_ENDPOINTS) : {};
@@ -43,5 +62,6 @@ export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = 
   if (!result.storeKey?.startsWith('did:key:')) {
     throw new Error("COASYS_STORE_KEY must name the store's head key as a did:key");
   }
+  refuseDebugFingerprint(env, result);
   return result;
 }
