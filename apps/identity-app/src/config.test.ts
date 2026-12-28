@@ -15,6 +15,8 @@ describe('the app origin', () => {
     expect(config.server?.allowNavigation).toEqual([]);
     expect(config.server?.cleartext).toBeUndefined();
     expect(config.android?.allowMixedContent).toBe(false);
+    expect(config.android?.useLegacyBridge).toBe(false);
+    expect(config.android?.minWebViewVersion).toBe(137);
     expect(config.loggingBehavior).toBe('none');
   });
 
