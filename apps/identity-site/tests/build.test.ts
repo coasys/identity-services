@@ -693,7 +693,23 @@ describe('endpoints', () => {
     const html = readFileSync(path.join(developmentDist, 'app/index.html'), 'utf8');
     expect(html).toContain('Get Coasys ID for Android (dev build)');
     expect(html).toContain(`href="${development.appDownload}"`);
+    expect(development.appDownload).toBe(
+      'https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk',
+    );
+    expect(html).toContain('Test build. Use a throwaway ID only. Anybody can make an update for this app.');
+    expect(html).toContain(
+      'href="https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk.sha256"',
+    );
+    expect(html).toContain(
+      'href="https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.json"',
+    );
+    expect(html).not.toMatch(/fetch\(|connect-src github/);
     expect(html).not.toContain('__APP_DOWNLOAD__');
+    const productionText = filesUnder(productionDist)
+      .filter((file) => /\.(html|js)$/.test(file))
+      .map((file) => readFileSync(path.join(productionDist, file), 'utf8'))
+      .join('\n');
+    expect(productionText).not.toContain('Test build');
     expect(html).not.toMatch(/<style|\son[a-z]+=|style=|<script(?![^>]*\ssrc=)/);
     for (const spelling of ['/app', '/app/', '/app/index.html']) {
       const headers = rule(developmentDist, spelling);
