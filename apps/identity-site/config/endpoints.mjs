@@ -13,7 +13,9 @@ const UNLISTED_APPS_IN = ['development', 'e2e'];
  * the Pages project and branch. The identity services (the email check) are served at
  * `<identityServices>/api`; `identityServices` is the auth domain unless the file names another. `captchaPage`
  * is the origin of the captcha's page, never the site's own. `nativeApp` is the
- * phone's Coasys app of this environment (`appLinks.ts`): a value that is not known yet stays empty there, never made up. The `e2e` build may take them from `COASYS_E2E_ENDPOINTS`, for ports chosen at run time.
+ * phone's Coasys app of this environment (`appLinks.ts`): a value that is not known yet stays empty there, never made up.
+ * `identityApp` is the Coasys ID app. `appDownload` is the dev APK URL, and only the development file has it.
+ * The `e2e` build may take them from `COASYS_E2E_ENDPOINTS`, for ports chosen at run time.
  */
 export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = process.env.COASYS_STORE_KEY) {
   if (!ENVS.includes(env)) throw new Error(`COASYS_ENV must be one of ${ENVS.join(', ')}, got "${env}"`);

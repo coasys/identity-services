@@ -9,7 +9,7 @@ const site = endpoints();
 
 export default defineConfig({
   base: '/',
-  plugins: [sharedParts(), siteOutputs(site)],
+  plugins: [sharedParts(site.appDownload), siteOutputs(site)],
   // The link to the font's licence points at a file of the build.
   html: {
     additionalAssetSources: {
@@ -53,6 +53,7 @@ export default defineConfig({
         d: path.resolve('d/index.html'),
         me: path.resolve('me/index.html'),
         o: path.resolve('o/index.html'),
+        ...(site.appDownload ? { app: path.resolve('app/index.html') } : {}),
       },
     },
   },

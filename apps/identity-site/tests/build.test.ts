@@ -340,6 +340,32 @@ describe('the files that let a phone’s app take /email/done', () => {
     // A build without the values has no rule for them either.
     expect(rules(stagingDist).some((r) => /assetlinks|apple-app/.test(r.path))).toBe(false);
   });
+
+  it('serves assetlinks for the identity app in the development build', () => {
+    const print = '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+    const { files, missing } = appLinkFiles(development.nativeApp, development.identityApp);
+    expect(missing).toEqual([
+      '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev',
+      '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev.debug',
+      '/.well-known/apple-app-site-association: no Apple Team ID',
+    ]);
+    expect(JSON.parse(files['/.well-known/assetlinks.json'])).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'org.coasys.id.dev',
+          sha256_cert_fingerprints: [print],
+        },
+      },
+    ]);
+    const built = JSON.parse(readFileSync(path.join(developmentDist, '.well-known/assetlinks.json'), 'utf8'));
+    expect(built).toEqual(JSON.parse(files['/.well-known/assetlinks.json']));
+    const headers = rule(developmentDist, '/.well-known/assetlinks.json');
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(filesUnder(stagingDist)).not.toContain('.well-known/assetlinks.json');
+    expect(filesUnder(productionDist)).not.toContain('.well-known/assetlinks.json');
+  });
 });
 
 describe('the built site', () => {
@@ -595,6 +621,25 @@ describe('endpoints', () => {
     expect(() => endpoints('prod', STORE_KEY)).toThrow(/COASYS_ENV/);
     expect(() => endpoints('staging', undefined)).toThrow(/COASYS_STORE_KEY/);
     expect([development, staging, production].map((env) => env.unlistedApps)).toEqual([true, false, false]);
+  });
+
+  it('serves /app only in the development build, with the download link and the same policy', () => {
+    expect(filesUnder(developmentDist)).toContain('app/index.html');
+    for (const dist of [stagingDist, productionDist, e2eDist]) expect(filesUnder(dist)).not.toContain('app/index.html');
+    const html = readFileSync(path.join(developmentDist, 'app/index.html'), 'utf8');
+    expect(html).toContain('Get Coasys ID for Android (dev build)');
+    expect(html).toContain(`href="${development.appDownload}"`);
+    expect(html).not.toContain('__APP_DOWNLOAD__');
+    expect(html).not.toMatch(/<style|\son[a-z]+=|style=|<script(?![^>]*\ssrc=)/);
+    for (const spelling of ['/app', '/app/', '/app/index.html']) {
+      const headers = rule(developmentDist, spelling);
+      expect(directive(headers['Content-Security-Policy'], 'frame-ancestors'), spelling).toBe("'none'");
+      expect(headers['X-Frame-Options'], spelling).toBe('DENY');
+      expect(directive(headers['Content-Security-Policy'], 'script-src'), spelling).toBe("'self'");
+      expect(headers['Content-Security-Policy'], spelling).not.toMatch(/unsafe-inline/);
+      expect(headers['Cache-Control'], spelling).toBe('no-store');
+    }
+    expect(rules(stagingDist).some((r) => pageOf(r.path) === '/app')).toBe(false);
   });
 
   it('names the phone’s app of each environment, and no value that nobody gave', () => {

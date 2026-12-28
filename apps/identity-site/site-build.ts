@@ -56,7 +56,7 @@ export function siteOutputs(endpoints: SiteEndpoints & { authDomain: string }): 
       }
       writeFileSync(path.join(dist, '_headers'), renderHeaders(endpoints));
       writeFileSync(path.join(dist, 'nginx-headers.conf'), renderNginxHeaders(endpoints));
-      const links = appLinkFiles(endpoints.nativeApp);
+      const links = appLinkFiles(endpoints.nativeApp, endpoints.identityApp);
       mkdirSync(path.join(dist, '.well-known'), { recursive: true });
       for (const [address, text] of Object.entries(links.files)) writeFileSync(path.join(dist, address), text);
       for (const line of links.missing) console.warn(`not served: ${line}`);
@@ -96,7 +96,7 @@ const MARK = `<svg viewBox="0 0 61 60" aria-hidden="true"><path fill="currentCol
  * the pages where a tap on it would lose what the person is doing). It runs before Vite reads the files the
  * page names.
  */
-export const sharedParts = (): Plugin => ({
+export const sharedParts = (appDownload?: string): Plugin => ({
   name: 'site-shared-parts',
   transformIndexHtml: {
     order: 'pre',
@@ -104,6 +104,7 @@ export const sharedParts = (): Plugin => ({
       html
         .replace('<!-- site:head -->', () => HEAD)
         .replace('<!-- site:logo-link -->', () => `<a class="logo" href="/" aria-label="Coasys ID, home">${MARK}</a>`)
-        .replace('<!-- site:logo -->', () => `<span class="logo">${MARK}</span>`),
+        .replace('<!-- site:logo -->', () => `<span class="logo">${MARK}</span>`)
+        .replaceAll('__APP_DOWNLOAD__', () => appDownload ?? ''),
   },
 });
