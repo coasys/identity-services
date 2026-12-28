@@ -48,7 +48,11 @@ export interface AddedHost {
   events: unknown[];
 }
 
+export type JoinStep = 'contact' | 'prepare' | 'request' | 'claim' | 'verify' | 'save' | 'finish';
+
 export interface JoinDeps {
+  /** A safe diagnostic label. Never send request data or server errors to logs. */
+  onStep?: (step: JoinStep) => void;
   vault: MasterVault;
   store: StoreClient;
   host: Pick<Executor, 'hostInfo' | 'hostJoin' | 'hostJoinStatus'>;
@@ -87,20 +91,24 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   const did = `did:scid:coasys:1:${scid}`;
   await ready();
 
+  deps.onStep?.('contact');
   const info = await host.hostInfo();
   if (!info.multiUser) throw new HostJoinError('This host does not take other people.');
   if (info.full) throw new HostJoinError('This host is full.');
 
+  deps.onStep?.('prepare');
   const events = await store.events(scid);
   if (!events) throw new HostJoinError('The identity store has no log for this identity.');
   const { signedOffer, offerString } = await withMaster(vault, (master: MasterKey) =>
     ops.openNodeOffer(master, events, store.base, seconds()),
   );
   await store.openOffer(scid, signedOffer);
+  deps.onStep?.('request');
   const { joinHandle } = await host.hostJoin(did, offerString);
 
   // The host claims the offer with the device key it makes: wait for the claim at the store.
   const offerId = (signedOffer as StoreOffer['offer']).offer.offerId;
+  deps.onStep?.('claim');
   const claim = await waitForClaim();
   async function waitForClaim(): Promise<unknown> {
     const until = now() + timeoutMs;
@@ -119,8 +127,10 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   }
 
   // A claim whose device signature does not cover the offer throws here: nothing is added for it.
+  deps.onStep?.('verify');
   const { deviceKey } = ops.checkClaim(signedOffer, claim) as { deviceKey: string };
 
+  deps.onStep?.('prepare');
   // The log may have grown during the wait: another tab, or this browser's own key.
   const head = (await store.events(scid)) ?? events;
   const add = await withMaster(vault, (master) => ops.signAdd(master, head, signedOffer, claim));
@@ -128,7 +138,9 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   const header = await withMaster(vault, (master) =>
     ops.signStoreRequest(master, head, store.storeKey, 'POST', appendPath(scid), encoder.encode(body), seconds()),
   );
+  deps.onStep?.('save');
   await store.appendEvents(scid, [add], undefined, header);
+  deps.onStep?.('finish');
   await deps.onAdded?.({ deviceKey, name: info.name, runByCoasys: info.runByCoasys, events: [...head, add] });
 
   const until = now() + timeoutMs;

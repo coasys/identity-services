@@ -2,8 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { Stage } from '../look/parts';
 import type { MasterVault } from '../masterVault';
 import type { PhoneRecord } from '../record';
-import type { StoreClient } from '../store';
-import { addOnPhone } from './addOnPhone';
+import { StoreRefused, type StoreClient } from '../store';
+import { HostJoinError } from '../hostJoin';
+import { addOnPhone, joinProblem } from './addOnPhone';
 
 async function open(master: boolean) {
   const root = document.createElement('main');
@@ -31,5 +32,22 @@ it('does not take an address or consent from the QR URL', async () => {
     expect(root.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
   } finally {
     history.replaceState(null, '', '/');
+  }
+});
+
+it('distinguishes a timeout, a refused write and a late failure without echoing private data', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const sensitive = 'https://private.example/?key=sensitive';
+    const unreachable = joinProblem('contact', new Error(sensitive));
+    expect(unreachable).toContain('Couldn’t reach');
+    expect(unreachable).not.toContain(sensitive);
+    expect(joinProblem('claim', new HostJoinError('The host did not answer in time.'))).toContain('answer in time');
+    expect(joinProblem('save', new StoreRefused('log', 409, sensitive))).toContain('change was refused');
+    expect(joinProblem('finish', new Error(sensitive))).toContain('change was saved');
+    expect(warn).toHaveBeenCalledWith('Phone join failed', 'save', 'write refused');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('sensitive');
+  } finally {
+    warn.mockRestore();
   }
 });
