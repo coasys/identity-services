@@ -324,7 +324,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       paragraph(
         device.browser
           ? 'Once removed, it can’t sign in as you.'
-          : 'Once removed, it can no longer act as you. It stops working for you until you add it again.',
+          : 'Once removed, it can’t do everything in your name. It stops working for you until you add it again.',
       ),
       why('Apps on it can take several minutes to sign out.'),
       actions(

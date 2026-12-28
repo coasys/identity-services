@@ -281,7 +281,7 @@ export function startFrame(deps: FrameDeps): () => void {
           // A silent try that fails (the host lost the key, or is offline): the person picks, and the app would name the same host at the next try.
           if (approved && !(failure instanceof NeedsLink)) {
             approved = false;
-            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}.`;
+            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}. Try again.`;
             break;
           }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
@@ -327,7 +327,7 @@ export function startFrame(deps: FrameDeps): () => void {
     screen.askedBy(app.name, origin, asks, !visible, app.unlisted);
     if (app.unlisted && !(await screen.unlistedApp(origin))) {
       reply({ type: 'denied', state: request.state, reason: 'declined' });
-      return screen.message('You did not sign in', 'You can close this window.');
+      return screen.message('You didn’t sign in', 'You can close this window.');
     }
     try {
       await connect(request, app, origin, capabilities, reply);

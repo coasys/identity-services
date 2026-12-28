@@ -231,7 +231,7 @@ describe('a code or an offer that is for an app', () => {
       return () => undefined;
     });
     await mobile.press('Scan the code');
-    await mobile.sees('Let an app act as you?');
+    await mobile.sees('Do everything in your name?');
     const before = w.net.calls.length;
     const sent = () => w.net.calls.slice(before);
     const offers = () => [...w.net.offers.values()].filter((o) => o.state !== 'spent');
@@ -241,16 +241,16 @@ describe('a code or an offer that is for an app', () => {
   it('on the phone: asks before it sends anything, and takes no yes without the tick', async () => {
     const { mobile, sent, offers } = await appWorld();
     const text = mobile.text();
-    for (const said of ['not from a browser', 'write, sign and join', 'Is the code on a web page', 'stays on this phone'])
+    for (const said of ['This code is from an app', 'write, sign and join', 'on a web page', 'stays on this phone'])
       expect(text).toContain(said);
     // The way on is no main button, and the box is not ticked.
-    const go = [...mobile.root.querySelectorAll('button')].find((b) => b.textContent === 'Let it act as me')!;
+    const go = [...mobile.root.querySelectorAll('button')].find((b) => b.textContent === 'Allow this app')!;
     expect(go.classList.contains('main')).toBe(false);
     const box = mobile.root.querySelector<HTMLInputElement>('input[type=checkbox]')!;
     expect(box.checked).toBe(false);
-    await mobile.press('Let it act as me');
-    await mobile.press('Let it act as me');
-    expect(mobile.text()).toContain('Let an app act as you?');
+    await mobile.press('Allow this app');
+    await mobile.press('Allow this app');
+    expect(mobile.text()).toContain('Do everything in your name?');
     expect(document.activeElement).toBe(box);
     expect(sent()).toEqual([]);
     await mobile.press('Stop');
@@ -262,7 +262,7 @@ describe('a code or an offer that is for an app', () => {
   it('on the phone: after the yes, opens the offer of a device for that key, and not of a browser', async () => {
     const { mobile, offers } = await appWorld();
     mobile.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
-    await mobile.press('Let it act as me');
+    await mobile.press('Allow this app');
     await mobile.sees('Look at the computer');
     expect(offers().map((o) => (o.signed.offer as { kind?: string }).kind)).toEqual(['device']);
     await mobile.press('Cancel');
@@ -276,7 +276,7 @@ describe('a code or an offer that is for an app', () => {
     await vi.waitFor(() => expect(w.codes).toHaveLength(1));
     const mobile = await w.phonePage(`${ORIGIN}/d#${asApp(w.codes[0])}`);
     await mobile.press('Yes, it’s in front of me');
-    await mobile.sees('That is not a Coasys link code.');
+    await mobile.sees('That isn’t a Coasys link code.');
     expect(mobile.text()).not.toContain('act as you');
     expect([...w.net.offers.values()].filter((o) => o.state !== 'spent')).toEqual([]);
   });

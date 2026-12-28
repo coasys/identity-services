@@ -80,7 +80,7 @@ export class Screen {
    */
   askedBy(appName: string, origin: string, asks: string, uncheckedCover = false, unlisted = false): void {
     this.app = appName;
-    this.stage.above = unlisted ? appCard('Not a listed app', origin, false) : appCard(appName, origin);
+    this.stage.above = unlisted ? appCard('Unknown app', origin, false) : appCard(appName, origin);
     this.asks = [
       paragraph(`It asks for ${asks}.`),
       ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
@@ -101,11 +101,11 @@ export class Screen {
         sure.element.querySelector('input')?.focus();
       };
       this.stage.show(
-        'Coasys does not know this app',
+        'Coasys doesn’t know this app',
         node('p', origin, 'address host'),
         caution(bold('Nobody at Coasys checked it.'), ' If you sign in, it can do what it asks for, in your name.'),
         ...this.asks,
-        paragraph('Did a message or a link send you here? Then stop, unless you know it.'),
+        paragraph('If a message or a link sent you here and you don’t know this app, stop.'),
         sure.element,
         actions(
           button('Continue', go, 'danger'),

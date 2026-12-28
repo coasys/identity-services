@@ -756,10 +756,10 @@ describe('an app that this build does not list, where the build lets it ask', ()
     const { send, answers, settle, root } = setup({ signer: s, onboard, unlistedApps: true });
     send(ask(), LOCAL);
     await settle();
-    expect(root.textContent).toContain('Coasys does not know this app');
+    expect(root.textContent).toContain('Coasys doesn’t know this app');
     expect(root.textContent).toContain(LOCAL);
     expect(root.textContent).toContain('READ on everything');
-    expect(root.querySelector('.from div b')?.textContent).toBe('Not a listed app');
+    expect(root.querySelector('.from div b')?.textContent).toBe('Unknown app');
     expect(root.querySelector('.from svg')).toBeNull();
     expect(onboard).not.toHaveBeenCalled();
     expect(s.login).not.toHaveBeenCalled();
@@ -772,7 +772,7 @@ describe('an app that this build does not list, where the build lets it ask', ()
     send(ask(), LOCAL);
     await settle();
     await press('Continue');
-    expect(root.textContent).toContain('Coasys does not know this app');
+    expect(root.textContent).toContain('Coasys doesn’t know this app');
     tick(root);
     await press('Continue');
     expect(root.textContent).toContain('Sign in to 127.0.0.1:4177?');
@@ -796,7 +796,7 @@ describe('an app that this build does not list, where the build lets it ask', ()
     const { send, answers, settle, root } = setup({ signer: signer(), unlistedApps: true });
     send(ask({ origin: APP_ORIGIN }), LOCAL);
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(answers()).toEqual([]);
   });
 
@@ -814,7 +814,7 @@ describe('an app that this build does not list, where the build lets it ask', ()
     send(request());
     await settle();
     expect(root.textContent).toContain('Sign in to Notes?');
-    expect(root.textContent).not.toContain('does not know');
+    expect(root.textContent).not.toContain('doesn’t know');
   });
 });
 
@@ -874,7 +874,7 @@ describe('the redirect fallback', () => {
       redirect: { ...parsed, go },
     });
     await new Promise((r) => setTimeout(r, 10));
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(go).not.toHaveBeenCalled();
     expect(s.login).not.toHaveBeenCalled();
   });
