@@ -1,12 +1,26 @@
 import { withLock } from './locks';
+import {
+  forgetSlot,
+  fromBase64,
+  markSecret,
+  readNativeWrap,
+  stashMaster,
+  toBase64,
+  UNREADABLE,
+  type NativeWrap,
+  type StashMeta,
+} from './nativeWrap';
 
 /**
  * The master key of an identity on this site: the current derived master key `{ index, secret }`
  * (a 32-byte Ed25519 secret), never the 16-byte entropy of the 12 words. It signs key-log events and
  * web sign-ins. Besides the desktop and phone apps, this is the only place a master key may live, so
- * it is sealed here: AES-GCM ciphertext in IndexedDB under a non-extractable key. A script of this
- * origin can ask for a decryption but cannot read the key, and the plain secret lives in memory only
- * for the length of one call (`withMaster`), then is zeroed.
+ * it is sealed here: AES-GCM ciphertext in IndexedDB. In a browser the wrap key is a non-extractable
+ * WebCrypto key in the same record. In the phone app the wrap key is `NativeKeyWrap` (Android Keystore,
+ * iOS Keychain) and the record keeps `nativeSlot` instead. A script of this origin can ask for a
+ * decryption but cannot read the wrap key. The plain secret lives in memory only for the length of one
+ * call (`withMaster`), then is zeroed. Native storage protects the key at rest. It does not protect
+ * the secret from a script that already runs in this page.
  *
  * The secret's bytes and their meaning come from `@coasys/identity-wasm`; this module only seals them.
  */
@@ -15,8 +29,10 @@ export interface SealedMaster {
   scid: string;
   /** Which master key of the identity this is (m0, m1, ...). Not secret. */
   index: number;
-  /** Wraps the secret. Not extractable. */
-  wrapKey: CryptoKey;
+  /** WebCrypto wrap key. Absent when `nativeSlot` names the native key. Not extractable. */
+  wrapKey?: CryptoKey;
+  /** Slot of the native wrap key. The slot is this identity's scid. Absent in a browser. */
+  nativeSlot?: string;
   wrapped: { iv: Uint8Array; data: Uint8Array };
   /** Unix ms. */
   createdAt: number;
@@ -88,8 +104,82 @@ async function run<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore) => IDBR
 
 const read = <T>(slot: string) =>
   run<T | undefined>('readonly', (s) => s.get(slot) as IDBRequest<T | undefined>).then((found) => found ?? undefined);
-const load = () => read<SealedMaster>(SLOT);
-const next = () => read<SealedNext>(NEXT);
+const loadRaw = () => read<SealedMaster>(SLOT);
+const nextRaw = () => read<SealedNext>(NEXT);
+
+/**
+ * An IndexedDB record that still holds a WebCrypto wrap key is sealed again under the native key.
+ * The native copy is opened and its signature of a fixed message is compared with the WebCrypto copy.
+ * Only then does the IndexedDB record lose `wrapKey`. A throw at any step leaves the WebCrypto copy.
+ */
+async function moveOne(slotName: string, sealed: SealedMaster, plugin: NativeWrap): Promise<void> {
+  if (!sealed.wrapKey) return;
+  const secret = await decryptWeb(sealed);
+  try {
+    const webMark = await markSecret(secret);
+    const plain = toBase64(secret);
+    const sealedBytes = await plugin.seal({ slot: sealed.scid, plain });
+    const opened = await plugin.open({ slot: sealed.scid, iv: sealedBytes.iv, data: sealedBytes.data });
+    const again = fromBase64(opened.plain);
+    let nativeMark = '';
+    try {
+      nativeMark = await markSecret(again);
+    } finally {
+      again.fill(0);
+    }
+    if (nativeMark !== webMark) throw new Error(UNREADABLE);
+    const nextRecord: SealedMaster = {
+      scid: sealed.scid,
+      index: sealed.index,
+      nativeSlot: sealed.scid,
+      wrapped: { iv: fromBase64(sealedBytes.iv), data: fromBase64(sealedBytes.data) },
+      createdAt: sealed.createdAt,
+      ...('pending' in sealed ? { pending: (sealed as SealedNext).pending } : {}),
+    };
+    await run<void>('readwrite', (s) => {
+      const found = s.get(slotName) as IDBRequest<SealedMaster | undefined>;
+      found.onsuccess = () => {
+        if (!found.result?.wrapKey || !sameSeal(found.result, sealed)) return;
+        s.put(nextRecord, slotName);
+      };
+    });
+    await stashMaster(plugin, {
+      slot: sealed.scid,
+      index: sealed.index,
+      createdAt: sealed.createdAt,
+      iv: sealedBytes.iv,
+      data: sealedBytes.data,
+    }).catch(() => undefined);
+  } finally {
+    secret.fill(0);
+  }
+}
+
+/** Moves a WebCrypto wrap key to the phone, once there is a plugin. A failure leaves the old record. */
+async function adoptNative(): Promise<void> {
+  const plugin = readNativeWrap();
+  if (!plugin) return;
+  for (const [slotName, found] of [
+    [SLOT, await loadRaw()],
+    [NEXT, await nextRaw()],
+  ] as const) {
+    if (!found?.wrapKey || found.nativeSlot) continue;
+    try {
+      await moveOne(slotName, found, plugin);
+    } catch {
+      /* The WebCrypto copy is still the record. The next read tries again. */
+    }
+  }
+}
+
+const load = async (): Promise<SealedMaster | undefined> => {
+  await adoptNative();
+  return loadRaw();
+};
+const next = async (): Promise<SealedNext | undefined> => {
+  await adoptNative();
+  return nextRaw();
+};
 
 export const indexedDbMasterVault: MasterVault = {
   load,
@@ -125,11 +215,23 @@ export const indexedDbMasterVault: MasterVault = {
               if (found.result && sameSeal(found.result, refused)) s.delete(NEXT);
             };
           }),
-        clear: () =>
-          run<void>('readwrite', (s) => {
+        clear: async () => {
+          const plugin = readNativeWrap();
+          const current = await loadRaw();
+          const pending = await nextRaw();
+          if (plugin) {
+            const slots = new Set(
+              [current?.nativeSlot, pending?.nativeSlot, current?.scid, pending?.scid].filter(
+                (slot): slot is string => Boolean(slot),
+              ),
+            );
+            for (const slot of slots) await forgetSlot(plugin, slot);
+          }
+          await run<void>('readwrite', (s) => {
             s.delete(SLOT);
             s.delete(NEXT);
-          }),
+          });
+        },
       }),
     ),
 };
@@ -158,6 +260,7 @@ export async function sealMaster(
       throw new Error('a master key is already sealed in this browser');
     await tx.save(sealed);
   });
+  await remember(sealed);
 }
 
 /**
@@ -168,20 +271,97 @@ export async function sealMaster(
 export async function sealNext(vault: MasterVault, scid: string, master: MasterKey, pending: unknown): Promise<void> {
   const sealed = await seal(scid, master, Date.now());
   await vault.exclusive((tx) => tx.saveNext({ ...sealed, pending }));
+  await remember(sealed);
+}
+
+async function decryptWeb(sealed: SealedMaster): Promise<Uint8Array> {
+  if (!sealed.wrapKey) throw new Error(UNREADABLE);
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: sealed.wrapped.iv as BufferSource },
+      sealed.wrapKey,
+      sealed.wrapped.data as BufferSource,
+    ),
+  );
+}
+
+async function openNative(sealed: SealedMaster): Promise<Uint8Array> {
+  const plugin = readNativeWrap();
+  if (!plugin || !sealed.nativeSlot) throw new Error(UNREADABLE);
+  try {
+    const opened = await plugin.open({
+      slot: sealed.nativeSlot,
+      iv: toBase64(sealed.wrapped.iv),
+      data: toBase64(sealed.wrapped.data),
+    });
+    return fromBase64(opened.plain);
+  } catch {
+    throw new Error(UNREADABLE);
+  }
+}
+
+/** Remembers the sealed blob in native storage after IndexedDB has it. A failure leaves the record. */
+async function remember(sealed: SealedMaster): Promise<void> {
+  const plugin = readNativeWrap();
+  if (!plugin || !sealed.nativeSlot) return;
+  await stashMaster(plugin, {
+    slot: sealed.nativeSlot,
+    index: sealed.index,
+    createdAt: sealed.createdAt,
+    iv: toBase64(sealed.wrapped.iv),
+    data: toBase64(sealed.wrapped.data),
+  }).catch(() => undefined);
 }
 
 /** Encrypts `master.secret` under a new key, and zeroes it. */
 async function seal(scid: string, master: MasterKey, createdAt: number): Promise<SealedMaster> {
+  const plugin = readNativeWrap();
   try {
-    const wrapKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = new Uint8Array(
-      await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, master.secret as BufferSource),
-    );
-    return { scid, index: master.index, wrapKey, wrapped: { iv, data }, createdAt };
+    if (!plugin) {
+      const wrapKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const data = new Uint8Array(
+        await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, master.secret as BufferSource),
+      );
+      return { scid, index: master.index, wrapKey, wrapped: { iv, data }, createdAt };
+    }
+    const plain = toBase64(master.secret);
+    const webMark = await markSecret(master.secret);
+    const sealedBytes = await plugin.seal({ slot: scid, plain });
+    const opened = await plugin.open({ slot: scid, iv: sealedBytes.iv, data: sealedBytes.data });
+    const again = fromBase64(opened.plain);
+    try {
+      if ((await markSecret(again)) !== webMark) throw new Error(UNREADABLE);
+    } finally {
+      again.fill(0);
+    }
+    return {
+      scid,
+      index: master.index,
+      nativeSlot: scid,
+      wrapped: { iv: fromBase64(sealedBytes.iv), data: fromBase64(sealedBytes.data) },
+      createdAt,
+    };
   } finally {
     master.secret.fill(0);
   }
+}
+
+/**
+ * Writes a stash the person agreed to use. It does not open the master secret first.
+ * A record that is already here is left as it is.
+ */
+export async function keepStash(vault: MasterVault, meta: StashMeta): Promise<void> {
+  await vault.exclusive(async (tx) => {
+    if (await tx.load()) return;
+    await tx.save({
+      scid: meta.slot,
+      index: meta.index,
+      nativeSlot: meta.slot,
+      wrapped: { iv: fromBase64(meta.iv), data: fromBase64(meta.data) },
+      createdAt: meta.createdAt,
+    });
+  });
 }
 
 /** Runs `use` with the master key and zeroes its secret after, whether `use` returns or throws. */
@@ -193,13 +373,7 @@ export async function withMaster<T>(vault: MasterVault, use: (master: MasterKey)
 
 /** `withMaster` for a key that was read already. */
 export async function unsealed<T>(sealed: SealedMaster, use: (master: MasterKey) => Promise<T> | T): Promise<T> {
-  const secret = new Uint8Array(
-    await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: sealed.wrapped.iv as BufferSource },
-      sealed.wrapKey,
-      sealed.wrapped.data as BufferSource,
-    ),
-  );
+  const secret = sealed.nativeSlot ? await openNative(sealed) : await decryptWeb(sealed);
   try {
     return await use({ index: sealed.index, secret });
   } finally {

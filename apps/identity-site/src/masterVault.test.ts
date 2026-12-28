@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { heldNames } from '../tests/locks.ts';
 import { memoryMasterVault } from '../tests/vault.ts';
-import { indexedDbMasterVault, MASTER_LOCK, sealMaster, withMaster } from './masterVault.ts';
+import { indexedDbMasterVault, keepStash, MASTER_LOCK, sealMaster, withMaster } from './masterVault.ts';
+import { fromBase64, pendingStash, toBase64, UNREADABLE, type NativeWrap } from './nativeWrap.ts';
 
 const key = (index = 0) => ({ index, secret: Uint8Array.from({ length: 32 }, (_, i) => i + 1) });
 
@@ -14,9 +15,11 @@ describe('the sealed master key', () => {
     expect(master.secret.every((b) => b === 0)).toBe(true);
     const sealed = kept.saved()!;
     expect(sealed).toMatchObject({ scid: 'scid1', index: 2, createdAt: 5 });
-    expect(sealed.wrapKey.extractable).toBe(false);
+    const wrapKey = sealed.wrapKey;
+    if (!wrapKey) throw new Error('the web record has no wrap key');
+    expect(wrapKey.extractable).toBe(false);
     expect(sealed.wrapped.data).toHaveLength(48);
-    await expect(crypto.subtle.exportKey('raw', sealed.wrapKey)).rejects.toThrow();
+    await expect(crypto.subtle.exportKey('raw', wrapKey)).rejects.toThrow();
     expect(Array.from(sealed.wrapped.data)).not.toEqual(Array.from(key().secret));
   });
 
@@ -71,6 +74,243 @@ describe('the sealed master key', () => {
 
   it('refuses to open a master key that is not there', async () => {
     await expect(withMaster(memoryMasterVault().vault, () => 1)).rejects.toThrow('no master key');
+  });
+
+  function usePlugin(plugin: NativeWrap | undefined): void {
+    const g = globalThis as { Capacitor?: unknown };
+    if (!plugin) delete g.Capacitor;
+    else g.Capacitor = { isNativePlatform: () => true, Plugins: { NativeKeyWrap: plugin } };
+  }
+
+  function echoingPlugin(fail: 'seal' | 'open' | 'mismatch' | undefined = undefined): NativeWrap & {
+    stashes: Map<string, { iv: string; data: string }>;
+  } {
+    const kept = new Map<string, string>();
+    const stashes = new Map<string, { iv: string; data: string }>();
+    return {
+      stashes,
+      available: async () => ({ kind: 'keystore' }),
+      seal: async ({ slot, plain }) => {
+        if (fail === 'seal') throw new Error('seal failed');
+        const iv = toBase64(crypto.getRandomValues(new Uint8Array(12)));
+        const data = toBase64(crypto.getRandomValues(new Uint8Array(8)));
+        kept.set(`${slot}:${iv}:${data}`, plain);
+        return { iv, data };
+      },
+      open: async ({ slot, iv, data }) => {
+        if (fail === 'open') throw new Error('open failed');
+        const plain = kept.get(`${slot}:${iv}:${data}`);
+        if (plain === undefined) throw new Error('open failed');
+        if (fail === 'mismatch') return { plain: toBase64(new Uint8Array(32)) };
+        return { plain };
+      },
+      forget: async ({ slot }) => {
+        for (const name of kept.keys()) if (name.startsWith(`${slot}:`)) kept.delete(name);
+        stashes.delete(slot);
+      },
+      stash: async ({ slot, iv, data }) => void stashes.set(slot, { iv, data }),
+      unstash: async ({ slot }) => stashes.get(slot) ?? {},
+    };
+  }
+
+  it('seals with the native plugin when the page is in the app, and opens that copy', async () => {
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      const kept = memoryMasterVault();
+      const master = key(4);
+      await sealMaster(kept.vault, 'scid-native', master, { now: 9 });
+      expect(master.secret.every((b) => b === 0)).toBe(true);
+      const sealed = kept.saved()!;
+      expect(sealed.nativeSlot).toBe('scid-native');
+      expect(sealed.wrapKey).toBeUndefined();
+      expect(await withMaster(kept.vault, (m) => Array.from(m.secret))).toEqual(Array.from(key().secret));
+      expect(plugin.stashes.has('scid-native')).toBe(true);
+    } finally {
+      usePlugin(undefined);
+    }
+  });
+
+  /**
+   * happy-dom has no IndexedDB. This fake is enough for the migration tests: one database, get/put/delete,
+   * and a transaction that stays open while `onsuccess` starts the next request.
+   */
+  function installIndexedDb(): void {
+    type Store = Map<string, unknown>;
+    const databases = new Map<string, Map<string, Store>>();
+    const copy = (value: unknown): unknown => {
+      if (!value || typeof value !== 'object' || !('wrapped' in value)) return value;
+      const record = value as { wrapped: { iv: Uint8Array; data: Uint8Array } };
+      return {
+        ...record,
+        wrapped: { iv: Uint8Array.from(record.wrapped.iv), data: Uint8Array.from(record.wrapped.data) },
+      };
+    };
+    const databasesApi = (stores: Map<string, Store>) => ({
+      close() {},
+      createObjectStore(name: string) {
+        if (!stores.has(name)) stores.set(name, new Map());
+      },
+      transaction(name: string) {
+        const store = stores.get(name);
+        if (!store) throw new Error('no store');
+        let pending = 0;
+        const tx = {
+          error: null as Error | null,
+          oncomplete: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onabort: null as (() => void) | null,
+          objectStore() {
+            return {
+              get: (key: string) => enqueue(() => store.get(key)),
+              put: (value: unknown, key: string) => enqueue(() => void store.set(key, copy(value))),
+              delete: (key: string) => enqueue(() => void store.delete(key)),
+            };
+          },
+        };
+        const finish = () => {
+          if (pending === 0 && !tx.error) tx.oncomplete?.();
+        };
+        const enqueue = (work: () => unknown) => {
+          pending++;
+          const request = {
+            result: undefined as unknown,
+            error: null as Error | null,
+            onsuccess: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+          };
+          queueMicrotask(() => {
+            try {
+              request.result = work();
+              request.onsuccess?.();
+            } catch (error) {
+              request.error = error as Error;
+              tx.error = error as Error;
+              request.onerror?.();
+              tx.onerror?.();
+            } finally {
+              pending--;
+              queueMicrotask(finish);
+            }
+          });
+          return request;
+        };
+        queueMicrotask(finish);
+        return tx;
+      },
+    });
+    (globalThis as { indexedDB?: unknown }).indexedDB = {
+      open(name: string) {
+        const request = {
+          result: undefined as ReturnType<typeof databasesApi> | undefined,
+          error: null as Error | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null,
+        };
+        queueMicrotask(() => {
+          let stores = databases.get(name);
+          const api = () => {
+            request.result = databasesApi(stores!);
+            return request.result;
+          };
+          if (!stores) {
+            stores = new Map();
+            databases.set(name, stores);
+            api();
+            request.onupgradeneeded?.();
+          }
+          api();
+          request.onsuccess?.();
+        });
+        return request;
+      },
+    };
+  }
+
+  it('moves an IndexedDB wrap key to the plugin only after the opened copy matches', async () => {
+    installIndexedDb();
+    usePlugin(undefined);
+    await indexedDbMasterVault.exclusive((tx) => tx.clear());
+    const master = key(6);
+    await sealMaster(indexedDbMasterVault, 'scid-move', master);
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      const sealed = await indexedDbMasterVault.load();
+      expect(sealed?.nativeSlot).toBe('scid-move');
+      expect(sealed?.wrapKey).toBeUndefined();
+      expect(await withMaster(indexedDbMasterVault, (m) => Array.from(m.secret))).toEqual(Array.from(key(6).secret));
+    } finally {
+      usePlugin(undefined);
+      await indexedDbMasterVault.exclusive((tx) => tx.clear());
+    }
+  });
+
+  it.each(['seal', 'open', 'mismatch'] as const)(
+    'leaves the IndexedDB wrap key when native %s fails',
+    async (fail) => {
+      installIndexedDb();
+      usePlugin(undefined);
+      await indexedDbMasterVault.exclusive((tx) => tx.clear());
+      await sealMaster(indexedDbMasterVault, 'scid-keep', key(8));
+      usePlugin(echoingPlugin(fail));
+      try {
+        const sealed = await indexedDbMasterVault.load();
+        expect(sealed?.wrapKey?.extractable).toBe(false);
+        expect(sealed?.nativeSlot).toBeUndefined();
+        expect(await withMaster(indexedDbMasterVault, (m) => m.index)).toBe(8);
+      } finally {
+        usePlugin(undefined);
+        await indexedDbMasterVault.exclusive((tx) => tx.clear());
+      }
+    },
+  );
+
+  it('finds no stash when native storage has nothing, and names an unreadable key', async () => {
+    const plugin = echoingPlugin();
+    expect(await pendingStash(plugin)).toBeUndefined();
+    usePlugin(plugin);
+    try {
+      const kept = memoryMasterVault();
+      kept.set({
+        scid: 'missing',
+        index: 0,
+        nativeSlot: 'missing',
+        wrapped: { iv: new Uint8Array(12), data: new Uint8Array([1]) },
+        createdAt: 1,
+      });
+      await expect(withMaster(kept.vault, () => 1)).rejects.toThrow(UNREADABLE);
+    } finally {
+      usePlugin(undefined);
+    }
+  });
+
+  it('writes a stash the person accepted, and does not replace a key that is already here', async () => {
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      const kept = memoryMasterVault();
+      await keepStash(kept.vault, {
+        slot: 'scid-stash',
+        index: 1,
+        createdAt: 3,
+        iv: toBase64(new Uint8Array(12)),
+        data: toBase64(new Uint8Array([1, 2, 3])),
+      });
+      expect(kept.saved()).toMatchObject({ scid: 'scid-stash', index: 1, nativeSlot: 'scid-stash' });
+      await keepStash(kept.vault, {
+        slot: 'other',
+        index: 0,
+        createdAt: 1,
+        iv: toBase64(new Uint8Array(12)),
+        data: toBase64(new Uint8Array([4])),
+      });
+      expect(kept.saved()?.scid).toBe('scid-stash');
+      expect(fromBase64(toBase64(Uint8Array.from([1, 2])))).toEqual(Uint8Array.from([1, 2]));
+    } finally {
+      usePlugin(undefined);
+    }
   });
 
   it('writes to IndexedDB only while holding the cross-tab lock', async () => {
