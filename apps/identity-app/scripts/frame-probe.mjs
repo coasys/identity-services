@@ -60,6 +60,8 @@ if (!page) {
   process.exit(1);
 }
 
+/** WebView does not list a cross-origin iframe as its own target. Use the frame's main world. */
+
 function connect(wsUrl) {
   const ws = new WebSocket(wsUrl);
   let next = 0;
@@ -69,16 +71,21 @@ function connect(wsUrl) {
     ws.addEventListener('open', resolve);
     ws.addEventListener('error', () => reject(new Error(`websocket ${wsUrl}`)));
   });
+  /** @type {((message: any) => void) | undefined} */
+  let onEvent;
   ws.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data));
-    const done = pending.get(message.id);
+    const done = message.id ? pending.get(message.id) : undefined;
     if (done) {
       pending.delete(message.id);
       done(message);
-    }
+    } else if (onEvent) onEvent(message);
   });
   return {
     ready: opened,
+    set onEvent(handler) {
+      onEvent = handler;
+    },
     send(method, params = {}, sessionId) {
       const id = ++next;
       return new Promise((resolve, reject) => {
@@ -123,44 +130,54 @@ await client.send('Runtime.evaluate', {
   returnByValue: true,
 });
 
-let frameTarget;
+await client.send('Page.enable');
+await client.send('Runtime.enable');
+let child;
+let frameContextId;
 const deadline = Date.now() + 15000;
 while (Date.now() < deadline) {
-  const list = await targets();
-  frameTarget = list.find((target) => String(target.url).startsWith(frameUrl) || String(target.url).startsWith('chrome-error:'));
-  if (frameTarget?.webSocketDebuggerUrl) break;
+  const tree = await client.send('Page.getFrameTree');
+  child = (tree.frameTree.childFrames ?? []).map((entry) => entry.frame).find((frame) => frame.name === 'coasys-frame-probe');
+  if (child && child.url && child.url !== 'about:blank') break;
   await sleep(300);
 }
-if (!frameTarget?.webSocketDebuggerUrl) {
-  console.error('the cross-origin frame did not become a devtools target');
-  console.log(JSON.stringify({ main: main.result?.value, targets: (await targets()).map((target) => target.url) }, null, 2));
+if (!child || child.url === 'about:blank') {
+  console.error('the iframe did not leave about:blank');
+  console.log(JSON.stringify({ main: main.result?.value, child }, null, 2));
   client.close();
   process.exit(1);
 }
-
-const attached = await client.send('Target.attachToTarget', { targetId: frameTarget.id, flatten: true });
-const sessionId = attached.sessionId;
-await client.send('Runtime.enable', {}, sessionId);
-const frame = await client.send(
-  'Runtime.evaluate',
-  {
-    expression: `({
-      bridge: typeof window.androidBridge,
-      plugin: typeof window.Capacitor?.Plugins?.NativeKeyWrap,
-      href: location.href,
-      topPost: (() => {
-        try {
-          window.top.androidBridge.postMessage('probe');
-          return 'called';
-        } catch (error) {
-          return 'thrown:' + (error && error.name);
-        }
-      })()
-    })`,
-    returnByValue: true,
-  },
-  sessionId,
-);
+const contexts = [];
+client.onEvent = (message) => {
+  if (message.method === 'Runtime.executionContextCreated') contexts.push(message.params.context);
+};
+await client.send('Runtime.disable').catch(() => undefined);
+await client.send('Runtime.enable');
+await sleep(400);
+frameContextId = contexts.find((context) => context.auxData?.frameId === child.id && context.auxData?.isDefault)?.id;
+if (!frameContextId) {
+  console.error('no main world for the iframe');
+  console.log(JSON.stringify({ child, contexts }, null, 2));
+  client.close();
+  process.exit(1);
+}
+const frame = await client.send('Runtime.evaluate', {
+  contextId: frameContextId,
+  returnByValue: true,
+  expression: `({
+    bridge: typeof window.androidBridge,
+    plugin: typeof window.Capacitor?.Plugins?.NativeKeyWrap,
+    href: location.href,
+    topPost: (() => {
+      try {
+        window.top.androidBridge.postMessage('probe');
+        return 'called';
+      } catch (error) {
+        return 'thrown:' + (error && error.name);
+      }
+    })()
+  })`,
+});
 
 let seal = 'not-run';
 if (expectBridge) {
@@ -183,7 +200,7 @@ if (expectBridge) {
 
 const report = {
   main: main.result?.value,
-  frame: frame.result?.value,
+  frame: { ...frame.result?.value, frameUrl: child.url, unreachableUrl: child.unreachableUrl ?? null },
   seal,
 };
 console.log(JSON.stringify(report, null, 2));
