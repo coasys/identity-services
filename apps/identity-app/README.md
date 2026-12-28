@@ -20,7 +20,7 @@ Capacitor html5mode serves the root `index.html` for every path that has no file
 
 The wrap key of the master secret moves to native storage. `masterVault` keeps its IndexedDB transactions. On the native path the record holds `nativeSlot` (the identity scid) and the sealed bytes. It does not hold a WebCrypto wrap key. The plain secret is in JavaScript memory only for one `withMaster` call. The page still signs in wasm. Native storage protects the key at rest.
 
-`NativeKeyWrap` (`src/nativeKeyWrap.ts`) is the shared API. Android implements it in `NativeKeyWrapPlugin.kt`. iOS is a stub in that file's header. Lal fills the Swift side to the same calls.
+`NativeKeyWrap` (`src/nativeKeyWrap.ts`) is the shared API. Android implements it in `NativeKeyWrapPlugin.kt`. iOS implements the same calls in `ios/App/App/NativeKeyWrap.swift`.
 
 | Call | Result |
 | --- | --- |
@@ -31,7 +31,7 @@ The wrap key of the master secret moves to native storage. `masterVault` keeps i
 | `stash({slot, iv, data})` | Writes the sealed blob only, under `noBackupFilesDir` |
 | `unstash({slot})` | `{iv, data}`, or `{}` when nothing is stashed |
 
-Phase 1 sets no user authentication on the key. Phase 2 needs a new key: `setUserAuthenticationRequired(true)` cannot be turned on for a key that already exists. Phase 2 was not run on the emulator. StrongBox is requested when the API allows it. A failure deletes that alias and makes the key again without StrongBox. This emulator accepted the StrongBox flag. That is not proof of a hardware StrongBox.
+Phase 1 does not ask for a biometric. On API 28 and newer the key is usable only while the phone is unlocked (`setUnlockedDeviceRequired(true)`). That is not a biometric prompt. Phase 2 needs a new key: `setUserAuthenticationRequired(true)` cannot be turned on for a key that already exists. Phase 2 was not run on the emulator. StrongBox is requested when the API allows it. A failure deletes that alias only when this call was creating it, and makes the key again without StrongBox. A key that was already in the slot is left in place. This emulator accepted the StrongBox flag. That is not proof of a hardware StrongBox.
 
 `android:allowBackup` is `false`. `backup_rules.xml` and `data_extraction_rules.xml` exclude the app data. There is no Block Store and no Credential Manager. The 12 words remain the recovery.
 
@@ -100,7 +100,7 @@ The manifest has two intent filters, both `android:autoVerify="true"`, scheme `h
 
 `pathPrefix="/d"` is not used. It would also match `/downloads`. `/o` is not claimed. `/o` replaces the location with `coasys://link`.
 
-`routeDeepLink` (pure, unit-tested) returns `/d` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`). `appUrlOpen` routes every later open. The start page waits for that lookup and does not replace the location with `/me` while the stored value starts with `https:`.
+`routeDeepLink` (pure, unit-tested) returns `/d` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`). `appUrlOpen` routes every later open. The start page waits for that lookup. It skips its own redirect to `/me` only on the document that is opening the link. A later load of `/` in the same session runs the start page. The stored URL stays so the same link is not followed twice.
 
 When the app is not installed, the `https` URL opens in the browser. App Links do that with no extra page.
 
@@ -152,6 +152,8 @@ The dev flavor uses a committed debug keystore, `apps/identity-app/android/app/d
 
 Anybody can sign an app as `org.coasys.id.dev`, because the keystore is public. Its links are served on `dev.coasys.id` only. Staging and production do not list this fingerprint, and they serve no `assetlinks` entry for an `org.coasys.id` package. If dev IDs start to matter, a human makes a private dev signing key.
 
+The APK that CI publishes is the `dev` build type. `debuggable` is false. It is signed with this same public debug keystore. The fingerprint in `assetlinks.json` stays the fingerprint of that key. A local emulator build stays the `debug` build type, because the frame probe attaches to a debuggable WebView.
+
 A release key is human-only. Do not create one in CI or on a workstation for this app. A later release job needs these GitHub Actions secrets, set by a person:
 
 - `ANDROID_KEYSTORE_BASE64`
@@ -163,11 +165,11 @@ Play App Signing holds the app signing key. The release SHA-256 fingerprint of t
 
 ## CI and the download page
 
-Workflow `.github/workflows/android-debug-apk.yml`, job `android-debug-apk`. It runs on a push to `dev` and on pull requests. The token permission is `contents: write`.
+Workflow `.github/workflows/android-debug-apk.yml`. It runs on a push to `dev` and on pull requests. Job `android-debug-apk` has `contents: read`. Job `publish-dev-apk` runs only on a push to `dev` and has `contents: write`. A pull request never gets a write token.
 
-The job runs the app unit tests, the app typecheck, and the site unit tests, then `assembleDebug` with JDK 21 and Android SDK platform `android-37.0`. It uploads the debug APK as the artifact `coasys-id-dev`. On a push to `dev` it replaces the asset `coasys-id-dev.apk` on the pre-release `identity-app-dev`.
+The read-only job runs the app unit tests, the app typecheck, and the site unit tests, then `assembleDev` with JDK 21 and Android SDK platform `android-37.0`. It uploads `app-dev.apk` as the artifact `coasys-id-dev`. The publish job writes `coasys-id-dev.apk.sha256` (`sha256sum` of the APK) and `coasys-id-dev.json` (`commit` and `sha256`). On a push to `dev` it replaces those three assets on the pre-release `identity-app-dev`. The release notes are: Test build. Use a throwaway ID only. Anybody can make an update for this app.
 
-The development site has `/app/` ("Get Coasys ID for Android (dev build)"). The link is `appDownload` in `config/development.json`: `https://dev.coasys.id/downloads/coasys-id-dev.apk`. The file host is the dev box. Staging, production, and e2e do not build that page.
+The development site has `/app/` ("Get Coasys ID for Android (dev build)"). The link is `appDownload` in `config/development.json`: `https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk`. The same directory has `coasys-id-dev.apk.sha256` and `coasys-id-dev.json`. The page links to those two files. It does not fetch them. Staging, production, and e2e do not build that page.
 
 ## Build
 
@@ -186,3 +188,37 @@ pnpm --filter ./apps/identity-app build:android
 `keysSupported` in `apps/identity-site/src/browserKey.ts` is the site's check: it tries `generateKey` for Ed25519. Only `/link` uses it, and that page says "This browser is too old". `/create`, `/restore`, `/d`, `/connect` and `/me` do not. They start, and the flow fails when a key is needed. `device.ts` only decides phone or computer. It does not look at WebCrypto.
 
 Inside the app, a phone route's first document is `webview-gate/index.html`. That file loads `app-shell.js` and no site script. A sibling module does not wait for the shell's top-level await, and `trusted-types 'none'` forbids the shell from inserting the site script itself. On that document, when `Capacitor.isNativePlatform()` and Ed25519 is missing, the shell draws one page and does not return. No key is made. Nothing is sent. The title is "Update Android System WebView". The text says this WebView is too old, that Coasys ID needs Android System WebView 137 or newer, and how to update it in Google Play. The last line is the `Chrome/<version>` token from the user agent. "Try again" reloads. When Ed25519 works, the shell opens the same path with `?coasys_app=1`, and the local server then serves the real page. A WebView whose version is known to be below 137 never receives that page. A phone browser does not load `app-shell.js`, so it does not show this page.
+
+The same page is shown when the document is the native app and `window.androidBridge` is missing. The app treats `WEBVIEW_SERVER_URL` as native, because removing the JavaScript interface makes `Capacitor.getPlatform()` report `web`. When the Chrome major is 137 or newer, the page adds: "This phone's WebView cannot keep the key safe. Coasys ID will not run here." No key is made. Nothing is sent.
+
+`MainActivity.onCreate` calls `removeJavascriptInterface("androidBridge")` as soon as `super.onCreate` returns. On the normal path the bridge is a message listener, and that call removes nothing. When Capacitor fell back to the JavaScript interface, the interface is removed and the app shows the page above. `android.useLegacyBridge` is false. `android.minWebViewVersion` is 137. The plugin also rejects every call with "the bridge is not origin-restricted" unless the message-listener feature is present, the legacy bridge is off, and the WebView major is at least 137.
+
+## Frame probe
+
+`scripts/frame-probe.mjs` checks a running debug build. The debug build is debuggable, so the WebView exposes a devtools socket. From `apps/identity-app`, with the app in the foreground:
+
+```sh
+node scripts/frame-probe.mjs
+```
+
+The script runs `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`, injects `<iframe src="https://dev-check.coasys.id/">`, and attaches to that frame. It expects `typeof window.androidBridge === 'undefined'` and `typeof window.Capacitor?.Plugins?.NativeKeyWrap === 'undefined'` in the frame, and a thrown error from `window.top.androidBridge.postMessage`. WebView 124 is enough. The probe does not need Ed25519.
+
+`node scripts/frame-probe.mjs --expect-bridge` is for a throwaway build with `android.useLegacyBridge: true` and without `removeJavascriptInterface`. That frame must see `androidBridge`, and a seal from the main frame must reject with "the bridge is not origin-restricted". Do not commit that throwaway.
+
+## HOW TO TEST ON A PHONE
+
+These steps are for the dev APK. It is a test build. Use a throwaway ID only. Anybody can make an update for this app.
+
+1. Open `https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk` on the phone and download the file. The SHA-256 and the commit are the sibling files `coasys-id-dev.apk.sha256` and `coasys-id-dev.json` on the same release.
+2. Android asks before it installs an app that did not come from the Play store. Allow install from this source (the browser, or the Files app). Then install.
+3. Open Coasys ID. The first screen shows a line that says `Test build`. That line stays. It cannot be dismissed.
+4. To make a throwaway ID, choose the visitor action that starts creation and follow the 12 words. Write the 12 words down. They are the only way back. Do not use an ID you care about.
+5. What works in this build: the app opens, the start page shows, and a link to `https://dev.coasys.id/d#…` can open the app when the phone has verified the app link. What does not work until the two human steps below are done: creating an ID against the dev services, and installing from a release asset that CI has not published yet. A WebView older than 137 stops on the update page and makes no key.
+6. To remove it: Android Settings, Apps, Coasys ID, Uninstall. That deletes the app and the keystore keys it made.
+
+Before an ID can be made in the app, two things have to happen. Each one needs a human:
+
+- identity-services#24 merged and deployed to the dev Worker. The deploy sets `CORS_ORIGINS` and `CAPTCHA_SITE_ORIGINS` to include `https://coasys-id.invalid`. The person who holds the Cloudflare dev secrets does that. Needs a human.
+- identity-services#23 merged to `dev`. CI then publishes the APK on the `identity-app-dev` release. Needs a human.
+
+The store host (`store-dev.coasys.app`) has its own CORS list. That list is not these two settings.
