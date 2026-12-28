@@ -12,6 +12,8 @@ const config: CapacitorConfig = {
   appId: 'org.coasys.id.dev',
   appName: 'Coasys ID',
   webDir: 'www',
+  // NativeKeyWrap.open returns sensitive bytes. Never log bridge responses.
+  loggingBehavior: 'none',
   server: {
     androidScheme: 'https',
     allowNavigation: [],

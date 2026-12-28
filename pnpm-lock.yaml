@@ -59,6 +59,9 @@ importers:
       '@capacitor/core':
         specifier: ^9.2.1
         version: 9.2.1
+      '@capacitor/ios':
+        specifier: ^9.2.1
+        version: 9.2.1(@capacitor/core@9.2.1)
     devDependencies:
       '@capacitor/cli':
         specifier: ^9.2.1
@@ -134,6 +137,11 @@ packages:
 
   '@capacitor/core@9.2.1':
     resolution: {integrity: sha512-yckk7ImcP0zO3Ic9bK1SMx32YN8l86Hkfd69a5jBYtwPjfjjsEWrk37vukJLw/15jrUyKkbSvEZ5IHxbXPO8+w==}
+
+  '@capacitor/ios@9.2.1':
+    resolution: {integrity: sha512-+BuxY5Q/N85J4MRp94SoUx8F9hjwgWWMLatb+x4Bk9ElEAOGTqsYrWTj8NI8nX5MzAYAbBK66+c4Hhce7p7pGg==}
+    peerDependencies:
+      '@capacitor/core': ^9.2.0
 
   '@cloudflare/kv-asset-handler@0.5.0':
     resolution: {integrity: sha512-jxQYkj8dSIzc0cD6cMMNdOc1UVjqSqu8BZdor5s8cGjW2I8BjODt/kWPVdY+u9zj3ms75Q5qaZgnxUad83+eAg==}
@@ -3003,6 +3011,10 @@ snapshots:
   '@capacitor/core@9.2.1':
     dependencies:
       tslib: 2.9.1
+
+  '@capacitor/ios@9.2.1(@capacitor/core@9.2.1)':
+    dependencies:
+      '@capacitor/core': 9.2.1
 
   '@cloudflare/kv-asset-handler@0.5.0': {}
 

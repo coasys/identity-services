@@ -12,7 +12,7 @@ The Android origin is `https://localhost` (`server.androidScheme` is `https`). D
 
 `allowNavigation` is empty. An `https` link the site opens leaves the WebView and opens in the system browser.
 
-Capacitor html5mode serves the root `index.html` for every path that has no file extension. `DirectoryIndexClient` (Android) serves `path/index.html` for those paths and leaves the address as the page wrote it. `/d#…` stays `/d#…`. iOS needs the same map. Lal adds `ios/`.
+Capacitor html5mode serves the root `index.html` for every path that has no file extension. `DirectoryIndexClient` (Android) serves `path/index.html` for those paths and leaves the address as the page wrote it. `/d#…` stays `/d#…`. On iOS, `DirectoryRouter` maps the same paths to bundled files without a redirect.
 
 ## What the key storage does
 
@@ -76,7 +76,7 @@ AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 108
 
 ## Hosts the app origin must be allowed on
 
-Do not change a staging or production host for this. The dev hosts need the app origin `https://localhost`. The iOS origin is `capacitor://localhost` until Lal sets another.
+Do not change a staging or production host for this. The dev hosts need the app origin `https://localhost`. The iOS origin is `capacitor://localhost` (the Capacitor default). Allow this origin too on the three restricted development routes below.
 
 | Host | What it checks | What the dev deploy needs |
 | --- | --- | --- |
@@ -114,6 +114,29 @@ Development build only, from `config/development.json` `identityApp`:
 The fingerprint is public. It is the debug key below. The Coasys app ids `org.coasys.app.dev` and `org.coasys.app.dev.debug` still have no fingerprint, so the build warns and omits those statements. Staging and production do not serve this file.
 
 `/.well-known/apple-app-site-association` is not served. `nativeApp.appleTeamId` is null. Do not invent a Team ID. When the owner supplies one, Lal's Universal Links need a second detail: app id `<TeamID>.<bundle id>`, component `/d` (and `/d/` if the path form needs it), content type `application/json`, no redirect. The generator today writes only the Coasys app and the path `/email/done`.
+
+## iOS development build
+
+The bundle id is `org.coasys.id.dev`. From the repository root, run:
+
+```sh
+pnpm --filter ./apps/identity-app build:web
+cd apps/identity-app
+pnpm exec cap sync ios
+xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+Open `ios/App/App.xcodeproj` in Xcode to run it. The Swift packages use the local pnpm install. Do not copy the WebView build into git.
+
+| iOS check | Result or limit |
+| --- | --- |
+| Xcode 26.6, iPhone 17 simulator, iOS 26.3 | The unsigned Debug build launched. A test page in a temporary copy saw `capacitor://localhost` and `available()` returned `keychain`. This identifies the plugin, not access to the Keychain. |
+| Unsigned Keychain probe | The initial test-slot delete failed with OSStatus `-34018` (no application identifier or Keychain access group). Seal, open, tamper rejection, stash and deletion still need a signed run. |
+| NativeKeyWrap | One AES-256-GCM key per slot in the Keychain. The item uses `WhenUnlockedThisDeviceOnly` and does not sync. It stores the authenticated stash with the key. Forget deletes the item. |
+| Key access | The native code can read the key. The WebView cannot export it through the plugin. This is not a Secure Enclave key. Phase 1 has no biometric prompt. Capacitor logging is off because open returns plaintext. |
+| Universal Links | The entitlement names only `applinks:dev.coasys.id`. SwiftUI passes browsing activities to Capacitor. Test a real tap on a signed device after the site serves the association file described above. |
+| Camera | The app declares why it needs the camera. Test QR capture on a device. |
 
 ## Signing
 
