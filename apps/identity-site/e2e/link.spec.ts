@@ -340,7 +340,7 @@ test('a wrong code links nothing and cannot be tried again', async () => {
   const { pc, mobile, code } = await toCode();
   await mobile.getByLabel('Code on the computer').fill(code === 'AAA AAA' ? 'BBB BBB' : 'AAA AAA');
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
-  await expect(mobile.getByText('That was not the code on the computer')).toBeVisible();
+  await expect(mobile.getByText('That code doesn’t match the one on the computer')).toBeVisible();
   await expect(mobile.locator('input')).toHaveCount(0);
   await expect(pc.getByText('Your phone didn’t approve')).toBeVisible({ timeout: 15_000 });
   await shot(mobile, '36-phone-wrong-code');

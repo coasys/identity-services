@@ -193,7 +193,7 @@ test('the lost phone can no longer sign in, link or write, also when it is shown
   const refused = await told.connect();
   expect(refused.type).toBe('denied');
   expect(refused.reason).toBe('old-key');
-  expect(refused.said).toContain('old key');
+  expect(refused.said).toContain('old master key');
   await told.close();
 
   // Its thief serves it yesterday's log, so the page signs whatever it is asked to.

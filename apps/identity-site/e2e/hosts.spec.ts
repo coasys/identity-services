@@ -150,7 +150,7 @@ test('a new identity stands when its list cannot be saved, and the next visit sa
       }[name]!,
     ),
   );
-  await expect(page.getByText('not saved yet')).toBeVisible();
+  await expect(page.getByText('isn’t saved yet')).toBeVisible();
   await page.close();
   await back();
 
