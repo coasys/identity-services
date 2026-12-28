@@ -1,0 +1,147 @@
+# Coasys ID (phone)
+
+The phone app is a Capacitor shell around the development build of `apps/identity-site`. The WebView loads the files in the app package. There is no `server.url`.
+
+The Android application id of this build is `org.coasys.id.dev`. The id `org.coasys.id` is reserved for a later release build. The app name is Coasys ID.
+
+The start page is the site's own `index.html`. That page sends an existing identity to `/me`. With no identity it shows the visitor home. This app adds no screen of its own.
+
+## Origin
+
+The Android origin is `https://localhost` (`server.androidScheme` is `https`). Do not set `server.hostname` to `dev.coasys.id`. The local file server would then answer the page's own calls to that host. `identityServices` is that same host.
+
+`allowNavigation` is empty. An `https` link the site opens leaves the WebView and opens in the system browser.
+
+Capacitor html5mode serves the root `index.html` for every path that has no file extension. `DirectoryIndexClient` (Android) serves `path/index.html` for those paths and leaves the address as the page wrote it. `/d#…` stays `/d#…`. iOS needs the same map. Lal adds `ios/`.
+
+## What the key storage does
+
+The wrap key of the master secret moves to native storage. `masterVault` keeps its IndexedDB transactions. On the native path the record holds `nativeSlot` (the identity scid) and the sealed bytes. It does not hold a WebCrypto wrap key. The plain secret is in JavaScript memory only for one `withMaster` call. The page still signs in wasm. Native storage protects the key at rest.
+
+`NativeKeyWrap` (`src/nativeKeyWrap.ts`) is the shared API. Android implements it in `NativeKeyWrapPlugin.kt`. iOS is a stub in that file's header. Lal fills the Swift side to the same calls.
+
+| Call | Result |
+| --- | --- |
+| `available()` | `{kind: 'keystore'}` on Android, `'keychain'` on iOS, `'none'` on the web |
+| `seal({slot, plain})` | `{iv, data}`, base64. One AES-256-GCM key per slot, made on the first seal, never exportable |
+| `open({slot, iv, data})` | `{plain}` or a rejection. A bad open never returns other bytes |
+| `forget({slot})` | Deletes the key and the stash. A missing slot is not an error |
+| `stash({slot, iv, data})` | Writes the sealed blob only, under `noBackupFilesDir` |
+| `unstash({slot})` | `{iv, data}`, or `{}` when nothing is stashed |
+
+Phase 1 sets no user authentication on the key. Phase 2 needs a new key: `setUserAuthenticationRequired(true)` cannot be turned on for a key that already exists. Phase 2 was not run on the emulator. StrongBox is requested when the API allows it. A failure deletes that alias and makes the key again without StrongBox. This emulator accepted the StrongBox flag. That is not proof of a hardware StrongBox.
+
+`android:allowBackup` is `false`. `backup_rules.xml` and `data_extraction_rules.xml` exclude the app data. There is no Block Store and no Credential Manager. The 12 words remain the recovery.
+
+### Migration
+
+A start that finds a wrap key only in IndexedDB seals that secret with the native key, opens it, and compares an Ed25519 signature of the fixed message `coasys-id-native-wrap`. The IndexedDB wrap key is deleted only after that compare. A throw at any step leaves the IndexedDB copy. The unit tests cover a plugin that throws on seal, on open, and on a mismatched plain.
+
+On this emulator the compare cannot run. See the table below. The wrap key then stays in IndexedDB. The next start tries again.
+
+### A fresh install (iOS, Lal)
+
+The Keychain item is `ThisDeviceOnly` and is not synchronizable. `unstash` on a fresh install is followed by an explicit confirm in the UI. The string is `This phone still holds an identity. Use it?` The page also says `Say yes only if this is your ID.` The buttons are `Use it` and `Not now`. The page does not use the stashed identity before that answer.
+
+### Limits (measured)
+
+These sentences are the threat this storage answers, and the limits it does not remove.
+
+- A WebView-only reset can drop IndexedDB while the Keystore key and the file in `noBackupFilesDir` remain. The stash can restore the sealed blob. The person confirms first.
+- `adb shell pm clear org.coasys.id.dev` removes the WebView profile and `noBackupFilesDir`. After that clear the stash is gone, `unstash` returns `{}`, and the page shows the visitor home. It does not crash. `pm clear` removes the sealed file. Treat the Keystore entry as gone with the app data: this test did not find a usable key afterwards.
+- Uninstall removes the same data. The 12 words are the way back.
+- A person with root, or a script that runs in this page, can use the key while the page has it open. Native storage does not stop that.
+- The open secret exists as bytes in JavaScript for the length of `withMaster`. The same is true of the web path today.
+- This build must not promise "your master key lives in this app" as survival across a data clear. The native plugin is in the APK. On WebView 124 the master wrap key does not leave IndexedDB, because the compare needs Ed25519.
+
+When the native key cannot be opened, the page says: `The key on this phone cannot be opened. Restore your ID with the 12 words.`
+
+## WebView facts (emulator)
+
+AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 1080×2400. Android System WebView `124.0.6367.219`. User agent contains `Chrome/124.0.6367.219`. Origin `https://localhost`.
+
+| Check | Result |
+| --- | --- |
+| Ed25519 `generateKey` | Fails. `NotSupportedError`: `Algorithm: Unrecognized name`. Sign and verify were not reached. Chromium WebView 137 or newer is required. Safari/WKWebView 17 or newer is the iOS floor. |
+| AES-GCM-256 | Generate, encrypt, and a non-extractable key succeed. A 32-byte plain gives a 48-byte ciphertext. |
+| IndexedDB across process death | A marker in database `coasys-probe` survived force-stop and a new start. |
+| Native seal across process death | `available` returned `{kind:'keystore'}`. `seal` then `open` of a probe string (not a master key) matched. After force-stop, `unstash` and `open` of that probe still matched. The sealed file was in `no_backup`. |
+| `pm clear org.coasys.id.dev` | The app starts. The visitor home is shown. `no_backup` is empty. `unstash` of the probe slot returns `{}`. `/create` shows the email step, so no identity record remains. |
+| Move of a real wrap key | Not completed on this WebView. `markSecret` imports an Ed25519 key and throws. `adoptNative` then keeps the IndexedDB wrap key. |
+| Camera on `/d` | The manifest has `CAMERA`. The system dialog asks to allow pictures and video. "While using the app" grants it. `getUserMedia` returns a live track. The frame was 960×1280 (`readyState` 4). The emulator flag `-camera-back virtualscene` painted its room into the page. The deep-link screen has no `video` element. |
+| Clipboard | `navigator.clipboard.writeText` and `readText` throw `NotAllowedError` (permission denied) with no user gesture. This app adds no clipboard plugin. |
+| Deep link fragment | A cold `VIEW` of `https://dev.coasys.id/d#coasys:device:1:fake-device-string` keeps the fragment. The approve page reads `window.location.href`, then `replaceState` removes the hash. The page shows "Is the computer in front of you?" with Yes and Stop. No camera is open yet. |
+
+`/create` was opened after the clear. The email step is on screen. The captcha frame `https://dev-check.coasys.id/` failed in the WebView with `net::ERR_BLOCKED_BY_RESPONSE`. No email was sent. No account was created on `dev.coasys.id`. A full create also needs a store and, on this WebView, Ed25519, which this image does not have.
+
+## Hosts the app origin must be allowed on
+
+Do not change a staging or production host for this. The dev hosts need the app origin `https://localhost`. The iOS origin is `capacitor://localhost` until Lal sets another.
+
+| Host | What it checks | What the dev deploy needs |
+| --- | --- | --- |
+| `https://store-dev.coasys.app` | `CORS_ORIGINS` is `AllowOrigin::list` on writes and on reads that are not public (`identity-store/src/routes.rs`, `main.rs`). | Add `https://localhost`. |
+| `GET /v1/logs/{scid}` and `GET /v1/heads/{scid}` on that store | `AllowOrigin::any()`. | No change. |
+| `https://dev.coasys.id/api/vouch/*` | The worker mounts `createVouchRoutes` with no CORS middleware (`src/index.ts`). A browser call is same-origin only. | Allow `https://localhost` on the dev worker only. |
+| `https://dev-check.coasys.id` | The captcha page checks `event.origin` against `CAPTCHA_SITE_ORIGINS` and sets `frame-ancestors` to that list (`src/captcha/page.ts`). | Add `https://localhost` on the dev worker only. The emulator showed the frame blocked. |
+
+## Deep links
+
+The QR code a desktop shows is `https://<site>/d#coasys:device:1:…`. This app claims only that path, on `dev.coasys.id`.
+
+The manifest has two intent filters, both `android:autoVerify="true"`, scheme `https`, host `dev.coasys.id`:
+
+- `android:path="/d"`
+- `android:pathPrefix="/d/"`
+
+`pathPrefix="/d"` is not used. It would also match `/downloads`. `/o` is not claimed. `/o` replaces the location with `coasys://link`.
+
+`routeDeepLink` (pure, unit-tested) returns `/d` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`). `appUrlOpen` routes every later open. The start page waits for that lookup and does not replace the location with `/me` while the stored value starts with `https:`.
+
+When the app is not installed, the `https` URL opens in the browser. App Links do that with no extra page.
+
+### Files the site serves
+
+Development build only, from `config/development.json` `identityApp`:
+
+| File | Value |
+| --- | --- |
+| `/.well-known/assetlinks.json` | One statement. `relation` is `delegate_permission/common.handle_all_urls`. `namespace` is `android_app`. `package_name` is `org.coasys.id.dev`. `sha256_cert_fingerprints` is `4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B`. |
+| Content-Type | `application/json` |
+| Other headers | The locked page rule in `headers.ts`: CSP, `nosniff`, `no-store`, `X-Frame-Options: DENY`, and the rest of that rule. |
+| Redirect | None. nginx uses `location = /.well-known/assetlinks.json` and `try_files` of that file. |
+
+The fingerprint is public. It is the debug key below. The Coasys app ids `org.coasys.app.dev` and `org.coasys.app.dev.debug` still have no fingerprint, so the build warns and omits those statements. Staging and production do not serve this file.
+
+`/.well-known/apple-app-site-association` is not served. `nativeApp.appleTeamId` is null. Do not invent a Team ID. When the owner supplies one, Lal's Universal Links need a second detail: app id `<TeamID>.<bundle id>`, component `/d` (and `/d/` if the path form needs it), content type `application/json`, no redirect. The generator today writes only the Coasys app and the path `/email/done`.
+
+## Signing
+
+The dev flavor uses a committed debug keystore, `apps/identity-app/android/app/debug.keystore`. The store password is `android`. The key password is `android`. The alias is `androiddebugkey`. This file is not a secret. It is the public Android debug convention, for the dev environment only. `.gitleaks.toml` allowlists that path for that reason.
+
+A release key is human-only. Do not create one in CI or on a workstation for this app. A later release job needs these GitHub Actions secrets, set by a person:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+Play App Signing holds the app signing key. The release SHA-256 fingerprint of that key is the value production `assetlinks.json` must publish. This repository does not contain that fingerprint.
+
+## CI and the download page
+
+Workflow `.github/workflows/android-debug-apk.yml`, job `android-debug-apk`. It runs on a push to `dev` and on pull requests. The token permission is `contents: write`.
+
+The job runs the app unit tests, the app typecheck, and the site unit tests, then `assembleDebug` with JDK 21 and Android SDK platform `android-37.0`. It uploads the debug APK as the artifact `coasys-id-dev`. On a push to `dev` it replaces the asset `coasys-id-dev.apk` on the pre-release `identity-app-dev`.
+
+The development site has `/app/` ("Get Coasys ID for Android (dev build)"). The link is `appDownload` in `config/development.json`: `https://dev.coasys.id/downloads/coasys-id-dev.apk`. The file host is the dev box. Staging, production, and e2e do not build that page.
+
+## Build
+
+```
+pnpm --filter ./apps/identity-app test
+pnpm --filter ./apps/identity-app typecheck
+pnpm --filter ./apps/identity-app build:android
+```
+
+`build:android` builds the identity site with `COASYS_ENV=development`, copies `dist` to `www`, bundles `app-shell.js` into those pages, runs `cap sync android`, and runs `gradlew assembleDebug`.
