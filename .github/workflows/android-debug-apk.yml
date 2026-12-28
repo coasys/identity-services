@@ -52,17 +52,17 @@ jobs:
       - name: Site unit tests
         run: pnpm --filter ./apps/identity-site test
 
-      - name: Build the debug APK
+      - name: Build the published dev APK
         run: |
           pnpm --filter ./apps/identity-app build:web
           pnpm --filter ./apps/identity-app exec cap sync android
           cd apps/identity-app/android
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDev --no-daemon
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coasys-id-dev
-          path: apps/identity-app/android/app/build/outputs/apk/debug/app-debug.apk
+          path: apps/identity-app/android/app/build/outputs/apk/dev/app-dev.apk
 
   publish-dev-apk:
     name: Replace the dev pre-release asset
@@ -81,10 +81,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cp apk/app-debug.apk coasys-id-dev.apk
+          cp apk/app-dev.apk coasys-id-dev.apk
+          sha256sum coasys-id-dev.apk > coasys-id-dev.apk.sha256
+          sha=$(awk '{print $1}' coasys-id-dev.apk.sha256)
+          printf '{"commit":"%s","sha256":"%s"}\n' "$GITHUB_SHA" "$sha" > coasys-id-dev.json
+          notes='Test build. Use a throwaway ID only. Anybody can make an update for this app.'
           if ! gh release view identity-app-dev >/dev/null 2>&1; then
             gh release create identity-app-dev --prerelease \
               --title "Coasys ID (dev)" \
-              --notes "Debug APK of the Coasys ID phone app. Signed with the public debug keystore in this repository. Not a release build."
+              --notes "$notes"
+          else
+            gh release edit identity-app-dev --notes "$notes"
           fi
-          gh release upload identity-app-dev coasys-id-dev.apk --clobber
+          gh release upload identity-app-dev coasys-id-dev.apk coasys-id-dev.apk.sha256 coasys-id-dev.json --clobber
