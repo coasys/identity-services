@@ -513,6 +513,18 @@ describe('capabilities', () => {
     expect(of('perspective', 'neighbourhood://Qm-1_a.b')).toBeDefined();
   });
 
+  it("takes AD4M's domain with a space by its whole name, and nothing around it", () => {
+    const of = (domain: string, pointer = '*', can = 'READ') =>
+      cleanCapabilities([{ with: { domain, pointers: [pointer] }, can: [can] }]);
+    const ai = { with: { domain: 'artificial intelligence', pointers: ['*'] }, can: ['TRANSCRIBE'] };
+    expect(cleanCapabilities([ai])).toEqual([ai]);
+    expect(describeCapabilities([ai])).toBe('TRANSCRIBE on artificial intelligence');
+    for (const near of ['artificial intelligence ', 'artificial  intelligence', 'artificial intelligence is safe'])
+      expect(of(near), near).toBeUndefined();
+    expect(of('*', 'artificial intelligence')).toBeUndefined();
+    expect(of('*', '*', 'artificial intelligence')).toBeUndefined();
+  });
+
   it('puts full access first and names every capability', () => {
     const text = describeCapabilities([
       { with: { domain: 'perspective', pointers: ['p1'] }, can: ['READ'] },
