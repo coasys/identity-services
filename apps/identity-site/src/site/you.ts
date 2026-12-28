@@ -318,7 +318,7 @@ export class You {
     place.classList.add('on', slot.hue);
     const [upper, lower] = ['t a', 't b'].map((name) => node('i', '', name));
     const picture = device(slot);
-    place.append(upper, lower, picture, unseen(`${slot.kind}, counts as you`));
+    place.append(upper, lower, picture, unseen(`${slot.kind}, one of your devices`));
     if (stage.first) {
       const snip = iconButton('cut', 'snip', `Cut off ${slot.kind}`, () => this.cut(i));
       place.append(snip);
