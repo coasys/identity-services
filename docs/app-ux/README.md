@@ -14,6 +14,8 @@ These are Data's notes from the call of Nico and Josh and from Nico at 16:31. Th
 - Local apps use the phone to sign in now. Desktop master keys are a later step. This draft does not design them.
 - The live phone page links browsers and Coasys apps (#19). Keep the app warning and the tick.
 - A reload signs in again without the host picker (#18). Keep this behavior.
+- The master key lives in native storage: the iOS Keychain and the Android Keystore, behind one plugin interface (Nico, 28 Dec). The person sees no difference. The words stay "Your master key lives in this app."
+- An onboarding tutorial comes later, after the first TestFlight build (Nico, 28 Dec). See phase 2.
 
 ## 1. Principles
 - Your master key lives in this app on your phone.
@@ -222,6 +224,18 @@ Show “Remove it here and make a new one.”
 Offer “Remove it”, then the existing confirmation.
 Why: Repeated loading cannot fix an ID that the store does not know.
 Do not erase a local ID because of a timeout. PR #12 distinguishes absence from a network failure.
+
+## Phase 2: onboarding tutorial (after the first TestFlight build)
+Nico asked for this on 28 December. It is not part of the first build.
+1. When: the first start of the app, before "Create a new ID" or "Restore". You can skip it, and Settings shows it again under "How Coasys ID works".
+2. What it says, in three or four short cards. Each card has one picture or a short animation:
+   - Why this app: "Your master key lives in this app." The key stays on this phone, and only this phone can say yes for you.
+   - What it does: "Use this phone to sign other devices in and out." A desktop shows a QR code, you scan it, and you say yes here.
+   - Keep it safe: "Write down your recovery phrase." It is the only way back if you lose this phone. Email cannot restore your ID.
+   - Ready: the buttons "Create a new ID" and "Restore with your recovery phrase".
+3. Words: take them from the website and the site screens (#11 copy) where they exist, so the app and the site say the same thing.
+4. Media: simple infographics first. A short video (under 60 seconds) is optional, and plays only when you tap it. No autoplay sound.
+5. Proposal: the cards use the same layout as the wireframes in this folder, one card per screen, with a "Skip" link at the top.
 
 ## 3. Changes from today
 | today (site) | app | why |
