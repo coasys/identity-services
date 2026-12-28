@@ -20,6 +20,8 @@
  *   first ("This phone still holds an identity. Use it?").
  */
 
+import { registerPlugin } from '@capacitor/core';
+
 export type NativeKeyKind = 'keychain' | 'keystore' | 'none';
 
 export interface Sealed {
@@ -122,11 +124,14 @@ interface CapacitorGlobal {
 }
 
 /**
- * The plugin to use here: the native one inside the app, the web fallback in a browser. The shell may
- * replace this lookup with `registerPlugin('NativeKeyWrap')` once it depends on `@capacitor/core`.
+ * The plugin to use here: the native one inside the app, the web fallback in a browser.
+ * `registerPlugin('NativeKeyWrap')` installs the bridge proxy when the page is native and nothing
+ * has registered the plugin yet. A test can still put a fake on `Capacitor.Plugins.NativeKeyWrap`.
  */
 export function nativeKeyWrap(fallback: () => NativeKeyWrapPlugin = () => webKeyWrap(indexedDbWrapKeys)): NativeKeyWrapPlugin {
   const capacitor = (globalThis as { Capacitor?: CapacitorGlobal }).Capacitor;
-  const plugin = capacitor?.isNativePlatform?.() ? capacitor.Plugins?.NativeKeyWrap : undefined;
-  return (plugin as NativeKeyWrapPlugin | undefined) ?? fallback();
+  if (!capacitor?.isNativePlatform?.()) return fallback();
+  const existing = capacitor.Plugins?.NativeKeyWrap as NativeKeyWrapPlugin | undefined;
+  if (existing) return existing;
+  return registerPlugin<NativeKeyWrapPlugin>('NativeKeyWrap');
 }
