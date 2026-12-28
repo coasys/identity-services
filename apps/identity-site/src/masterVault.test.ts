@@ -359,23 +359,27 @@ describe('the sealed master key', () => {
       await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
       const old = { ...plugin.stashes.get('scid-a')! };
       let fails = 1;
+      let forgotA = 0;
       const forget = plugin.forget.bind(plugin);
       plugin.forget = async (options) => {
         if (fails > 0 && options.slot === 'scid-a') {
           fails -= 1;
           throw new Error('keystore busy');
         }
+        if (options.slot === 'scid-a') forgotA += 1;
         return forget(options);
       };
       await sealMaster(indexedDbMasterVault, 'scid-b', key(2), { replace: true, now: 2 });
       expect(plugin.stashes.has('scid-b')).toBe(true);
       expect(plugin.stashes.has('scid-a')).toBe(true);
       await indexedDbMasterVault.load();
+      expect(forgotA).toBe(1);
       expect(plugin.stashes.has('scid-a')).toBe(false);
       expect(plugin.stashes.has('scid-a#meta')).toBe(false);
       await expect(plugin.open({ slot: 'scid-a', iv: old.iv, data: old.data })).rejects.toThrow();
       expect(plugin.stashes.has('scid-b')).toBe(true);
       expect((await indexedDbMasterVault.load())?.scid).toBe('scid-b');
+      expect(forgotA).toBe(1);
     } finally {
       plugin.forget = async () => undefined;
       await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);

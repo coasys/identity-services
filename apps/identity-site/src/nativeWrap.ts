@@ -156,3 +156,12 @@ export async function forgetSlot(plugin: NativeWrap, slot: string): Promise<void
   await forgetOne(plugin, `${slot}#meta`);
   await forgetOne(plugin, INDEX_SLOT);
 }
+
+/**
+ * Drops a replaced identity's key and its meta.
+ * The stash index is left alone: it names whichever key is current, and a later retry must not erase it.
+ */
+export async function forgetReplacedSlot(plugin: NativeWrap, slot: string): Promise<void> {
+  await forgetOne(plugin, slot);
+  await forgetOne(plugin, `${slot}#meta`);
+}

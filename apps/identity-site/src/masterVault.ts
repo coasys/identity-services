@@ -1,5 +1,6 @@
 import { withLock } from './locks';
 import {
+  forgetReplacedSlot,
   forgetSlot,
   fromBase64,
   markSecret,
@@ -72,6 +73,8 @@ const DB = 'coasys-master-key';
 const STORE = 'master';
 const SLOT = 'current';
 const NEXT = 'next';
+/** Slots whose native key is still to be forgotten. Cleared only after `forget` succeeds. */
+const FORGET = 'pending-forget';
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -180,10 +183,12 @@ export async function adoptNative(): Promise<void> {
 
 const load = async (): Promise<SealedMaster | undefined> => {
   await adoptNative();
+  await flushForget();
   return loadRaw();
 };
 const next = async (): Promise<SealedNext | undefined> => {
   await adoptNative();
+  await flushForget();
   return nextRaw();
 };
 
@@ -195,22 +200,26 @@ export const indexedDbMasterVault: MasterVault = {
       work({
         load,
         save: async (sealed) => {
-          const previous = await loadRaw();
+          const native = Boolean(readNativeWrap());
           await run<void>('readwrite', (s) => {
-            s.put(sealed, SLOT);
-            s.delete(NEXT);
+            const found = s.get(SLOT) as IDBRequest<SealedMaster | undefined>;
+            found.onsuccess = () => {
+              s.put(sealed, SLOT);
+              s.delete(NEXT);
+              if (native) queueForget(s, found.result ?? undefined, sealed);
+            };
           });
-          await forgetReplaced(previous, sealed);
+          await flushForget();
         },
         saveNext: (sealed) => run<void>('readwrite', (s) => void s.put(sealed, NEXT)),
         keepNext: async (settled) => {
           let kept = false;
           let current: SealedMaster | undefined;
-          let previous: SealedMaster | undefined;
+          const native = Boolean(readNativeWrap());
           await run<void>('readwrite', (s) => {
             const prevReq = s.get(SLOT) as IDBRequest<SealedMaster | undefined>;
             prevReq.onsuccess = () => {
-              previous = prevReq.result ?? undefined;
+              const previous = prevReq.result ?? undefined;
               const found = s.get(NEXT) as IDBRequest<SealedNext | undefined>;
               found.onsuccess = () => {
                 if (!found.result || !sameSeal(found.result, settled)) return;
@@ -219,11 +228,12 @@ export const indexedDbMasterVault: MasterVault = {
                 current = sealed;
                 s.put(sealed, SLOT);
                 s.delete(NEXT);
+                if (native) queueForget(s, previous, sealed);
               };
             };
           });
           if (kept && current) {
-            await forgetReplaced(previous, current);
+            await flushForget();
             await remember(current);
           }
           return kept;
@@ -239,9 +249,10 @@ export const indexedDbMasterVault: MasterVault = {
           const plugin = readNativeWrap();
           const current = await loadRaw();
           const pending = await nextRaw();
+          const owed = (await read<string[]>(FORGET)) ?? [];
           if (plugin) {
             const slots = new Set(
-              [current?.nativeSlot, pending?.nativeSlot, current?.scid, pending?.scid].filter(
+              [...owed, current?.nativeSlot, pending?.nativeSlot, current?.scid, pending?.scid].filter(
                 (slot): slot is string => Boolean(slot),
               ),
             );
@@ -250,6 +261,7 @@ export const indexedDbMasterVault: MasterVault = {
           await run<void>('readwrite', (s) => {
             s.delete(SLOT);
             s.delete(NEXT);
+            s.delete(FORGET);
           });
         },
       }),
@@ -319,15 +331,57 @@ async function openNative(sealed: SealedMaster): Promise<Uint8Array> {
   }
 }
 
-/** Drops the previous identity's key after a different one has been saved. The same scid stays. */
-async function forgetReplaced(previous: SealedMaster | undefined, sealed: SealedMaster): Promise<void> {
-  if (!previous) return;
-  const plugin = readNativeWrap();
-  if (!plugin) return;
+/** Slots of a different identity. The same scid is a new key of the one that is already here. */
+function replacedSlots(previous: SealedMaster | undefined, sealed: SealedMaster): string[] {
+  if (!previous) return [];
   const slots = new Set<string>();
   if (previous.scid !== sealed.scid) slots.add(previous.scid);
   if (previous.nativeSlot && previous.nativeSlot !== sealed.scid) slots.add(previous.nativeSlot);
-  for (const slot of slots) await forgetSlot(plugin, slot);
+  return [...slots];
+}
+
+/**
+ * Writes the old slot into this transaction as still to forget.
+ * The new record and this list land together, so a failed `forget` can be retried after the save.
+ */
+function queueForget(s: IDBObjectStore, previous: SealedMaster | undefined, sealed: SealedMaster): void {
+  const slots = replacedSlots(previous, sealed);
+  if (slots.length === 0) return;
+  const pending = s.get(FORGET) as IDBRequest<string[] | undefined>;
+  pending.onsuccess = () => {
+    const merged = [...new Set([...(pending.result ?? []), ...slots])];
+    s.put(merged, FORGET);
+  };
+}
+
+/**
+ * Forgets every slot on the list. A failure leaves that slot on the list and does not fail the save.
+ * `load` and `next` call this, so a later page load tries again. The list loses a slot only after
+ * `forget` succeeded.
+ */
+async function flushForget(): Promise<void> {
+  const plugin = readNativeWrap();
+  if (!plugin) return;
+  const pending = await read<string[]>(FORGET);
+  if (!pending?.length) return;
+  const forgotten = new Set<string>();
+  for (const slot of pending) {
+    try {
+      await forgetReplacedSlot(plugin, slot);
+      forgotten.add(slot);
+    } catch {
+      /* Still to forget. The next page load tries again. */
+    }
+  }
+  if (forgotten.size === 0) return;
+  await run<void>('readwrite', (s) => {
+    const found = s.get(FORGET) as IDBRequest<string[] | undefined>;
+    found.onsuccess = () => {
+      const left = (found.result ?? []).filter((slot) => !forgotten.has(slot));
+      if (left.length === 0) s.delete(FORGET);
+      else s.put([...left], FORGET);
+    };
+  });
 }
 
 /** Remembers the sealed blob in native storage after IndexedDB has it. A failure leaves the record. */
