@@ -132,6 +132,10 @@ Open `ios/App/App.xcodeproj` in Xcode to run it. The Swift packages use the loca
 | iOS check | Result or limit |
 | --- | --- |
 | Xcode 26.6, iPhone 17 simulator, iOS 26.3 | The unsigned Debug build launched. A test page in a temporary copy saw `capacitor://localhost` and `available()` returned `keychain`. This identifies the plugin, not access to the Keychain. |
+| Ed25519 | In a secure context, WebCrypto generated a non-extractable private key and signed the UTF-8 bytes of `coasys-id-ios-test`. Node and the store's verification primitive (ed25519-dalek 2.2.0, verify_strict) accepted the signature and rejected an altered message. This did not submit a store request. |
+| Empty message | WKWebView verified RFC 8032 test 2 (one byte), but returned false twice for test 1 (empty). Node accepted both. Both rejected altered messages. Do not rely on empty-message verification on this simulator. |
+| CAPTCHA | A temporary page in the app framed the Worker widget on loopback with a stub provider. With `capacitor://localhost` in the exact origin list and frame-ancestors, init and ready passed both ways with the expected binding. The live dev header allowed only `https://dev.coasys.id` on 2026-12-28. Retest after deployment with the real provider. |
+| Update | Test build 103 committed an IndexedDB marker. Build 104 installed over it without uninstalling and read the same marker. Keep the bundle ID and iOS origin stable. This does not test signed Keychain persistence. |
 | Unsigned Keychain probe | The initial test-slot delete failed with OSStatus `-34018` (no application identifier or Keychain access group). Seal, open, tamper rejection, stash and deletion still need a signed run. |
 | NativeKeyWrap | One AES-256-GCM key per slot in the Keychain. The item uses `WhenUnlockedThisDeviceOnly` and does not sync. It stores the authenticated stash with the key. Forget deletes the item. |
 | Key access | The native code can read the key. The WebView cannot export it through the plugin. This is not a Secure Enclave key. Phase 1 has no biometric prompt. Capacitor logging is off because open returns plaintext. |
