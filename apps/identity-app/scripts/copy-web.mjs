@@ -68,3 +68,60 @@ for (const file of filesUnder(www).filter((f) => f.endsWith('.html'))) {
   }
   writeFileSync(file, html);
 }
+
+/** Phone routes load this first. It has the shell and no site script. See DirectoryIndexClient. */
+const homeHtml = readFileSync(path.join(www, 'index.html'), 'utf8');
+const styles = [...homeHtml.matchAll(/<link rel="stylesheet"[^>]*>/g)].map((match) => match[0]).join('\n    ');
+const gateCsp = cspFor(headersText, '/d');
+const gateMeta = gateCsp
+  ? `<meta http-equiv="Content-Security-Policy" content="${gateCsp.replace(/"/g, '&quot;')}">`
+  : '';
+mkdirSync(path.join(www, 'webview-gate'), { recursive: true });
+writeFileSync(
+  path.join(www, 'webview-gate/index.html'),
+  `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Coasys ID</title>
+    ${styles}
+    ${gateMeta}
+  </head>
+  <body data-coasys-gate="1">
+    <div id="app"></div>
+    <script type="module" src="/app-shell.js"></script>
+  </body>
+</html>
+`,
+);
+
+/**
+ * A debug page that calls the real vault. Never part of `build:android`.
+ * Run `node scripts/copy-web.mjs --selftest` after the development site build.
+ */
+if (process.argv.includes('--selftest')) {
+  await build({
+    entryPoints: [path.join(root, 'src/nativeSelfTest.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    outfile: path.join(www, 'native-selftest.js'),
+    logLevel: 'silent',
+  });
+  writeFileSync(
+    path.join(www, 'native-selftest.html'),
+    `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Native self-test</title>
+  </head>
+  <body>
+    <main id="out"></main>
+    <script type="module" src="/native-selftest.js"></script>
+  </body>
+</html>
+`,
+  );
+}

@@ -17,6 +17,7 @@
   "devDependencies": {
     "@capacitor/cli": "^9.2.1",
     "esbuild": "^0.27.2",
+    "happy-dom": "20.14.6",
     "typescript": "^6.0.3",
     "vitest": "^5.0.5"
   }

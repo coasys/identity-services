@@ -155,8 +155,11 @@ async function moveOne(slotName: string, sealed: SealedMaster, plugin: NativeWra
   }
 }
 
-/** Moves a WebCrypto wrap key to the phone, once there is a plugin. A failure leaves the old record. */
-async function adoptNative(): Promise<void> {
+/**
+ * Moves a WebCrypto wrap key to the phone, once there is a plugin. A failure leaves the old record.
+ * `load` and `next` call this. The debug self-test calls it by name after it has seeded the old record.
+ */
+export async function adoptNative(): Promise<void> {
   const plugin = readNativeWrap();
   if (!plugin) return;
   for (const [slotName, found] of [

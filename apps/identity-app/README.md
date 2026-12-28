@@ -8,7 +8,9 @@ The start page is the site's own `index.html`. That page sends an existing ident
 
 ## Origin
 
-The Android origin is `https://localhost` (`server.androidScheme` is `https`). Do not set `server.hostname` to `dev.coasys.id`. The local file server would then answer the page's own calls to that host. `identityServices` is that same host.
+The Android origin is `https://coasys-id.invalid`. `server.androidScheme` is `https`. `server.hostname` is `coasys-id.invalid`. No resolver answers that name. Capacitor's local server answers it inside the WebView. There is no `server.url`.
+
+`https://localhost` is the origin of every Capacitor app and of any local https server. The store and the vouch routes must not treat it as proof of this app. Do not set `server.hostname` to `dev.coasys.id`. The local file server would then answer the page's own calls to that host. `identityServices` is that same host.
 
 `allowNavigation` is empty. An `https` link the site opens leaves the WebView and opens in the system browser.
 
@@ -58,7 +60,7 @@ When the native key cannot be opened, the page says: `The key on this phone cann
 
 ## WebView facts (emulator)
 
-AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 1080×2400. Android System WebView `124.0.6367.219`. User agent contains `Chrome/124.0.6367.219`. Origin `https://localhost`.
+AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 1080×2400. Android System WebView `124.0.6367.219`. User agent contains `Chrome/124.0.6367.219`. Origin `https://coasys-id.invalid`.
 
 | Check | Result |
 | --- | --- |
@@ -66,7 +68,7 @@ AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 108
 | AES-GCM-256 | Generate, encrypt, and a non-extractable key succeed. A 32-byte plain gives a 48-byte ciphertext. |
 | IndexedDB across process death | A marker in database `coasys-probe` survived force-stop and a new start. |
 | Native seal across process death | `available` returned `{kind:'keystore'}`. `seal` then `open` of a probe string (not a master key) matched. After force-stop, `unstash` and `open` of that probe still matched. The sealed file was in `no_backup`. |
-| `pm clear org.coasys.id.dev` | The app starts. The visitor home is shown. `no_backup` is empty. `unstash` of the probe slot returns `{}`. `/create` shows the email step, so no identity record remains. |
+| `pm clear org.coasys.id.dev` | The app starts. The visitor home is shown. `no_backup` is empty. `unstash` of the probe slot returns `{}`. On WebView 124, `/create`, `/restore`, `/d`, `/connect` and `/me` show "Update Android System WebView" and load no site script. |
 | Move of a real wrap key | Not completed on this WebView. `markSecret` imports an Ed25519 key and throws. `adoptNative` then keeps the IndexedDB wrap key. |
 | Camera on `/d` | The manifest has `CAMERA`. The system dialog asks to allow pictures and video. "While using the app" grants it. `getUserMedia` returns a live track. The frame was 960×1280 (`readyState` 4). The emulator flag `-camera-back virtualscene` painted its room into the page. The deep-link screen has no `video` element. |
 | Clipboard | `navigator.clipboard.writeText` and `readText` throw `NotAllowedError` (permission denied) with no user gesture. This app adds no clipboard plugin. |
@@ -76,14 +78,14 @@ AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 108
 
 ## Hosts the app origin must be allowed on
 
-Do not change a staging or production host for this. The dev hosts need the app origin `https://localhost`. The iOS origin is `capacitor://coasys-id.invalid` (pinned by NativeKeyWrap). Allow this origin too on the three restricted development routes below.
+Do not change a staging or production host for this. The dev hosts need the app origin `https://coasys-id.invalid`. The iOS origin is `capacitor://coasys-id.invalid` (pinned by NativeKeyWrap). Allow this origin too on the three restricted development routes below.
 
 | Host | What it checks | What the dev deploy needs |
 | --- | --- | --- |
-| `https://store-dev.coasys.app` | `CORS_ORIGINS` is `AllowOrigin::list` on writes and on reads that are not public (`identity-store/src/routes.rs`, `main.rs`). | Add `https://localhost`. |
+| `https://store-dev.coasys.app` | `CORS_ORIGINS` is `AllowOrigin::list` on writes and on reads that are not public (`identity-store/src/routes.rs`, `main.rs`). | Add `https://coasys-id.invalid`. |
 | `GET /v1/logs/{scid}` and `GET /v1/heads/{scid}` on that store | `AllowOrigin::any()`. | No change. |
-| `https://dev.coasys.id/api/vouch/*` | The worker mounts `createVouchRoutes` with no CORS middleware (`src/index.ts`). A browser call is same-origin only. | Allow `https://localhost` on the dev worker only. |
-| `https://dev-check.coasys.id` | The captcha page checks `event.origin` against `CAPTCHA_SITE_ORIGINS` and sets `frame-ancestors` to that list (`src/captcha/page.ts`). | Add `https://localhost` on the dev worker only. The emulator showed the frame blocked. |
+| `https://dev.coasys.id/api/vouch/*` | Dev worker `CORS_ORIGINS`. A browser call is cross-origin from this app. | The list carries `https://coasys-id.invalid`. [identity-services#24](https://github.com/coasys/identity-services/pull/24) does that in code. It is not deployed yet. |
+| `https://dev-check.coasys.id` | The captcha page checks `event.origin` against `CAPTCHA_SITE_ORIGINS` and sets `frame-ancestors` to that list (`src/captcha/page.ts`). | The list carries `https://coasys-id.invalid`. The same pull request does that in code. The emulator, on the old origin, showed the frame blocked. |
 
 ## Deep links
 
@@ -146,6 +148,8 @@ Open `ios/App/App.xcodeproj` in Xcode to run it. The Swift packages use the loca
 
 The dev flavor uses a committed debug keystore, `apps/identity-app/android/app/debug.keystore`. The store password is `android`. The key password is `android`. The alias is `androiddebugkey`. This file is not a secret. It is the public Android debug convention, for the dev environment only. `.gitleaks.toml` allowlists that path for that reason.
 
+Anybody can sign an app as `org.coasys.id.dev`, because the keystore is public. Its links are served on `dev.coasys.id` only. Staging and production do not list this fingerprint, and they serve no `assetlinks` entry for an `org.coasys.id` package. If dev IDs start to matter, a human makes a private dev signing key.
+
 A release key is human-only. Do not create one in CI or on a workstation for this app. A later release job needs these GitHub Actions secrets, set by a person:
 
 - `ANDROID_KEYSTORE_BASE64`
@@ -172,3 +176,11 @@ pnpm --filter ./apps/identity-app build:android
 ```
 
 `build:android` builds the identity site with `COASYS_ENV=development`, copies `dist` to `www`, bundles `app-shell.js` into those pages, runs `cap sync android`, and runs `gradlew assembleDebug`.
+
+`node scripts/copy-web.mjs --selftest` also writes `www/native-selftest.html`. That page calls the real `sealMaster`, `withMaster`, `adoptNative`, `forgetSlot` and `unstash` with a random throwaway secret. `build:android` does not pass `--selftest`. The page is not in the app a person installs.
+
+## An old WebView
+
+`keysSupported` in `apps/identity-site/src/browserKey.ts` is the site's check: it tries `generateKey` for Ed25519. Only `/link` uses it, and that page says "This browser is too old". `/create`, `/restore`, `/d`, `/connect` and `/me` do not. They start, and the flow fails when a key is needed. `device.ts` only decides phone or computer. It does not look at WebCrypto.
+
+Inside the app, a phone route's first document is `webview-gate/index.html`. That file loads `app-shell.js` and no site script. A sibling module does not wait for the shell's top-level await, and `trusted-types 'none'` forbids the shell from inserting the site script itself. On that document, when `Capacitor.isNativePlatform()` and Ed25519 is missing, the shell draws one page and does not return. No key is made. Nothing is sent. The title is "Update Android System WebView". The text says this WebView is too old, that Coasys ID needs Android System WebView 137 or newer, and how to update it in Google Play. The last line is the `Chrome/<version>` token from the user agent. "Try again" reloads. When Ed25519 works, the shell opens the same path with `?coasys_app=1`, and the local server then serves the real page. A WebView whose version is known to be below 137 never receives that page. A phone browser does not load `app-shell.js`, so it does not show this page.
