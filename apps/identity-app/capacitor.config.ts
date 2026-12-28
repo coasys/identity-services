@@ -28,6 +28,9 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
+    // The legacy bridge is `addJavascriptInterface`, which every frame can call.
+    useLegacyBridge: false,
+    minWebViewVersion: 137,
   },
 };
 
