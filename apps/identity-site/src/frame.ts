@@ -105,8 +105,12 @@ export interface FrameDeps {
   onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
   /** The host to fill in where the person types an address. */
   lastHost?: string;
-  /** The hosts this browser approved for an app, for its renewals. */
-  approved?: { has(origin: string, host: string): boolean; add(origin: string, host: string): void };
+  /** The hosts this browser approved for an app, with the capabilities signed for: `has` is for renewals, `allows` for a sign-in without the picker. */
+  approved?: {
+    has(origin: string, host: string): boolean;
+    allows(origin: string, host: string, capabilities: CapabilityInput[]): boolean;
+    add(origin: string, host: string, capabilities: CapabilityInput[]): void;
+  };
   /**
    * Whether the person fully sees this window now; the frame signs only when it does. `null`: this
    * browser cannot tell, so the frame signs and the consent screen says it could not check.
@@ -226,18 +230,22 @@ export function startFrame(deps: FrameDeps): () => void {
     const hosts = await hostsOf(ask.app);
     if (!hosts) return undefined;
     const named = namedHost(ask.request.host);
-    // The person approved this host for this app before (a reload signs in again): no pick is needed.
+    // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
     let approved =
       named !== undefined &&
       hosts.options.some((option) => namedHost(option.url) === named) &&
-      !!deps.approved?.has(ask.origin, named);
+      !!deps.approved?.allows(ask.origin, named, ask.capabilities);
+    let note: string | undefined;
     for (;;) {
-      const host =
-        approved && named
-          ? named
-          : await new Promise<string>((resolve) =>
-              screen.pick(hosts, resolve, { named, suggested: deps.lastHost }),
-            );
+      let host: string;
+      if (approved && named) host = named;
+      else {
+        const shown = note;
+        note = undefined;
+        host = await new Promise<string>((resolve) =>
+          screen.pick(hosts, resolve, { named, suggested: deps.lastHost, note: shown }),
+        );
+      }
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
@@ -252,13 +260,14 @@ export function startFrame(deps: FrameDeps): () => void {
         try {
           return await deps.signer!.login({ ...ask, host, mayAdd, nowSeconds: Math.floor(now() / 1000) });
         } catch (failure) {
-          // A host of the list that lost the person's key asks for a new one: that is a new host, too.
-          if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
-          // An approved host that lost the key: the person must agree again, so the picker comes.
-          if (approved) {
+          // A silent try that fails (the host lost the key, or is offline): the person picks, and the app would name the same host at the next try.
+          if (approved && !(failure instanceof NeedsLink)) {
             approved = false;
+            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}.`;
             break;
           }
+          // A host of the list that lost the person's key asks for a new one: that is a new host, too.
+          if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
           if (!(await screen.newHost(host, hosts.canAdd))) break;
           mayAdd = true;
         }
@@ -277,7 +286,7 @@ export function startFrame(deps: FrameDeps): () => void {
     await deps.onboard?.(app);
     const answer = await signIn({ request, app, origin, capabilities, screen });
     if (!answer) return;
-    deps.approved?.add(origin, answer.executor);
+    deps.approved?.add(origin, answer.executor, capabilities);
     reply({ type: 'connected', state: request.state, ...answer });
     screen.message('You’re signed in', 'You can close this window.');
   }

@@ -270,11 +270,13 @@ describe('the Connect frame', () => {
 
     describe('a host the app names and the person approved for it before', () => {
       const list: HostList = { options: [option('garden'), option('host')], canAdd: false };
-      const named = async (over: { approvedFor?: string; login?: WebSigner['login'] } = {}) => {
-        approvedHosts(window.localStorage).add(over.approvedFor ?? APP_ORIGIN, HOST);
+      const named = async (
+        over: { approvedFor?: string; login?: WebSigner['login']; asks?: unknown; kept?: typeof CAPS } = {},
+      ) => {
+        approvedHosts(window.localStorage).add(over.approvedFor ?? APP_ORIGIN, HOST, over.kept ?? CAPS);
         const s = signer(over.login);
         const f = setup({ signer: s, hosts: async () => list });
-        f.send(request());
+        f.send(request(over.asks ? { capabilities: over.asks } : {}));
         await f.settle();
         return { s, f };
       };
@@ -299,6 +301,80 @@ describe('the Connect frame', () => {
       it('shows the picker when the person approved it for another app only', async () => {
         const { s, f } = await named({ approvedFor: 'https://other.example' });
         expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+      });
+
+      it('signs in at once for a subset of the capabilities it was approved for', async () => {
+        const kept = [...CAPS, { with: { domain: 'perspective', pointers: ['p1', 'p2'] }, can: ['READ', 'UPDATE'] }];
+        const { s, f } = await named({
+          kept,
+          asks: [{ with: { domain: 'perspective', pointers: ['p2', 'p1'] }, can: ['UPDATE', 'READ'] }],
+        });
+        expect(f.root.querySelector('input[type=radio]')).toBeNull();
+        expect(s.login).toHaveBeenCalledOnce();
+      });
+
+      it('shows the picker when the app now asks for more than it was approved for', async () => {
+        const { s, f } = await named({ asks: [{ with: { domain: '*', pointers: ['*'] }, can: ['READ', 'UPDATE'] }] });
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+      });
+
+      it('keeps only the last consent: a narrower sign-in replaces what was approved', async () => {
+        const store = approvedHosts(window.localStorage);
+        store.add(APP_ORIGIN, HOST, [{ with: { domain: '*', pointers: ['*'] }, can: ['*'] }]);
+        store.add(APP_ORIGIN, HOST, CAPS);
+        expect(store.allows(APP_ORIGIN, HOST, [{ with: { domain: '*', pointers: ['*'] }, can: ['*'] }])).toBe(false);
+      });
+
+      it('shows the picker for an entry of the old format, and still renews for it', async () => {
+        window.localStorage.setItem('coasys-approved-hosts', JSON.stringify({ [APP_ORIGIN]: [HOST] }));
+        const s = signer();
+        const f = setup({ signer: s, hosts: async () => list });
+        f.send(request());
+        await f.settle();
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+        expect(approvedHosts(window.localStorage).has(APP_ORIGIN, HOST)).toBe(true);
+        const g = setup({ signer: s });
+        g.send({ type: 'renew', state: 's2', executor: HOST, grantId: 'g1', challenge: { challenge: 'ch', executor: 'e' } });
+        await g.settle();
+        expect(s.renew).toHaveBeenCalledOnce();
+      });
+
+      it('shows the picker with a note that names the host when it did not answer', async () => {
+        let calls = 0;
+        const { s, f } = await named({
+          login: async (ask) => {
+            if (calls++ === 0) throw new Error('offline');
+            return { executor: ask.host, code: 'c1', did: 'did:scid:coasys:1:abc' };
+          },
+        });
+        expect(s.login).toHaveBeenCalledOnce();
+        expect(f.answers()).toEqual([]);
+        expect(f.root.textContent).toContain('Couldn’t sign in at host.example.');
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+        await f.press('Sign in');
+        expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+      });
+
+      it('denies, with no picker, when the window is covered', async () => {
+        approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
+        const s = signer();
+        const f = setup({ signer: s, hosts: async () => list, visible: async () => false });
+        f.send(request());
+        await f.settle();
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.answers()).toEqual([{ type: 'denied', state: 's1', reason: 'covered' }]);
+      });
+
+      it('shows the picker without that note when the host only lost the key', async () => {
+        const { f } = await named({
+          login: async () => {
+            throw new HostIsNew();
+          },
+        });
+        expect(f.root.textContent).not.toContain('Couldn’t sign in at');
         expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
       });
 
@@ -517,8 +593,8 @@ describe('the Connect frame', () => {
     await settle();
     expect(s.renew).not.toHaveBeenCalled();
     expect(answers()).toEqual([{ type: 'denied', state: 's1', reason: 'not-approved' }]);
-    approvedHosts(window.localStorage).add('https://other.example', HOST);
-    approvedHosts(window.localStorage).add(APP_ORIGIN, HOST);
+    approvedHosts(window.localStorage).add('https://other.example', HOST, CAPS);
+    approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
     send({ ...renew, executor: 'https://evil.example' });
     await settle();
     expect(s.renew).not.toHaveBeenCalled();
@@ -574,7 +650,7 @@ describe('capabilities', () => {
 });
 
 describe('a renewal in a freshly opened popup', () => {
-  beforeEach(() => approvedHosts(window.localStorage).add(APP_ORIGIN, HOST));
+  beforeEach(() => approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS));
 
   it('is signed from the stored master key though the popup holds no state of it', async () => {
     const s = signer();
