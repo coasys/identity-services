@@ -62,6 +62,8 @@ When the native key cannot be opened, the page says: `The key on this phone cann
 
 AVD `coasys35`, image `system-images;android-35;google_apis;x86_64`, display 1080×2400. Android System WebView `124.0.6367.219`. User agent contains `Chrome/124.0.6367.219`. Origin `https://coasys-id.invalid`.
 
+AVD `coasys361`, image `system-images;android-36.1;google_apis;x86_64` (revision 4, userdebug, Android 16). Android System WebView `134.0.6998.135` (`com.google.android.webview`). Ed25519 `generateKey` still fails there (`NotSupportedError`). The Chromium snapshot bucket has no `Android_x64` prefix. `Android/1782988` `SystemWebView.apk` is version `162.0.8246.0`, package `com.android.webview`, and its only native library is `armeabi-v7a`, so it was not installed on this x86_64 emulator.
+
 | Check | Result |
 | --- | --- |
 | Ed25519 `generateKey` | Fails. `NotSupportedError`: `Algorithm: Unrecognized name`. Sign and verify were not reached. Chromium WebView 137 or newer is required. Safari/WKWebView 17 or newer is the iOS floor. |
