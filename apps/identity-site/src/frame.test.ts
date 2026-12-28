@@ -221,7 +221,21 @@ describe('the Connect frame', () => {
       expect(f.answers()).toMatchObject([{ type: 'connected' }]);
     });
 
-    it('a new host that takes people only by invite says so, and no sign-in or join is tried', async () => {
+    it('asks nothing of a new host until the person has said yes to it', async () => {
+      const s = signer();
+      const signup = vi.fn(async () => 'anyone' as const);
+      const f = setup({ signer: s, signup });
+      f.send(request({ host: `${EVIL}:8443` }));
+      await f.settle();
+      f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Sign in');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new host?');
+      await f.press('Stop');
+      expect(signup).not.toHaveBeenCalled();
+      expect(s.login).not.toHaveBeenCalled();
+    });
+
+    it('a new host that takes people only by invite says so after the yes, and no sign-in or join is tried', async () => {
       const s = signer();
       const signup = vi.fn(async () => 'by_invite' as const);
       const f = setup({ signer: s, signup });
@@ -229,6 +243,10 @@ describe('the Connect frame', () => {
       await f.settle();
       f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
       await f.press('Sign in');
+      expect(signup).not.toHaveBeenCalled();
+      f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      await f.press('Add this host');
+      await f.settle();
       expect(signup).toHaveBeenCalledWith(`${EVIL}:8443`);
       expect(f.root.textContent).toContain('This host needs an invite link from its operator.');
       expect(f.root.querySelector('input[type=checkbox]')).toBeNull();
@@ -237,20 +255,24 @@ describe('the Connect frame', () => {
       expect(s.login).not.toHaveBeenCalled();
     });
 
-    it('says what it waits for while the host is asked how it takes people', async () => {
+    it('says what it waits for while the host is asked how it takes people, and asks only after the yes', async () => {
       let answer: (policy: SignupPolicy) => void = () => undefined;
       const signup = vi.fn(() => new Promise<SignupPolicy>((resolve) => void (answer = resolve)));
-      const f = setup({ signer: signer(), signup });
+      const s = signer();
+      const f = setup({ signer: s, signup });
       f.send(request({ host: `${EVIL}:8443` }));
       await f.settle();
       f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
       await f.press('Sign in');
+      expect(signup).not.toHaveBeenCalled();
+      f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      await f.press('Add this host');
       expect(signup).toHaveBeenCalledTimes(1);
       expect(f.root.querySelector('h1')?.textContent).toBe('One moment');
       expect(f.root.textContent).toContain('Checking the host…');
       answer('anyone');
       await f.settle();
-      expect(f.root.textContent).toContain('Add a new host?');
+      expect(s.login.mock.calls.map(([ask]) => (ask as LoginAsk).mayAdd)).toEqual([true]);
     });
 
     it('a host of the list that lost the person, and takes no one, says so instead of a step that would fail', async () => {
