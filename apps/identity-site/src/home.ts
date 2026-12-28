@@ -4,7 +4,7 @@ import './site/site.css';
 import './site/home.css';
 
 import { indexedDbBrowserKeyVault } from './browserKey';
-import { bridgeGuardMessage, userAgentMajor } from './bridgeGuard';
+import { nativeBridgePage, readBridgeFacts } from './bridgeGuard';
 import { holds } from './holder';
 import { shouldSkipHome } from './homeLaunch';
 import { button, node, paragraph } from './look/parts';
@@ -16,18 +16,8 @@ import { startLanding } from './site/landing';
 addEventListener('pageshow', (event) => event.persisted && location.reload());
 
 // The page stays blank until the browser has said whose it is (`home.css`), so nobody sees the wrong one.
-// A native app with no origin-restricted bridge must not read or write a key.
-function inNativeDocument(): boolean {
-  const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  if (cap?.isNativePlatform?.()) return true;
-  return typeof (globalThis as { WEBVIEW_SERVER_URL?: unknown }).WEBVIEW_SERVER_URL === 'string';
-}
-
-const bridgeBlocked = bridgeGuardMessage(
-  userAgentMajor(navigator.userAgent),
-  typeof (globalThis as { androidBridge?: unknown }).androidBridge !== 'undefined',
-  inNativeDocument(),
-);
+// Android with no origin-restricted bridge must not read or write a key. iOS has no `androidBridge`.
+const bridgeBlocked = nativeBridgePage(readBridgeFacts());
 // The start page hides its body until `data-who` is set. The shell already drew the message.
 if (bridgeBlocked) document.documentElement.dataset.who = 'visitor';
 

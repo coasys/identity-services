@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-import { bridgeGuardMessage, userAgentMajor } from '../../identity-site/src/bridgeGuard';
+import { nativeBridgePage, readBridgeFacts } from '../../identity-site/src/bridgeGuard';
 import config from '../capacitor.config';
 import { routeDeepLink } from './deepLink';
 import { showTestBuild, testBuildNotice } from './testBuild';
@@ -10,24 +10,15 @@ import { hasAppPass, isPhoneRoute, oldWebViewPage, showOldWebView, withAppPass }
 /** Makes `Capacitor.Plugins.NativeKeyWrap` before the site's scripts run. */
 registerPlugin('NativeKeyWrap');
 
-/** True in the app even after the open JavaScript interface has been removed. */
-function inThisApp(): boolean {
-  if (Capacitor.isNativePlatform()) return true;
-  return typeof (globalThis as { WEBVIEW_SERVER_URL?: unknown }).WEBVIEW_SERVER_URL === 'string';
-}
-
 function paintTestBuild(): void {
   const line = testBuildNotice(Capacitor.getPlatform(), config.appId ?? '');
   if (!line || document.querySelector('[data-coasys-test-build]')) return;
   showTestBuild(line);
 }
 
-// Before any await. A missing bridge draws the same page as an old WebView and stops.
-const bridgePage = bridgeGuardMessage(
-  userAgentMajor(navigator.userAgent),
-  typeof (globalThis as { androidBridge?: unknown }).androidBridge !== 'undefined',
-  inThisApp(),
-);
+// Before any await. A missing Android bridge draws the same page as an old WebView and stops.
+// iOS is native without `androidBridge`. That question is not asked there.
+const bridgePage = nativeBridgePage(readBridgeFacts());
 if (bridgePage) {
   showOldWebView(bridgePage, () => location.reload());
   paintTestBuild();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bridgeGuardMessage, nativeBridgePage, UNSAFE_BRIDGE, userAgentMajor } from './bridgeGuard';
+import { bridgeGuardMessage, nativeBridgePage, readBridgeFacts, UNSAFE_BRIDGE, userAgentMajor } from './bridgeGuard';
 
 const OLD = [
   "This phone's WebView is too old for Coasys ID.",
@@ -90,5 +90,25 @@ describe('nativeBridgePage', () => {
         webkitBridge: false,
       }),
     ).toBeNull();
+  });
+
+  it('reads an iOS window as no page, and an Android window without androidBridge as the update page', () => {
+    const ios = nativeBridgePage(
+      readBridgeFacts({
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone) AppleWebKit' },
+        Capacitor: { getPlatform: () => 'ios' },
+        WEBVIEW_SERVER_URL: 'capacitor://coasys-id.invalid',
+        webkit: { messageHandlers: { bridge: {} } },
+      }),
+    );
+    expect(ios).toBeNull();
+    const android = nativeBridgePage(
+      readBridgeFacts({
+        navigator: { userAgent: 'Mozilla/5.0 Chrome/124.0.0.0 Mobile' },
+        Capacitor: { getPlatform: () => 'android' },
+        WEBVIEW_SERVER_URL: 'https://coasys-id.invalid',
+      }),
+    );
+    expect(android?.title).toBe('Update Android System WebView');
   });
 });
