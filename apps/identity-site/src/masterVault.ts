@@ -286,13 +286,20 @@ export async function sealMaster(
   master: MasterKey,
   { replace = false, now = Date.now() }: { replace?: boolean; now?: number } = {},
 ): Promise<void> {
-  const sealed = await seal(scid, master, now);
-  await vault.exclusive(async (tx) => {
-    if (!replace && ((await tx.load()) || (await vault.next())))
-      throw new Error('a master key is already sealed in this browser');
-    await tx.save(sealed);
-  });
-  await remember(sealed);
+  try {
+    const saved = await vault.exclusive(async (tx) => {
+      // The slot leaves the list before seal, still under this lock. tx.load() flushes in between.
+      await spareBeforeSeal(vault, scid);
+      const sealed = await seal(scid, master, now);
+      if (!replace && ((await tx.load()) || (await vault.next())))
+        throw new Error('a master key is already sealed in this browser');
+      await tx.save(sealed);
+      return sealed;
+    });
+    await remember(saved);
+  } finally {
+    master.secret.fill(0);
+  }
 }
 
 /**
@@ -301,8 +308,15 @@ export async function sealMaster(
  * still has the key the log then names.
  */
 export async function sealNext(vault: MasterVault, scid: string, master: MasterKey, pending: unknown): Promise<void> {
-  const sealed = await seal(scid, master, Date.now());
-  await vault.exclusive((tx) => tx.saveNext({ ...sealed, pending }));
+  try {
+    await vault.exclusive(async (tx) => {
+      await spareBeforeSeal(vault, scid);
+      const sealed = await seal(scid, master, Date.now());
+      await tx.saveNext({ ...sealed, pending });
+    });
+  } finally {
+    master.secret.fill(0);
+  }
 }
 
 async function decryptWeb(sealed: SealedMaster): Promise<Uint8Array> {
@@ -354,30 +368,65 @@ function queueForget(s: IDBObjectStore, previous: SealedMaster | undefined, seal
   };
 }
 
+/** `scid` and `nativeSlot`: both are keystore slots a record can still be using. */
+function namedSlots(record: SealedMaster | undefined): string[] {
+  if (!record) return [];
+  return [record.scid, record.nativeSlot].filter((slot): slot is string => Boolean(slot));
+}
+
 /**
- * Forgets every slot on the list. A failure leaves that slot on the list and does not fail the save.
- * `load` and `next` call this, so a later page load tries again. The list loses a slot only after
- * `forget` succeeded.
+ * Takes `slot` off the still-to-forget list before `plugin.seal` writes a key there.
+ * Its own transaction, so a flush after that seal no longer names this slot.
+ * The caller holds the master lock.
+ */
+async function spareSlot(slot: string): Promise<void> {
+  await run<void>('readwrite', (s) => {
+    const found = s.get(FORGET) as IDBRequest<string[] | undefined>;
+    found.onsuccess = () => {
+      const pending = found.result ?? [];
+      if (!pending.includes(slot)) return;
+      const left = pending.filter((name) => name !== slot);
+      if (left.length === 0) s.delete(FORGET);
+      else s.put([...left], FORGET);
+    };
+  });
+}
+
+/** A browser has no forget list. On the phone, the slot is spared under the caller's lock. */
+async function spareBeforeSeal(vault: MasterVault, scid: string): Promise<void> {
+  if (vault === indexedDbMasterVault && readNativeWrap()) await spareSlot(scid);
+}
+
+/**
+ * Forgets every slot on the list, except one the current or the next record names (`scid` or `nativeSlot`).
+ * That slot is taken off the list and its key stays: the id is in use again.
+ * A failure leaves that slot on the list and does not fail the save.
+ * `load` and `next` call this, so a later page load tries again.
  */
 async function flushForget(): Promise<void> {
   const plugin = readNativeWrap();
   if (!plugin) return;
   const pending = await read<string[]>(FORGET);
   if (!pending?.length) return;
-  const forgotten = new Set<string>();
+  const live = new Set([...namedSlots(await loadRaw()), ...namedSlots(await nextRaw())]);
+  const drop = new Set<string>();
   for (const slot of pending) {
+    if (live.has(slot)) {
+      drop.add(slot);
+      continue;
+    }
     try {
       await forgetReplacedSlot(plugin, slot);
-      forgotten.add(slot);
+      drop.add(slot);
     } catch {
       /* Still to forget. The next page load tries again. */
     }
   }
-  if (forgotten.size === 0) return;
+  if (drop.size === 0) return;
   await run<void>('readwrite', (s) => {
     const found = s.get(FORGET) as IDBRequest<string[] | undefined>;
     found.onsuccess = () => {
-      const left = (found.result ?? []).filter((slot) => !forgotten.has(slot));
+      const left = (found.result ?? []).filter((slot) => !drop.has(slot));
       if (left.length === 0) s.delete(FORGET);
       else s.put([...left], FORGET);
     };
