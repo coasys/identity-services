@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { heldNames } from '../tests/locks.ts';
 import { memoryMasterVault } from '../tests/vault.ts';
-import { indexedDbMasterVault, keepStash, MASTER_LOCK, sealMaster, withMaster } from './masterVault.ts';
+import { indexedDbMasterVault, keepStash, MASTER_LOCK, sealMaster, sealNext, withMaster } from './masterVault.ts';
 import { fromBase64, pendingStash, toBase64, UNREADABLE, type NativeWrap } from './nativeWrap.ts';
 
 const key = (index = 0) => ({ index, secret: Uint8Array.from({ length: 32 }, (_, i) => i + 1) });
@@ -308,6 +308,84 @@ describe('the sealed master key', () => {
       });
       expect(kept.saved()?.scid).toBe('scid-stash');
       expect(fromBase64(toBase64(Uint8Array.from([1, 2])))).toEqual(Uint8Array.from([1, 2]));
+    } finally {
+      usePlugin(undefined);
+    }
+  });
+
+  it('keeps the IndexedDB record when forget fails for a reason other than a missing item', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-keep', key(1));
+      plugin.forget = async () => {
+        throw new Error('keystore busy');
+      };
+      await expect(indexedDbMasterVault.exclusive((tx) => tx.clear())).rejects.toThrow('keystore busy');
+      expect((await indexedDbMasterVault.load())?.scid).toBe('scid-keep');
+    } finally {
+      plugin.forget = async () => undefined;
+      await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);
+      usePlugin(undefined);
+    }
+  });
+
+  it('forgets the old native key and its stash when a save replaces one ID with another', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
+      const old = plugin.stashes.get('scid-a');
+      expect(old?.iv).toBeTruthy();
+      await sealMaster(indexedDbMasterVault, 'scid-b', key(2), { replace: true, now: 2 });
+      expect(plugin.stashes.has('scid-a')).toBe(false);
+      expect(plugin.stashes.has('scid-a#meta')).toBe(false);
+      await expect(plugin.open({ slot: 'scid-a', iv: old!.iv, data: old!.data })).rejects.toThrow();
+      expect(plugin.stashes.has('scid-b')).toBe(true);
+      expect((await indexedDbMasterVault.load())?.scid).toBe('scid-b');
+    } finally {
+      await indexedDbMasterVault.exclusive((tx) => tx.clear());
+      usePlugin(undefined);
+    }
+  });
+
+  it('stashes the current key only: sealNext leaves it, keepNext replaces it', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-rot', key(1), { now: 1 });
+      const current = { ...plugin.stashes.get('scid-rot')! };
+      await sealNext(indexedDbMasterVault, 'scid-rot', key(2), { events: [] });
+      expect(plugin.stashes.get('scid-rot')).toEqual(current);
+      const pending = await indexedDbMasterVault.next();
+      if (!pending) throw new Error('the next key was not saved');
+      await indexedDbMasterVault.exclusive((tx) => tx.dropNext(pending));
+      expect(plugin.stashes.get('scid-rot')).toEqual(current);
+      await sealNext(indexedDbMasterVault, 'scid-rot', key(3), { events: [3] });
+      const again = await indexedDbMasterVault.next();
+      if (!again) throw new Error('the next key was not saved');
+      expect(plugin.stashes.get('scid-rot')).toEqual(current);
+      expect(await indexedDbMasterVault.exclusive((tx) => tx.keepNext(again))).toBe(true);
+      expect(plugin.stashes.get('scid-rot')).not.toEqual(current);
+      expect(plugin.stashes.get('scid-rot')?.iv).toBeTruthy();
+    } finally {
+      await indexedDbMasterVault.exclusive((tx) => tx.clear());
+      usePlugin(undefined);
+    }
+  });
+
+  it('throws when the app has no native plugin, and does not seal a web key', async () => {
+    const g = globalThis as { Capacitor?: unknown };
+    g.Capacitor = { isNativePlatform: () => true, Plugins: {} };
+    try {
+      const kept = memoryMasterVault();
+      await expect(sealMaster(kept.vault, 'scid-missing', key(1))).rejects.toThrow(
+        'This phone has no key store. Coasys ID will not keep a key here.',
+      );
+      expect(kept.saved()).toBeUndefined();
     } finally {
       usePlugin(undefined);
     }
