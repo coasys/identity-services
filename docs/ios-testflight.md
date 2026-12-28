@@ -8,8 +8,12 @@ native build, signing setup, link association, or upload has passed.
 ## 1. Set the target
 
 1. Nico and Josh must approve the product name, Apple team, and bundle ID first.
-   `Coasys ID` and `app.coasys.id` are proposals, not assigned values. Do not
-   replace the existing Coasys app IDs without a separate decision.
+   `Coasys ID` and the bundle ID are proposals, not assigned values. Do not
+   replace the existing Coasys app IDs without a separate decision. The
+   Android application ID is `org.coasys.id.dev` for the dev flavor, with
+   `org.coasys.id` kept for release (Marvin, `feat/identity-app`). The proposal
+   for iOS is the same pair: `org.coasys.id.dev` for the dev build and
+   `org.coasys.id` for release.
 2. Use one version variable, `CAP_VERSION`, for the exact Capacitor version that
    Marvin pins. Start with a supported release in the Capacitor 7 line if that
    is his choice. Set the same exact version for core, CLI, and iOS. Commit the
@@ -18,15 +22,18 @@ native build, signing setup, link association, or upload has passed.
    These minimums do not satisfy every App Store upload rule: Apple's current
    upload page requires iOS builds made with Xcode 26 or later [7]. Select a
    macOS runner image with that Xcode, and verify `xcodebuild -version`.
-3. Put `capacitor.config.ts` in `apps/identity-site` if Marvin uses that folder
-   as the shell root. Use this proposed configuration after approval [2]:
+3. The shell is the pnpm workspace member `apps/identity-app/` on branch
+   `feat/identity-app`. It owns `capacitor.config.ts`, and its `webDir` is the
+   `development` build output of `apps/identity-site` (Marvin's layout). The
+   file is shared by Android and iOS: do not put any setting for one
+   platform only into it. The configuration below shows the iOS view [2]:
 
    ```ts
    import type { CapacitorConfig } from '@capacitor/cli';
    const config: CapacitorConfig = {
-     appId: 'app.coasys.id', // DECISION: replace with the approved bundle ID
+     appId: 'org.coasys.id.dev', // DECISION: the approved bundle ID (release: org.coasys.id)
      appName: 'Coasys ID', // DECISION: confirm the name
-     webDir: 'dist',
+     webDir: '../identity-site/dist', // Marvin's shell: the site's development build
    };
    export default config;
    ```
@@ -50,7 +57,7 @@ native build, signing setup, link association, or upload has passed.
 
    `npx` must use the installed CLI, not download an unpinned CLI. Run `add`
    once. Run the web build and `sync` after each web change. These commands add
-   `apps/identity-site/ios/`, including the Xcode project. The default CocoaPods
+   `apps/identity-app/ios/`, including the Xcode project. The default CocoaPods
    workspace is `ios/App/App.xcworkspace`, with scheme `App` [1]. Confirm that
    path when Marvin supplies the shell; an SPM shell can have a different path.
 5. Keep the web assets in the app. Do not use a production `server.url` to turn
@@ -130,6 +137,9 @@ native build, signing setup, link association, or upload has passed.
    and `config/{development,staging,production}.json`. `site-build.ts` writes
    `dist/.well-known/apple-app-site-association` and
    `dist/.well-known/assetlinks.json`. There is no `public/` folder to populate.
+   The site build writes both association files from its `nativeApp` config.
+   The public Team ID goes into `config/development.json` `appleTeamId`; Marvin
+   lists the exact values in the shell PR.
    The current generator associates only `/email/done`; `appleTeamId` is null
    and Android certificate lists are empty. Missing values omit the files.
    It cannot yet express distinct app IDs and route sets for both apps.
@@ -352,7 +362,8 @@ This document does not authorize an agent to run that job.
 
 1. Which legal team and human Account Holder own the app? What is the public
    Team ID? Who controls CI signing and reviews releases?
-2. Is the bundle ID `app.coasys.id`, or another ID? What is the Android app ID?
+2. Is the bundle ID `org.coasys.id` (`org.coasys.id.dev` for dev), matching the
+   Android application IDs, or another ID?
    Confirm the App Store name `Coasys ID`, SKU, and primary language.
 3. Does one app serve dev, staging, and production, or does each universe have
    its own bundle ID and app record? The web assets currently select endpoints
