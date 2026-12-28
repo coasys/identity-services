@@ -351,6 +351,30 @@ describe('the sealed master key', () => {
     }
   });
 
+  it('forgets the previous identity when keepNext replaces it with a different one', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
+      const old = { ...plugin.stashes.get('scid-a')! };
+      await sealNext(indexedDbMasterVault, 'scid-b', key(2), { events: [] });
+      expect(plugin.stashes.get('scid-a')).toEqual(old);
+      const pending = await indexedDbMasterVault.next();
+      if (!pending) throw new Error('the next key was not saved');
+      expect(pending.scid).toBe('scid-b');
+      expect(await indexedDbMasterVault.exclusive((tx) => tx.keepNext(pending))).toBe(true);
+      expect((await indexedDbMasterVault.load())?.scid).toBe('scid-b');
+      expect(plugin.stashes.has('scid-a')).toBe(false);
+      expect(plugin.stashes.has('scid-a#meta')).toBe(false);
+      await expect(plugin.open({ slot: 'scid-a', iv: old.iv, data: old.data })).rejects.toThrow();
+      expect(plugin.stashes.has('scid-b')).toBe(true);
+    } finally {
+      await indexedDbMasterVault.exclusive((tx) => tx.clear());
+      usePlugin(undefined);
+    }
+  });
+
   it('stashes the current key only: sealNext leaves it, keepNext replaces it', async () => {
     installIndexedDb();
     const plugin = echoingPlugin();
