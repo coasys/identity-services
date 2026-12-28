@@ -4,6 +4,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -27,6 +28,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 @CapacitorPlugin(name = "NativeKeyWrap")
 class NativeKeyWrapPlugin : Plugin() {
+    /** Class name only. A message can carry caller bytes, so it stays out of the log. */
     @PluginMethod
     fun available(call: PluginCall) {
         val result = JSObject()
@@ -42,21 +44,28 @@ class NativeKeyWrapPlugin : Plugin() {
             call.reject("seal failed")
             return
         }
-        try {
-            val key = keyFor(slot, create = true)
-            val iv = ByteArray(12)
-            SecureRandom().nextBytes(iv)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-            val raw = Base64.decode(plain, Base64.DEFAULT)
-            val data = try {
-                cipher.doFinal(raw)
-            } finally {
-                raw.fill(0)
-            }
-            call.resolve(sealed(iv, data))
+        val raw = try {
+            Base64.decode(plain, Base64.DEFAULT)
         } catch (_: Exception) {
             call.reject("seal failed")
+            return
+        }
+        try {
+            // A StrongBox key that the cipher cannot use is dropped. The next key is not StrongBox.
+            try {
+                call.resolve(encrypt(slot, raw, allowStrongBox = true))
+            } catch (error: Exception) {
+                Log.w(TAG, "seal-retry ${error.javaClass.name}")
+                val store = keyStore()
+                val name = alias(slot)
+                if (store.containsAlias(name)) store.deleteEntry(name)
+                call.resolve(encrypt(slot, raw, allowStrongBox = false))
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "seal ${error.javaClass.name}")
+            call.reject("seal failed")
+        } finally {
+            raw.fill(0)
         }
     }
 
@@ -186,15 +195,26 @@ class NativeKeyWrapPlugin : Plugin() {
         return result
     }
 
-    private fun keyFor(slot: String, create: Boolean): SecretKey {
+    private fun encrypt(slot: String, raw: ByteArray, allowStrongBox: Boolean): JSObject {
+        val key = keyFor(slot, create = true, allowStrongBox = allowStrongBox)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        // The Keystore makes the IV when encryption is randomized. Passing one is rejected.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        return sealed(iv, cipher.doFinal(raw))
+    }
+
+    private fun keyFor(slot: String, create: Boolean, allowStrongBox: Boolean = true): SecretKey {
         val name = alias(slot)
         val store = keyStore()
         val existing = store.getKey(name, null) as? SecretKey
         if (existing != null) return existing
         if (!create) throw IllegalStateException("no key")
+        if (!allowStrongBox || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return generate(name, strongBox = false)
         return try {
             generate(name, strongBox = true)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.w(TAG, "strongbox ${error.javaClass.name}")
             if (store.containsAlias(name)) store.deleteEntry(name)
             generate(name, strongBox = false)
         }
@@ -218,6 +238,10 @@ class NativeKeyWrapPlugin : Plugin() {
     }
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    companion object {
+        private const val TAG = "NativeKeyWrap"
+    }
 
     private fun alias(slot: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(slot.toByteArray(Charsets.UTF_8))

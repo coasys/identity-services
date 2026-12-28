@@ -18,11 +18,26 @@ function follow(url: string | undefined): void {
   location.replace(path);
 }
 
-void App.getLaunchUrl().then((launch) => {
-  const url = launch?.url;
-  if (!url || sessionStorage.getItem(SEEN) === url) return;
-  sessionStorage.setItem(SEEN, url);
-  follow(url);
+/**
+ * The start page sends an existing identity to /me. That runs in the same turn as this
+ * lookup. `pending` is set before the site's module awaits, and `__coasysLaunchReady`
+ * resolves after the link has been applied, so /me does not replace /d.
+ */
+const launchReady = new Promise<void>((resolve) => {
+  if (!sessionStorage.getItem(SEEN)) sessionStorage.setItem(SEEN, 'pending');
+  const finish = (): void => {
+    if (sessionStorage.getItem(SEEN) === 'pending') sessionStorage.removeItem(SEEN);
+    resolve();
+  };
+  void App.getLaunchUrl().then((launch) => {
+    const url = launch?.url;
+    if (url && sessionStorage.getItem(SEEN) !== url && routeDeepLink(url)) {
+      sessionStorage.setItem(SEEN, url);
+      follow(url);
+    }
+    finish();
+  }, finish);
 });
+(globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = launchReady;
 
 void App.addListener('appUrlOpen', (event) => follow(event.url));
