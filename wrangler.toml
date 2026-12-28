@@ -23,7 +23,8 @@ VOUCH_STORE_CREDENTIAL = "dev-store-credential"
 VOUCH_START_DELAY_MS = "1500"
 # Dev mail goes to the worker log (codes included)
 EMAIL_SENDER = "log"
-# CAPTCHA is not set here on purpose: there is no default. `.dev.vars` says `off` or uses the test keys.
+# CAPTCHA is not set here on purpose: there is no default. `.dev.vars` says `off` or `local`, or uses the test keys.
+# `local` needs no network: the widget page issues the tokens, signed with LOCAL_CAPTCHA_SECRET (else VOUCH_SECRET below).
 
 # Each deployed environment serves only /api/* of its coasys.id host, so the rest of
 # the domain (the DID context under /ns, the offer page /o) stays free, and the captcha

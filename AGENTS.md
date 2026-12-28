@@ -30,7 +30,7 @@ Routes, tables, mail and config are in README.md ("Vouching"); operations in htt
 `canonicalEmail` is only for the key (`emailHmac`), never for the address a mail goes to. Changing it changes the keys of existing rows: see docs/canonical-email.md.
 
 ## Gotchas
-- `CAPTCHA` has no default: without it `email/start` answers 503. `off` and Turnstile's test keys work only with `ENVIRONMENT=development` and `EMAIL_SENDER=log`.
+- `CAPTCHA` has no default: without it `email/start` answers 503. `off`, `local` and Turnstile's test keys work only with `ENVIRONMENT=development` and `EMAIL_SENDER=log`. `local` is a captcha that proves nothing: never loosen that rule. Its token route answers on the widget page's host only.
 - `wrangler dev --env <env>` rewrites every request to the host of the first route: run a second one with `--host` to see the widget page.
 - No page of this Worker on `coasys.id` loads a script: a phone keeps its master key there. Do not add a docs page (`/api/docs`) that loads a CDN script. The widget page on `CAPTCHA_PAGE_ORIGIN` is the only page.
 - Pull requests target `dev`. Deploys follow the branches: `dev` (the dev host fetches it), `staging` and `main` (production), the last two through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.

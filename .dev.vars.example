@@ -6,6 +6,12 @@
 # ── Captcha (docs/captcha.md) ───────────────────────────────────────
 # off = no captcha; works only with ENVIRONMENT=development and EMAIL_SENDER=log.
 CAPTCHA=off
+# local = the real widget-page flow with no network and no third-party script; a button hands out tokens.
+# Same limits as off. It also needs the two origins below. The HMAC key is LOCAL_CAPTCHA_SECRET, else VOUCH_SECRET.
+# CAPTCHA=local
+# CAPTCHA_PAGE_ORIGIN=http://127.0.0.1:8787
+# CAPTCHA_SITE_ORIGINS=http://localhost:5173
+# LOCAL_CAPTCHA_SECRET=
 # Or see the widget with Turnstile's public test keys (same limits as off):
 # CAPTCHA=turnstile
 # TURNSTILE_SITE_KEY=1x00000000000000000000AA
