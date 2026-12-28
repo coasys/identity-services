@@ -1,11 +1,14 @@
 /** The captcha settings: which provider checks a token, and who may frame the widget page. */
 import { CAPTCHA_ACTION, CaptchaConfigError, type CaptchaProvider, type CaptchaWidget } from './provider';
+import { LocalCaptcha, localSecret, localWidget } from './local';
 import { isTurnstileTestKey, Turnstile, turnstileWidget } from './turnstile';
 
 export interface CaptchaEnv {
   ENVIRONMENT: string;
   EMAIL_SENDER?: string;
   CAPTCHA?: string;
+  LOCAL_CAPTCHA_SECRET?: string;
+  VOUCH_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   CAPTCHA_PAGE_ORIGIN?: string;
@@ -14,31 +17,39 @@ export interface CaptchaEnv {
 
 const isDevelopment = (env: CaptchaEnv) => env.ENVIRONMENT === 'development';
 
+/** Development with the log sender: no mail can leave, so a captcha that proves nothing is safe. */
+const noMailCanLeave = (env: CaptchaEnv) => isDevelopment(env) && env.EMAIL_SENDER === 'log';
+
 /**
- * The provider `CAPTCHA` names; null for `off`. There is no default. `off`, and Turnstile's public
- * test keys, which pass everything, work only where no mail can leave: in development with the log
- * sender.
+ * The provider `CAPTCHA` names; null for `off`. There is no default. `off`, `local` (a captcha
+ * served by this Worker that proves nothing) and Turnstile's public test keys, which pass
+ * everything, work only where no mail can leave: in development with the log sender.
  */
 export function captchaFromEnv(env: CaptchaEnv): CaptchaProvider | null {
-  const noMailCanLeave = isDevelopment(env) && env.EMAIL_SENDER === 'log';
   switch (env.CAPTCHA) {
     case 'turnstile': {
       const secret = env.TURNSTILE_SECRET_KEY;
       if (!secret) throw new CaptchaConfigError('CAPTCHA=turnstile needs TURNSTILE_SECRET_KEY');
       const testKey = isTurnstileTestKey(secret);
-      if (testKey && !noMailCanLeave) {
+      if (testKey && !noMailCanLeave(env)) {
         throw new CaptchaConfigError('a Turnstile test key works only in development with EMAIL_SENDER=log');
       }
       const page = captchaPageFromEnv(env)!;
       return new Turnstile({ secret, hostname: new URL(page.origin).hostname, action: CAPTCHA_ACTION, testKey });
     }
+    case 'local': {
+      if (!noMailCanLeave(env)) {
+        throw new CaptchaConfigError('CAPTCHA=local works only in development with EMAIL_SENDER=log');
+      }
+      return new LocalCaptcha({ secret: localSecret(env) });
+    }
     case 'off':
-      if (!noMailCanLeave) {
+      if (!noMailCanLeave(env)) {
         throw new CaptchaConfigError('CAPTCHA=off works only in development with EMAIL_SENDER=log');
       }
       return null;
     default:
-      throw new CaptchaConfigError('CAPTCHA must be turnstile (or off, in development)');
+      throw new CaptchaConfigError('CAPTCHA must be turnstile (or off or local, in development with EMAIL_SENDER=log)');
   }
 }
 
@@ -69,7 +80,10 @@ function exactOrigin(name: string, value: string, env: CaptchaEnv): string {
 /** The widget page's configuration (public values only); null with `CAPTCHA=off`. */
 export function captchaPageFromEnv(env: CaptchaEnv): CaptchaPageConfig | null {
   if (env.CAPTCHA === 'off') return null;
-  if (env.CAPTCHA !== 'turnstile') throw new CaptchaConfigError('CAPTCHA is not set');
+  if (env.CAPTCHA !== 'turnstile' && env.CAPTCHA !== 'local') throw new CaptchaConfigError('CAPTCHA is not set');
+  if (env.CAPTCHA === 'local' && !noMailCanLeave(env)) {
+    throw new CaptchaConfigError('CAPTCHA=local works only in development with EMAIL_SENDER=log');
+  }
   const origin = exactOrigin('CAPTCHA_PAGE_ORIGIN', env.CAPTCHA_PAGE_ORIGIN ?? '', env);
   const siteOrigins = (env.CAPTCHA_SITE_ORIGINS ?? '')
     .split(/[\s,]+/)
@@ -80,6 +94,7 @@ export function captchaPageFromEnv(env: CaptchaEnv): CaptchaPageConfig | null {
   if (siteOrigins.includes(origin)) {
     throw new CaptchaConfigError('CAPTCHA_PAGE_ORIGIN must not be one of CAPTCHA_SITE_ORIGINS');
   }
+  if (env.CAPTCHA === 'local') return { origin, siteOrigins, widget: localWidget() };
   const siteKey = env.TURNSTILE_SITE_KEY ?? '';
   if (isTurnstileTestKey(siteKey) && !isDevelopment(env)) {
     throw new CaptchaConfigError('a Turnstile test key works only in development');

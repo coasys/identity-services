@@ -6,9 +6,11 @@
  * master key lives. The Worker therefore serves it only for a request to that exact host, and that
  * host serves nothing else. The contract with the site is in docs/captcha.md.
  */
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv, Env } from '../env';
-import { captchaPageFromEnv, type CaptchaPageConfig } from './config';
+import { captchaFromEnv, captchaPageFromEnv, type CaptchaPageConfig } from './config';
+import { LOCAL_TOKEN_PATH, LocalCaptcha } from './local';
 import { CAPTCHA_ACTION, CaptchaConfigError } from './provider';
 
 /** `value` as a JavaScript literal that cannot end the script element. */
@@ -87,6 +89,7 @@ export function captchaPage(config: CaptchaPageConfig): Response {
     `script-src 'nonce-${nonce}' ${scriptOrigins.join(' ')}`,
     `style-src 'nonce-${nonce}'`,
     `frame-src ${frameOrigins.join(' ')}`,
+    ...(config.widget.connectSelf ? ["connect-src 'self'"] : []),
     `frame-ancestors ${config.siteOrigins.join(' ')}`,
     "base-uri 'none'",
     "form-action 'none'",
@@ -135,6 +138,29 @@ function pageConfig(env: Env): CaptchaPageConfig | null {
   }
 }
 
+/** `POST` of the local widget: a token for the binding in the body. Only with `CAPTCHA=local`. */
+async function localToken(c: Context<AppEnv>): Promise<Response> {
+  const none = { 'Cache-Control': 'no-store' };
+  let provider;
+  try {
+    provider = captchaFromEnv(c.env);
+  } catch (e) {
+    if (e instanceof CaptchaConfigError) return c.text('Not found', 404);
+    throw e;
+  }
+  if (!(provider instanceof LocalCaptcha)) return c.text('Not found', 404);
+  let binding: unknown;
+  try {
+    binding = ((await c.req.json()) as { binding?: unknown } | null)?.binding;
+  } catch {
+    return c.json({ error: 'bad-request' }, 400, none);
+  }
+  if (typeof binding !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(binding)) {
+    return c.json({ error: 'bad-request' }, 400, none);
+  }
+  return c.json(await provider.issue(binding), 200, none);
+}
+
 /** Answers every request to the widget page's host, and passes on every other one. */
 export const captchaPageHost = () =>
   createMiddleware<AppEnv>(async (c, next) => {
@@ -142,6 +168,9 @@ export const captchaPageHost = () =>
     const url = new URL(c.req.url);
     // The host, not the scheme: a proxy in front may end TLS.
     if (!config || url.host !== new URL(config.origin).host) return next();
+    if (url.pathname === LOCAL_TOKEN_PATH && config.widget.connectSelf) {
+      return c.req.method === 'POST' ? localToken(c) : c.text('Method not allowed', 405);
+    }
     if (url.pathname !== '/') return c.text('Not found', 404);
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.text('Method not allowed', 405);
     return captchaPage(config);

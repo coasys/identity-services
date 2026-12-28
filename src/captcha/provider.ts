@@ -29,6 +29,8 @@ export interface CaptchaWidget {
   /** The only origins the page may load scripts and frames from. */
   scriptOrigins: string[];
   frameOrigins: string[];
+  /** Whether the widget calls the page's own host (`connect-src 'self'`). Only the local one does. */
+  connectSelf?: boolean;
   /** Page script: defines `renderCaptcha` (see page.ts). */
   script: string;
 }

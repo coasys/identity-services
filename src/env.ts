@@ -17,7 +17,8 @@ export interface Env {
   EMAIL_FROM?: string;
   EMAIL_ALLOWLIST?: string; // staging: comma-separated addresses and @domains
   // Captcha before email/start: see captcha/provider.ts
-  CAPTCHA?: string; // 'turnstile' | 'off' (development with EMAIL_SENDER=log only); no default
+  CAPTCHA?: string; // 'turnstile' | 'off' | 'local' (off and local: development with EMAIL_SENDER=log only); no default
+  LOCAL_CAPTCHA_SECRET?: string; // secret, optional: HMAC key of CAPTCHA=local tokens (>= 32 chars); else VOUCH_SECRET
   TURNSTILE_SITE_KEY?: string; // public
   TURNSTILE_SECRET_KEY?: string; // secret
   CAPTCHA_PAGE_ORIGIN?: string; // the widget page's own origin, e.g. https://check.coasys.id
