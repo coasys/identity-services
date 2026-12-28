@@ -8,7 +8,7 @@ The static site behind the Coasys identity domain. It serves these routes:
 - `/email/done`: the address that a phone hands to the Coasys app with the answer of `/email`. The page itself shows only when no app took it.
 - `/restore`: puts an existing identity's master key in this browser with its 12 words. A lost phone is locked out on the way. `#change` changes the key on a phone that is still there; `#list` only opens the list of devices. **Phone only.**
 - `/link`: on a computer, gives this browser a key of its own for the person's identity, with a QR code ("Use your ID in this browser"). It needs the person's phone, and no app on the computer.
-- `/d`: on the phone, scans that code and approves the link. The code's own address.
+- `/d`: on the phone, scans that code, or the code of a Coasys app on a computer, and approves the link. The code's own address.
 - `/me`: a person's own page: what counts as them, by name, with Remove; their key log; saving the log. A linked browser has the same page and only reads.
 - `/o`: hands an offer link to the `coasys://link` handler of the Coasys app. It does nothing else.
 - `/`: for a visitor, what Coasys ID is. A person whose identity this browser holds a key of (the sealed master key, or a linked browser's own) goes on to `/me`.
@@ -73,7 +73,7 @@ A browser without the master key gets a key of its own from the phone that holds
 4. The person types that code on the phone: one try, within 3 minutes. The master key then signs the `add`. A wrong code, a late one or Cancel deletes the offer.
 5. The browser replays the key log, finds its key there and saves it.
 
-The QR code commits to a value that only the claim reveals, and the match code covers it, so nobody who swaps the QR code can search for an offer that gives the same code (`src/linkCode.ts`). The code also says that a browser shows it: the phone's page refuses the code of an app (`NotASignIn`), and the computer refuses the offer of an app's key (`NotASignInOffer`).
+The QR code commits to a value that only the claim reveals, and the match code covers it, so nobody who swaps the QR code can search for an offer that gives the same code (`src/linkCode.ts`). The code also says who shows it, a browser or an app. The phone's page reads that first and asks the question for that kind; the core opens nothing for the other kind (`NotASignIn`, `NotAnApp`). The computer's page refuses the offer of an app's key (`NotASignInOffer`).
 
 From then on `/connect` in that browser signs web sign-ins with that key. It ends when the phone removes it (`/me`, a `revoke` in the key log) or when the person unlinks it there. The key only signs in on web pages: it is marked as a browser's in the key log, and a host takes no app sign-in from it.
 
@@ -83,7 +83,20 @@ From then on `/connect` in that browser signs web sign-ins with that key. It end
 
 **Words.** What gets the key is "this browser", never "this computer": a person who reads "computer" looks for an app to install. "Computer" is only the machine that stands in front of the person.
 
-The way in is `/link` on the computer, and "Add a browser" on `/me` of the phone.
+The way in is `/link` on the computer, and "Add a device" on `/me` of the phone.
+
+## An app on a computer (`/d`)
+
+The phone also links a Coasys app with the code that the app shows under "Link this computer". The steps, the offer, the match code, the one try and the 3 minutes are those of a browser. The differences come from what the app's key may do: **it acts as the person everywhere**, not only on web pages.
+
+- **A question of its own, before anything is sent.** The page says that the app can do everything in the person's name. "Let it act as me" works only after the tick "The app is open in front of me". It is not the main button.
+- **By camera only.** An app's code never works as a link: the core refuses a link around it. So nobody can send a person a link that opens this question.
+- **The person names it** (`Name in your list`, "My computer" when left as it is), because an app gives no name before it is linked.
+- **The app confirms too.** The key is in the log after the person typed the code. The app takes the identity only after "Confirm" in its own window. If nobody confirms there, the entry stays in the list, and the person removes it on `/me`.
+- **The master key stays on the phone.** An app always says that it could keep it (`canKeepMaster`). The page does not send it and has no switch for it. So an app linked here cannot add or remove devices.
+- **Removal** is the `revoke` of every other device. An app that is online takes a new key of its own then and leaves the identity.
+
+**What a forwarded code can do.** Somebody who sends the person a picture of their own app's code, and gets the person to scan it, to tick the box and to type the match code that they read out, has an app that acts as the person until the phone removes it. The same is true between two apps. The camera, the question and the code typed from the screen in front of the person are the protection. A swapped code alone gives nothing: the match code covers the key of the app that shows it.
 
 ## The person's hosts (the private record)
 
@@ -91,7 +104,7 @@ The key log says which keys an identity has, but not what they are called or whe
 
 - **Who writes:** only the page with the master key (`PhoneRecord` in `src/record.ts`). It has a device key of its own, because the record is sealed to device keys. `/create` makes that key and the record. `/restore` opens the record with the words and seals it to the new browser.
 - **Who reads:** that page, and every linked browser (`readAsLinked`).
-- **What is saved when:** a host's name (`host.info`) and address, right after its key is in the log; a browser's name, when it is linked. A removal seals the record again without the removed key.
+- **What is saved when:** a host's name (`host.info`) and address, right after its key is in the log; the name of a browser or an app, when it is linked (an app is listed with no address, so it is never offered as a host). A removal seals the record again without the removed key.
 - **When a save fails:** nothing else fails with it. The name waits in IndexedDB (`pending`), and the next `/connect`, `/d` or `/me` finishes it. `sync()` is that one step: own key, waiting names, a new seal when the log's keys changed. A write that another device overtook is read and written again.
 - **What the page keeps:** `marks`, so that an older record or key log than the one it saw is refused, and the public recovery key of the words.
 

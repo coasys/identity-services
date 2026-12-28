@@ -1,4 +1,4 @@
-import { isDeviceLink, openBrowserLink, type OpenLink } from '../approveLink';
+import { isDeviceLink, openDeviceLink, type OpenLink, shownBy } from '../approveLink';
 import { CameraError, scan as scanCamera } from '../camera';
 import { LIST_WAIT_MS, SAVE_WAIT_MS, within } from '../hosts';
 import {
@@ -6,6 +6,7 @@ import {
   bold,
   button,
   caution,
+  choices,
   field,
   form,
   identity,
@@ -35,7 +36,7 @@ export interface ApprovePageDeps {
   scan?: typeof scanCamera;
 }
 
-/** What the person must know before anything is sent. The same words for both ways of scanning. */
+/** What the person must know before a browser gets anything. The same words for both ways of scanning. */
 const warning = () =>
   caution(
     'This lets ANOTHER browser sign in as you, on web pages only, until you remove it. ',
@@ -48,11 +49,13 @@ const reasons: Record<string, string> = {
   TooLong: 'That code doesn’t work. Check the clock on both devices.',
   OtherStore: 'That code is from another Coasys site.',
   Malformed: 'That is not a Coasys link code.',
+  // As the core calls a text that it cannot read.
+  malformed: 'That is not a Coasys link code.',
   Gone: 'The link ended.',
+  NotAnApp: 'That code is from a browser, not from an app. Scan it again.',
   AsksForMaster: 'That browser asked for more access than a link allows.',
   MasterNotAllowed: 'A web page can’t hold your master key.',
-  NotASignIn:
-    'That code is from an app, and this page links only browsers. On the computer, open coasys.id in a browser and scan the code there.',
+  NotASignIn: 'That code is from an app, not from a browser. Scan it again.',
   NotMaster: 'This phone holds an old key. Restore your ID with your 12 words.',
 };
 
@@ -64,6 +67,9 @@ const why = (failure: unknown): string => {
 /**
  * `/d`, the phone's side. The code comes from the camera only: the page has no field to paste a link into,
  * and a link the phone's own camera opened gets the same warning and does nothing before the person goes on.
+ *
+ * A browser's code goes on from there. An app's code takes a step of its own first (`askApp`), because an app acts
+ * as the person everywhere. An app shows its code bare and never as a link, so nobody can send one to be opened.
  */
 export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
   const { stage, vault, store, record } = deps;
@@ -82,6 +88,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       'Is the computer in front of you?',
       paragraph('Open ', bold('coasys.id/link'), ' in its browser and scan the code.'),
       warning(),
+      quiet('For the Coasys app, choose “Link this computer” there. This page asks you once more before it links an app.'),
       actions(
         button('Scan the code', () => void camera(), 'main'),
         linkTo('Stop', '/me'),
@@ -153,13 +160,55 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     }
   };
 
+  /** Reads what kind of code it is, which sends nothing, and goes on with the words for it. */
   const open = async (text: string): Promise<void> => {
+    try {
+      if ((await shownBy(text)) === 'device') askApp(text);
+      else await start(text, false);
+    } catch (failure) {
+      failed(failure);
+    }
+  };
+
+  /** The step before anything is sent to an app: what a yes gives away, and a tick, so that no run of taps gets through. */
+  const askApp = (text: string): void => {
+    const sure = choices('checkbox', 'Before you continue', [
+      {
+        value: 'mine',
+        title: 'The app is open in front of me, and I chose “Link this computer” in it',
+      },
+    ]);
+    const go = (): void => {
+      if (sure.chosen().length) return void start(text, true);
+      sure.element.querySelector('input')?.focus();
+    };
+    stage.show(
+      'Let an app act as you?',
+      paragraph('This code is from an app, not from a browser.'),
+      caution(
+        bold('It can do everything in your name: write, sign and join.'),
+        ' This lasts until you remove it on this phone.',
+      ),
+      paragraph(
+        'The app shows its code in its own window. ',
+        bold('Is the code on a web page, or did someone send it to you? Then stop.'),
+      ),
+      sure.element,
+      actions(
+        button('Let it act as me', go, 'danger'),
+        button('Stop', intro),
+      ),
+      quiet('Your master key stays on this phone.'),
+    );
+  };
+
+  const start = async (text: string, app: boolean): Promise<void> => {
     stage.wait('Linking');
     let link: OpenLink;
     // What an earlier visit left undone goes first: it may add this browser's own key to the log.
     await within(SAVE_WAIT_MS, record.sync()).catch(() => undefined);
     try {
-      link = await openBrowserLink({ vault, store }, text);
+      link = await openDeviceLink({ vault, store }, text, app ? 'device' : 'sign-in');
     } catch (failure) {
       failed(failure);
       return;
@@ -182,7 +231,8 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     );
     try {
       const { hint, deviceKey } = await link.claimed(stop.signal);
-      askCode(link, deviceKey, shownName(hint ?? '') || 'A browser', cancel);
+      const name = shownName(hint ?? '') || (app ? 'My computer' : 'A browser');
+      askCode({ link, deviceKey, name, app }, cancel);
     } catch (failure) {
       if (stop.signal.aborted) return;
       await link.cancel().catch(() => undefined);
@@ -190,27 +240,48 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     }
   };
 
-  const askCode = (link: OpenLink, deviceKey: string, name: string, cancel: HTMLElement): void => {
+  /** A device that claimed its offer, and what it is called in the person's list. */
+  interface Claimed {
+    link: OpenLink;
+    deviceKey: string;
+    name: string;
+    app: boolean;
+  }
+
+  const askCode = (claimed: Claimed, cancel: HTMLElement): void => {
+    const { name, app } = claimed;
     const code = field('Code on the computer', { code: true });
     code.input.setAttribute('autocapitalize', 'characters');
     code.input.classList.add('upper');
     code.input.maxLength = 12;
+    // An app says no name of its own, so the person gives it one.
+    const called = field('Name in your list', { value: name });
+    called.input.maxLength = 64;
     const approve = async (): Promise<void> => {
       const typed = code.input.value;
       if (!typed.trim()) return code.input.focus();
       stage.wait('Linking');
-      await finish(link, deviceKey, name, typed);
+      await finish(app ? { ...claimed, name: shownName(called.input.value) || name } : claimed, typed);
     };
     stage.show(
       'Type the code from the computer',
-      items({ icon: 'laptop', title: name, details: ['The name the browser gave itself'] }),
-      form('Add this browser', approve, code.label, quiet('For sign-in on web pages only. You have one try.')),
+      ...(app ? [] : [items({ icon: 'laptop', title: name, details: ['The name the browser gave itself'] })]),
+      app
+        ? form(
+            'Add this app',
+            approve,
+            code.label,
+            called.label,
+            quiet('It can act as you everywhere. You have one try at the code.'),
+          )
+        : form('Add this browser', approve, code.label, quiet('For sign-in on web pages only. You have one try.')),
       actions(cancel),
     );
     code.input.focus();
   };
 
-  const finish = async (link: OpenLink, deviceKey: string, name: string, typed: string): Promise<void> => {
+  const finish = async (claimed: Claimed, typed: string): Promise<void> => {
+    const { link } = claimed;
     try {
       await link.approve(typed);
     } catch (failure) {
@@ -223,30 +294,32 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
         'Could not save the link',
         problem(reasonOf(failure)),
         actions(
-          button('Try again', () => void finish(link, deviceKey, name, typed), 'main'),
+          button('Try again', () => void finish(claimed, typed), 'main'),
           button('Cancel', () => void end(link)),
         ),
       );
       return;
     }
-    await share(deviceKey, name);
+    await share(claimed);
   };
 
-  /** Seals the list again, so that the linked browser reads it. The link stands without it. */
-  const share = async (deviceKey: string, name: string): Promise<void> => {
+  /** Seals the list again, so that the linked device reads it. The link stands without it. */
+  const share = async (claimed: Claimed): Promise<void> => {
+    const { deviceKey, name, app } = claimed;
     let shared = true;
     try {
-      await record.note(deviceKey, { type: 'browser', name });
+      await record.note(deviceKey, { type: app ? 'app' : 'browser', name });
       await within(LIST_WAIT_MS, record.sync());
     } catch {
       shared = false;
     }
     stage.show(
-      'Browser added',
-      paragraph('If you lose that computer, remove the browser on this phone.'),
+      app ? 'App added' : 'Browser added',
+      ...(app ? [paragraph(bold('Now confirm on the computer too.'), ' The app joins only after that.')] : []),
+      paragraph(`If you lose that computer, remove the ${app ? 'app' : 'browser'} on this phone.`),
       ...(shared ? [] : [problem('Your list of devices did not reach it yet.')]),
       actions(
-        ...(shared ? [] : [button('Send the list again', () => share(deviceKey, name), 'main')]),
+        ...(shared ? [] : [button('Send the list again', () => share(claimed), 'main')]),
         linkTo('My ID', '/me', shared ? 'main' : 'plain'),
       ),
     );
