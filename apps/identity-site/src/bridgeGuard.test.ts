@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bridgeGuardMessage, UNSAFE_BRIDGE, userAgentMajor } from './bridgeGuard';
+import { bridgeGuardMessage, nativeBridgePage, UNSAFE_BRIDGE, userAgentMajor } from './bridgeGuard';
 
 const OLD = [
   "This phone's WebView is too old for Coasys ID.",
@@ -41,5 +41,54 @@ describe('bridgeGuardMessage', () => {
   it('says when the user agent has no Chrome version', () => {
     const page = bridgeGuardMessage(null, false, true);
     expect(page?.lines.at(-1)).toBe('This WebView did not report a Chrome version.');
+  });
+});
+
+describe('nativeBridgePage', () => {
+  it('does not block iOS: native, no androidBridge, and the webkit bridge is present', () => {
+    expect(
+      nativeBridgePage({
+        major: 18,
+        androidBridge: false,
+        platform: 'ios',
+        webViewServerUrl: true,
+        webkitBridge: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('still blocks Android when androidBridge is missing', () => {
+    const page = nativeBridgePage({
+      major: 124,
+      androidBridge: false,
+      platform: 'android',
+      webViewServerUrl: true,
+      webkitBridge: false,
+    });
+    expect(page?.title).toBe('Update Android System WebView');
+    expect(page?.lines).toEqual([...OLD, 'This WebView reports Chrome/124.']);
+  });
+
+  it('blocks when the server URL is set and there is no webkit bridge', () => {
+    const page = nativeBridgePage({
+      major: 137,
+      androidBridge: false,
+      platform: 'web',
+      webViewServerUrl: true,
+      webkitBridge: false,
+    });
+    expect(page?.lines).toContain(UNSAFE_BRIDGE);
+  });
+
+  it('says nothing on the web site', () => {
+    expect(
+      nativeBridgePage({
+        major: 137,
+        androidBridge: false,
+        platform: 'web',
+        webViewServerUrl: false,
+        webkitBridge: false,
+      }),
+    ).toBeNull();
   });
 });
