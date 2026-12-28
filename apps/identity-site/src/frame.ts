@@ -229,12 +229,12 @@ export function startFrame(deps: FrameDeps): () => void {
   async function signIn(ask: Omit<LoginAsk, 'host' | 'mayAdd' | 'nowSeconds'>): Promise<LoginAnswer | undefined> {
     const hosts = await hostsOf(ask.app);
     if (!hosts) return undefined;
-    const named = namedHost(ask.request.host);
+    const asked = namedHost(ask.request.host);
+    const own = asked !== undefined && hosts.options.some((option) => namedHost(option.url) === asked);
+    // A redirect link is anybody's: a host it names that is not the person's own is never shown to them.
+    const named = deps.redirect && !own ? undefined : asked;
     // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
-    let approved =
-      named !== undefined &&
-      hosts.options.some((option) => namedHost(option.url) === named) &&
-      !!deps.approved?.allows(ask.origin, named, ask.capabilities);
+    let approved = own && !!deps.approved?.allows(ask.origin, asked!, ask.capabilities);
     let note: string | undefined;
     for (;;) {
       let host: string;
@@ -407,7 +407,7 @@ export const ANSWER_KEY = 'coasys-connect';
  *
  * Anybody can write such a link, with the origin of a listed app in it. So a name, a description or an icon in it is
  * never read: this site knows the app's name. A `host` in it is only a name: it is signed in at without a pick only when
- * the person approved it for this app in this browser, and any other one is a suggestion the person may refuse.
+ * the person approved it for this app in this browser, and `signIn` never shows one that is not the person's own.
  */
 export function requestFromQuery(search: string): { request: SiteRequest; returnUrl: URL } | undefined {
   const q = new URLSearchParams(search);

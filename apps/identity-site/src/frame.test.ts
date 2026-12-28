@@ -837,7 +837,7 @@ describe('the redirect fallback', () => {
     });
   });
 
-  it('a link of anybody with a real app’s origin and the host of a thief only suggests that host, and signs in at the person’s own', async () => {
+  it('a link of anybody with a real app’s origin and the host of a thief never shows that host, and signs in at the person’s own', async () => {
     const s = signer();
     const link = query({
       host: 'https://evil.example',
@@ -850,13 +850,11 @@ describe('the redirect fallback', () => {
     expect(root.textContent).toContain('Notes');
     expect(root.textContent).not.toContain('Trust evil');
     expect(root.textContent).not.toContain('your new home');
-    // The host of the link is a suggestion that is not picked.
+    // A host of the link that is not the person's own is not shown at all.
     expect(
       [...root.querySelectorAll<HTMLInputElement>('input[type=radio]')].map((input) => [input.value, input.checked]),
-    ).toEqual([
-      [HOST, true],
-      ['https://evil.example', false],
-    ]);
+    ).toEqual([[HOST, true]]);
+    expect(root.textContent).not.toContain('evil.example');
     await press('Sign in');
     expect(s.login).toHaveBeenCalledOnce();
     expect(vi.mocked(s.login).mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false, app: { name: 'Notes' } });
