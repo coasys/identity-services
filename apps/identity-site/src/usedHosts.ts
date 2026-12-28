@@ -1,3 +1,5 @@
+import type { CapabilityInput } from '@coasys/ad4m';
+
 const KEY = 'coasys-used-hosts';
 const MOST = 20;
 
@@ -29,27 +31,57 @@ export function rememberHost(storage: Storage | undefined, address: string, now 
 
 const APPROVED = 'coasys-approved-hosts';
 
-/** The hosts the person signed in to for an app in this browser, by the app's origin: only for them is a renewal signed. */
+/** A bare host is the old format. */
+type Approval = string | { host: string; capabilities: CapabilityInput[] };
+
+/** A capability by what it says: its domain and the sets of its pointers and actions, whatever their order. */
+const capabilityKey = (c: CapabilityInput): string =>
+  JSON.stringify([c.with.domain, [...new Set(c.with.pointers)].sort(), [...new Set(c.can)].sort()]);
+
+/** Whether every capability asked is one of those kept, compared exactly (cleaned capabilities, see `cleanCapabilities`). */
+export function covers(kept: CapabilityInput[], asked: CapabilityInput[]): boolean {
+  try {
+    const have = new Set(kept.map(capabilityKey));
+    return asked.every((c) => have.has(capabilityKey(c)));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The hosts the person signed in to for an app in this browser, by the app's origin, with the capabilities they signed
+ * for there. A renewal needs only the host (`has`); the picker is skipped only for capabilities the last consent held
+ * (`allows`). An entry of the old format, a bare host, counts for `has` and never for `allows`.
+ */
 export function approvedHosts(storage: Storage | undefined) {
-  const read = (): Record<string, string[]> => {
+  const read = (): Record<string, Approval[]> => {
     try {
       const kept: unknown = JSON.parse(storage?.getItem(APPROVED) ?? '{}');
-      return kept && typeof kept === 'object' ? (kept as Record<string, string[]>) : {};
+      return kept && typeof kept === 'object' ? (kept as Record<string, Approval[]>) : {};
     } catch {
       return {};
     }
   };
-  const of = (all: Record<string, string[]>, origin: string): string[] => {
-    const hosts = Object.hasOwn(all, origin) ? all[origin] : [];
-    return Array.isArray(hosts) ? hosts : [];
+  const of = (all: Record<string, Approval[]>, origin: string): Approval[] => {
+    const entries = Object.hasOwn(all, origin) ? all[origin] : [];
+    return Array.isArray(entries) ? entries : [];
   };
+  const hostOf = (entry: Approval): unknown => (typeof entry === 'string' ? entry : entry?.host);
   return {
-    has: (origin: string, host: string): boolean => of(read(), origin).includes(host),
-    add: (origin: string, host: string): void => {
+    has: (origin: string, host: string): boolean => of(read(), origin).some((entry) => hostOf(entry) === host),
+    allows: (origin: string, host: string, asked: CapabilityInput[]): boolean =>
+      of(read(), origin).some(
+        (entry) => typeof entry === 'object' && entry?.host === host && covers(entry.capabilities, asked),
+      ),
+    /** The last consent counts: the capabilities replace what was kept for this origin and host. */
+    add: (origin: string, host: string, capabilities: CapabilityInput[]): void => {
       const all = read();
-      const hosts = [host, ...of(all, origin).filter((other) => other !== host)].slice(0, MOST);
+      const entries = [{ host, capabilities }, ...of(all, origin).filter((entry) => hostOf(entry) !== host)].slice(
+        0,
+        MOST,
+      );
       try {
-        storage?.setItem(APPROVED, JSON.stringify({ ...all, [origin]: hosts }));
+        storage?.setItem(APPROVED, JSON.stringify({ ...all, [origin]: entries }));
       } catch {
         // The app then asks the person to sign in again.
       }

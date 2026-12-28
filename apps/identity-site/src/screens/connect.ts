@@ -128,12 +128,13 @@ export class Screen {
    * The person's go-ahead, with their own hosts to pick from; the first is picked already. One host is shown too, so
    * the person sees where they sign in. A typed address is the way out. `named` is the host an app's message
    * names: one of their own is picked already, and any other one is shown as what it is, and never picked for them. The
-   * answer is what `hostUrl` made of the address, which is also what the person read.
+   * answer is what `hostUrl` made of the address, which is also what the person read. `note` says
+   * why the picker comes where the person did not expect it (the silent sign-in at the app's host failed).
    */
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    { named, suggested = '' }: { named?: string; suggested?: string } = {},
+    { named, suggested = '', note }: { named?: string; suggested?: string; note?: string } = {},
   ): void {
     const typed = (text = '') => this.typed(onPick, suggested, text);
     const other = button('Use another address', () => typed(), 'txt');
@@ -169,6 +170,7 @@ export class Screen {
       'main',
     );
     this.ask(
+      ...(note ? [caution(note)] : []),
       quiet(own.length === 1 && !foreign ? 'You will sign in at this host.' : 'Pick the host to sign in at.'),
       picker.element,
       actions(go, other),
