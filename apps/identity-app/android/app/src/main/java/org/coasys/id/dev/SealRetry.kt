@@ -14,11 +14,8 @@ interface SlotKeys {
     fun delete(slot: String)
 }
 
-/**
- * True when a failed encrypt may delete the slot.
- * The red test shows the current choice: it deletes even a key this call did not make.
- */
-fun shouldDiscardKey(createdByThisCall: Boolean): Boolean = true
+/** True only when this call made the key. An older key in the same slot stays. */
+fun shouldDiscardKey(createdByThisCall: Boolean): Boolean = createdByThisCall
 
 /**
  * Encrypts with the slot's key. A StrongBox key the cipher cannot use is deleted and tried once

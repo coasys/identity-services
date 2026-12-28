@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -28,9 +30,39 @@ import javax.crypto.spec.GCMParameterSpec
  */
 @CapacitorPlugin(name = "NativeKeyWrap")
 class NativeKeyWrapPlugin : Plugin() {
+    /** False until `load` has seen an origin-restricted bridge. Every call fails closed before that. */
+    private var originRestricted = false
+
+    override fun load() {
+        val major = try {
+            webViewMajor(WebViewCompat.getCurrentWebViewPackage(context)?.versionName)
+        } catch (_: Exception) {
+            0
+        }
+        val legacy = try {
+            bridge.config.isUsingLegacyBridge
+        } catch (_: Exception) {
+            true
+        }
+        val feature = try {
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        } catch (_: Exception) {
+            false
+        }
+        originRestricted = bridgeIsOriginRestricted(feature, legacy, major)
+    }
+
+    /** Rejects the call when a frame outside the app origin could reach this plugin. */
+    private fun refuse(call: PluginCall): Boolean {
+        if (originRestricted) return false
+        call.reject(BRIDGE_REFUSAL)
+        return true
+    }
+
     /** Class name only. A message can carry caller bytes, so it stays out of the log. */
     @PluginMethod
     fun available(call: PluginCall) {
+        if (refuse(call)) return
         val result = JSObject()
         result.put("kind", "keystore")
         call.resolve(result)
@@ -38,6 +70,7 @@ class NativeKeyWrapPlugin : Plugin() {
 
     @PluginMethod
     fun seal(call: PluginCall) {
+        if (refuse(call)) return
         val slot = call.getString("slot")
         val plain = call.getString("plain")
         if (slot.isNullOrEmpty() || plain == null) {
@@ -51,16 +84,10 @@ class NativeKeyWrapPlugin : Plugin() {
             return
         }
         try {
-            // A StrongBox key that the cipher cannot use is dropped. The next key is not StrongBox.
-            try {
-                call.resolve(encrypt(slot, raw, allowStrongBox = true))
-            } catch (error: Exception) {
-                Log.w(TAG, "seal-retry ${error.javaClass.name}")
-                val store = keyStore()
-                val name = alias(slot)
-                if (store.containsAlias(name)) store.deleteEntry(name)
-                call.resolve(encrypt(slot, raw, allowStrongBox = false))
-            }
+            // A StrongBox key that this call made and the cipher cannot use is dropped once.
+            // A key that was already in the slot is left in place.
+            val bytes = SealRetry(AndroidSlots()).seal(slot, raw, strongBox = true)
+            call.resolve(sealed(bytes.iv, bytes.data))
         } catch (error: Exception) {
             Log.w(TAG, "seal ${error.javaClass.name}")
             call.reject("seal failed")
@@ -71,6 +98,7 @@ class NativeKeyWrapPlugin : Plugin() {
 
     @PluginMethod
     fun open(call: PluginCall) {
+        if (refuse(call)) return
         val slot = call.getString("slot")
         val ivText = call.getString("iv")
         val dataText = call.getString("data")
@@ -79,7 +107,7 @@ class NativeKeyWrapPlugin : Plugin() {
             return
         }
         try {
-            val key = keyFor(slot, create = false)
+            val key = keyFor(slot)
             val iv = Base64.decode(ivText, Base64.DEFAULT)
             val data = Base64.decode(dataText, Base64.DEFAULT)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -96,6 +124,7 @@ class NativeKeyWrapPlugin : Plugin() {
 
     @PluginMethod
     fun forget(call: PluginCall) {
+        if (refuse(call)) return
         val slot = call.getString("slot")
         if (slot.isNullOrEmpty()) {
             call.reject("forget failed")
@@ -114,6 +143,7 @@ class NativeKeyWrapPlugin : Plugin() {
 
     @PluginMethod
     fun stash(call: PluginCall) {
+        if (refuse(call)) return
         val slot = call.getString("slot")
         val ivText = call.getString("iv")
         val dataText = call.getString("data")
@@ -151,6 +181,7 @@ class NativeKeyWrapPlugin : Plugin() {
 
     @PluginMethod
     fun unstash(call: PluginCall) {
+        if (refuse(call)) return
         val slot = call.getString("slot")
         if (slot.isNullOrEmpty()) {
             call.reject("unstash failed")
@@ -195,29 +226,51 @@ class NativeKeyWrapPlugin : Plugin() {
         return result
     }
 
-    private fun encrypt(slot: String, raw: ByteArray, allowStrongBox: Boolean): JSObject {
-        val key = keyFor(slot, create = true, allowStrongBox = allowStrongBox)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        // The Keystore makes the IV when encryption is randomized. Passing one is rejected.
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val iv = cipher.iv
-        return sealed(iv, cipher.doFinal(raw))
+    /**
+     * The keystore behind [SealRetry]. `create` is true only when this call made the key.
+     * A StrongBox failure deletes that new alias and makes the key again without StrongBox.
+     */
+    private inner class AndroidSlots : SlotKeys {
+        override fun exists(slot: String): Boolean = keyStore().containsAlias(alias(slot))
+
+        override fun create(slot: String, strongBox: Boolean): Boolean {
+            if (exists(slot)) return false
+            val name = alias(slot)
+            if (!strongBox || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                generate(name, strongBox = false)
+                return true
+            }
+            return try {
+                generate(name, strongBox = true)
+                true
+            } catch (error: Exception) {
+                Log.w(TAG, "strongbox ${error.javaClass.name}")
+                val store = keyStore()
+                if (store.containsAlias(name)) store.deleteEntry(name)
+                generate(name, strongBox = false)
+                true
+            }
+        }
+
+        override fun encrypt(slot: String, plain: ByteArray): SealedBytes {
+            val key = keyStore().getKey(alias(slot), null) as SecretKey
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            // The Keystore makes the IV when encryption is randomized. Passing one is rejected.
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            return SealedBytes(cipher.iv, cipher.doFinal(plain))
+        }
+
+        override fun delete(slot: String) {
+            val store = keyStore()
+            val name = alias(slot)
+            if (store.containsAlias(name)) store.deleteEntry(name)
+        }
     }
 
-    private fun keyFor(slot: String, create: Boolean, allowStrongBox: Boolean = true): SecretKey {
-        val name = alias(slot)
-        val store = keyStore()
-        val existing = store.getKey(name, null) as? SecretKey
+    private fun keyFor(slot: String): SecretKey {
+        val existing = keyStore().getKey(alias(slot), null) as? SecretKey
         if (existing != null) return existing
-        if (!create) throw IllegalStateException("no key")
-        if (!allowStrongBox || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return generate(name, strongBox = false)
-        return try {
-            generate(name, strongBox = true)
-        } catch (error: Exception) {
-            Log.w(TAG, "strongbox ${error.javaClass.name}")
-            if (store.containsAlias(name)) store.deleteEntry(name)
-            generate(name, strongBox = false)
-        }
+        throw IllegalStateException("no key")
     }
 
     private fun generate(alias: String, strongBox: Boolean): SecretKey {
@@ -229,8 +282,10 @@ class NativeKeyWrapPlugin : Plugin() {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && strongBox) {
-            builder.setIsStrongBoxBacked(true)
+        // The key works only while the phone is unlocked. API 28 and newer. There is no biometric prompt.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true)
+            if (strongBox) builder.setIsStrongBoxBacked(true)
         }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(builder.build())
