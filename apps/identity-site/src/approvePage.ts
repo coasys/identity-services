@@ -25,7 +25,7 @@ if (!(await vault.load()) && offersIdentityPages()) {
   await arrive({
     stage,
     title: 'First you need an ID',
-    text: 'This phone has no ID yet. Set one up, then add the browser.',
+    text: 'This phone has no ID yet. Set one up, then add the device.',
     create: (goOn, onRestore) => void createOn(stage, goOn, onRestore),
     restore: (goOn) => void restoreOn(stage, goOn),
     back: 'Continue',

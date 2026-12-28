@@ -208,7 +208,7 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   const page = await phone.newPage();
   await page.goto(`${SITE}/`);
   await page.waitForURL(`${SITE}/me/`);
-  await page.getByRole('link', { name: 'Add a browser' }).click();
+  await page.getByRole('link', { name: 'Add a device' }).click();
   await expect(page.getByText('ANOTHER browser')).toBeVisible();
   await page.close();
 
@@ -217,7 +217,7 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   await pc.goto(`${SITE}/`);
   await pc.waitForURL(`${SITE}/me/`);
   await expect(pc.getByText('This browser', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(pc.getByRole('link', { name: 'Add a browser' })).toHaveCount(0);
+  await expect(pc.getByRole('link', { name: 'Add a device' })).toHaveCount(0);
   await expect(pc.getByText('To add or remove a device, use your phone.')).toBeVisible();
   await shot(pc, '41-my-id-on-a-computer');
   await pc.getByRole('button', { name: 'This browser' }).click();

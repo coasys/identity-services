@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { base58, linkStore, mePage, phoneWithIdentity, unbase58 } from '../tests/linkStore.ts';
 import { person } from '../tests/page.ts';
 import { memoryBrowserKeyVault, memoryMasterVault } from '../tests/vault.ts';
-import { isDeviceLink, openBrowserLink } from './approveLink.ts';
+import { isDeviceLink, openDeviceLink } from './approveLink.ts';
 import { forget, linkStatus } from './browserKey.ts';
 import { liveKeys } from './browsers.ts';
 import { browserSigner, pageSigner } from './browserSigner.ts';
@@ -221,7 +221,8 @@ describe('linking a browser', () => {
 });
 
 describe('a code or an offer that is for an app', () => {
-  it('on the phone: says that the code is an app’s, and opens no offer', async () => {
+  /** The phone in front of an app's code. `sent`: what the store has heard of it since. */
+  async function appWorld() {
     const w = await world();
     await w.computer();
     await vi.waitFor(() => expect(w.codes).toHaveLength(1));
@@ -230,7 +231,68 @@ describe('a code or an offer that is for an app', () => {
       return () => undefined;
     });
     await mobile.press('Scan the code');
-    await mobile.sees('That code is from an app');
+    await mobile.sees('Let an app act as you?');
+    const before = w.net.calls.length;
+    const sent = () => w.net.calls.slice(before);
+    const offers = () => [...w.net.offers.values()].filter((o) => o.state !== 'spent');
+    return { ...w, mobile, sent, offers };
+  }
+
+  it('on the phone: asks before it sends anything, and takes no yes without the tick', async () => {
+    const { mobile, sent, offers } = await appWorld();
+    const text = mobile.text();
+    for (const said of ['not from a browser', 'write, sign and join', 'Is the code on a web page', 'stays on this phone'])
+      expect(text).toContain(said);
+    // The way on is no main button, and the box is not ticked.
+    const go = [...mobile.root.querySelectorAll('button')].find((b) => b.textContent === 'Let it act as me')!;
+    expect(go.classList.contains('main')).toBe(false);
+    const box = mobile.root.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    expect(box.checked).toBe(false);
+    await mobile.press('Let it act as me');
+    await mobile.press('Let it act as me');
+    expect(mobile.text()).toContain('Let an app act as you?');
+    expect(document.activeElement).toBe(box);
+    expect(sent()).toEqual([]);
+    await mobile.press('Stop');
+    await mobile.sees('Is the computer in front of you?');
+    expect(sent()).toEqual([]);
+    expect(offers()).toEqual([]);
+  });
+
+  it('on the phone: after the yes, opens the offer of a device for that key, and not of a browser', async () => {
+    const { mobile, offers } = await appWorld();
+    mobile.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+    await mobile.press('Let it act as me');
+    await mobile.sees('Look at the computer');
+    expect(offers().map((o) => (o.signed.offer as { kind?: string }).kind)).toEqual(['device']);
+    await mobile.press('Cancel');
+    await mobile.sees('Nothing was linked.');
+    await vi.waitFor(() => expect(offers().every((o) => o.state === 'cancelled')).toBe(true));
+  });
+
+  it('on the phone: a code in a link is never an app’s, so nobody can send one', async () => {
+    const w = await world();
+    await w.computer();
+    await vi.waitFor(() => expect(w.codes).toHaveLength(1));
+    const mobile = await w.phonePage(`${ORIGIN}/d#${asApp(w.codes[0])}`);
+    await mobile.press('Yes, it’s in front of me');
+    await mobile.sees('That is not a Coasys link code.');
+    expect(mobile.text()).not.toContain('act as you');
+    expect([...w.net.offers.values()].filter((o) => o.state !== 'spent')).toEqual([]);
+  });
+
+  it('on the phone: opens nothing for another kind than the person was asked about', async () => {
+    const w = await world();
+    await w.computer();
+    await vi.waitFor(() => expect(w.codes).toHaveLength(1));
+    const deps = { vault: w.phone.vault, store: w.net.store };
+    const reason = (text: string, kind: 'sign-in' | 'device') =>
+      openDeviceLink(deps, text, kind).then(
+        () => 'opened',
+        (failure: { reason?: string }) => failure.reason,
+      );
+    expect(await reason(asApp(w.codes[0]), 'sign-in')).toBe('NotASignIn');
+    expect(await reason(w.codes[0], 'device')).toBe('NotAnApp');
     expect([...w.net.offers.values()].filter((o) => o.state !== 'spent')).toEqual([]);
   });
 
@@ -360,7 +422,7 @@ describe('the phone page', () => {
     await w.computer();
     await vi.waitFor(() => expect(w.codes).toHaveLength(1));
     const other = Object.assign(Object.create(w.net.store) as typeof w.net.store, { base: 'https://other.test' });
-    await expect(openBrowserLink({ vault: w.phone.vault, store: other }, w.codes[0])).rejects.toMatchObject({
+    await expect(openDeviceLink({ vault: w.phone.vault, store: other }, w.codes[0], 'sign-in')).rejects.toMatchObject({
       reason: 'OtherStore',
     });
     expect(w.net.offers.size).toBe(0);

@@ -213,7 +213,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     left.append(
       node('h2', 'Your devices'),
       items(...lines),
-      phone ? actions(linkTo('Add a browser', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
+      phone ? actions(linkTo('Add a device', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
       node('h2', 'Keep it safe'),
       items(
         phone
@@ -324,7 +324,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       paragraph(
         device.browser
           ? 'Removed, it can no longer sign in as you.'
-          : 'Removed, it stops working for you until you add it again.',
+          : 'Removed, it can no longer act as you. It stops working for you until you add it again.',
       ),
       why('Apps on it can take several minutes to sign out.'),
       actions(

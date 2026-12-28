@@ -50,7 +50,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
     stage.show(
       'Your ID is already here',
       paragraph('This browser needs no link.'),
-      actions(linkTo('Add a browser', '/d', 'main'), linkTo('My ID', '/me'), linkTo(DIFFERENT, REMOVE, 'txt')),
+      actions(linkTo('Add a device', '/d', 'main'), linkTo('My ID', '/me'), linkTo(DIFFERENT, REMOVE, 'txt')),
     );
     return;
   }
@@ -115,7 +115,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
           const ways = node('ol');
           ways.append(
             line('Open ', bold('coasys.id'), ' on your phone.'),
-            line('Tap ', bold('Add a browser'), '.'),
+            line('Tap ', bold('Add a device'), '.'),
             line('Scan this code.'),
           );
           stage.show(
