@@ -159,7 +159,7 @@ export class StoreClient {
     return (await response.json()) as StoreOffer[];
   }
 
-  /** Puts a signed offer (from `openNodeOffer` or `BrowserLink`) in the store. Its signature is the proof; no header goes with it. */
+  /** Puts a signed offer (from `openNodeOffer` or `DeviceLink`) in the store. Its signature is the proof; no header goes with it. */
   async openOffer(scid: string, signedOffer: unknown): Promise<void> {
     const response = await this.http(`${this.base}${offersPath(scid)}`, {
       method: 'POST',
