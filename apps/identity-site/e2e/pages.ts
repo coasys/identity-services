@@ -236,6 +236,7 @@ export async function openConnect(context: BrowserContext, host?: string) {
    * app. The answer the app gets, with what the person read.
    */
   const connect = async (): Promise<Answer & { said: string }> => {
+    await popup.getByRole('button', { name: 'Continue', exact: true }).click();
     await popup.getByRole('button', { name: 'Sign in', exact: true }).click();
     const back = popup.getByRole('button', { name: 'Back to the app' });
     const add = popup.getByRole('checkbox', { name: 'I know this address' });
@@ -248,7 +249,7 @@ export async function openConnect(context: BrowserContext, host?: string) {
           if (await add.isVisible()) {
             await add
               .check(soon)
-              .then(() => popup.getByRole('button', { name: /^(Add this host|Continue)$/ }).click(soon))
+              .then(() => popup.getByRole('button', { name: /^(Add this node|Continue)$/ }).click(soon))
               .catch(() => undefined);
           } else if (await back.isVisible()) {
             said = (await popup.locator('main').textContent())!;
@@ -261,10 +262,10 @@ export async function openConnect(context: BrowserContext, host?: string) {
       .toBe(true);
     return { ...(await messages()).at(-1)!, said };
   };
-  /** Goes on with a typed address, whatever the window offers. */
+  /** The phone can enter an address from an empty list or a list of its own. */
   const type = async (address: string): Promise<void> => {
-    const field = popup.getByLabel('Host address');
-    const other = popup.getByRole('button', { name: 'Use another address' });
+    const field = popup.getByLabel('Address of the node');
+    const other = popup.getByRole('button', { name: 'Add another node' });
     await expect(field.or(other)).toBeVisible({ timeout: 20_000 });
     if (await other.isVisible()) await other.click();
     await field.fill(address);

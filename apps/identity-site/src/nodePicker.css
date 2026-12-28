@@ -1,0 +1,59 @@
+.choices.node-picker {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 0;
+  border: none;
+}
+
+.node-picker label {
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.node-picker label:has(:checked) {
+  border-color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
+}
+
+.node-picker svg {
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.node-picker input {
+  order: 1;
+}
+
+.node-picker small {
+  font-size: 14px;
+}
+
+.node-picker small:nth-of-type(2),
+.flow .picked-address {
+  color: var(--text);
+  font: 13px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.flow .add-code {
+  max-width: 156px;
+  margin: 0 auto 16px;
+}
+
+.flow .node-tip {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.flow:has(.node-picker, .add-code, .picked-address) {
+  padding-bottom: 12px;
+}
+
+.flow:has(.node-picker, .add-code, .picked-address) > .acts {
+  margin-top: auto;
+  padding-top: 10px;
+  gap: 4px;
+}

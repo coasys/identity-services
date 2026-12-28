@@ -17,7 +17,7 @@ import { arrive } from './screens/arrive';
 import { Screen } from './screens/connect';
 import { resumeChange } from './screens/resume';
 import { ad4mExecutor } from './session';
-import { approvedHosts, lastHost, rememberHost, usedHosts } from './usedHosts';
+import { approvedHosts, rememberHost, usedHosts } from './usedHosts';
 import { masterSigner } from './webSigner';
 
 declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boolean };
@@ -81,7 +81,6 @@ const deps = {
     await onboard(app, again);
     await followRemoval(removed);
   },
-  lastHost: lastHost(window.localStorage),
   approved: approvedHosts(window.localStorage),
 };
 const redirect = window.opener ? undefined : requestFromQuery(window.location.search);

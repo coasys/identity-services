@@ -199,7 +199,7 @@ test('an app on a computer that is not linked: the computer is linked in the app
   await mobile.getByLabel('Code on the computer').fill(await codeOn(connect.popup));
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(mobile.getByText('Browser added')).toBeVisible();
-  await expect(connect.popup.getByRole('heading', { name: 'Sign in to Coasys?' })).toBeVisible({ timeout: 20_000 });
+  await expect(connect.popup.getByRole('heading', { name: 'Where is your AD4M running?' })).toBeVisible({ timeout: 20_000 });
   await connect.close();
   await mobile.close();
 });
@@ -229,39 +229,71 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   await removeComputers();
 });
 
-test('a new host needs the phone: the linked computer says so, and signs in once the phone has', async () => {
+test('a linked computer refreshes its list after the phone adds a node', async () => {
   await link();
   const before = (await log()).length;
-  const early = await openConnect(computer);
-  await expect(early.popup.getByText('You have no host yet')).toBeVisible();
-  await early.type(host.url);
-  const refused = await early.connect();
+  // A suggestion still cannot add a device from a linked browser.
+  const suggested = await openConnect(computer, host.url);
+  const choice = suggested.popup.getByRole('radio', { name: 'The app suggests this node.' });
+  await expect(choice).toBeVisible({ timeout: 20_000 });
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+  const refused = await suggested.connect();
   expect(refused.type).toBe('denied');
   expect(refused.reason).toBe('host-unknown');
   expect(refused.said).toContain('Sign in to it once on your phone');
+  await suggested.close();
   expect(await log()).toHaveLength(before);
+
+  const early = await openConnect(computer);
+  await expect(early.popup.getByText('No nodes yet')).toBeVisible();
+  await early.popup.getByRole('button', { name: 'Add another node' }).click();
+  await expect(early.popup.locator('img.qr')).toBeVisible();
+  await expect(early.popup.getByRole('textbox')).toHaveCount(0);
   await shot(early.popup, '24-sign-in-computer-new-host');
-  await early.close();
+  const { size, data } = await picture(early.popup);
+  const target = decodeQR({ width: size, height: size, data });
+  expect(target).toBe(SITE + '/me#add-node');
+  expect(await log()).toHaveLength(before);
 
-  const onPhone = await openConnect(phone);
-  await onPhone.type(host.url);
-  const joined = await onPhone.connect();
-  expect(joined.type, joined.reason).toBe('connected');
-  await onPhone.close();
+  const linked = await computer.newPage();
+  await linked.goto(target);
+  await expect(linked.getByRole('heading', { name: 'Use your phone' })).toBeVisible();
+  await expect(linked.getByRole('textbox')).toHaveCount(0);
+  await shot(linked, '24-add-page-on-computer');
+  await linked.close();
 
-  // The computer now offers the host by itself.
-  const first = await openConnect(computer);
-  await expect(first.popup.getByRole('radio', { name: 'Test Host' })).toBeChecked();
-  const answer = await first.connect();
+  const mobile = await phone.newPage();
+  await mobile.goto(target);
+  const address = mobile.getByLabel('Address of the node');
+  await expect(address).toHaveValue('');
+  await shot(mobile, '25-add-on-phone');
+  await address.fill(host.url);
+  await mobile.getByRole('button', { name: 'Continue' }).click();
+  await expect(mobile.locator('.address')).toHaveText(host.url);
+  await mobile.getByRole('checkbox', { name: 'I know this address' }).check();
+  await mobile.getByRole('button', { name: 'Add this node' }).click();
+  await expect(mobile.getByRole('heading', { name: 'Added the node' })).toBeVisible({ timeout: 20_000 });
+  await shot(mobile, '25-added-on-phone');
+  await mobile.close();
+
+  // Refresh the list in the same popup. Adding a host did not sign the person in.
+  await early.popup.getByRole('button', { name: 'Check for new nodes' }).click();
+  await expect(early.popup.getByText('Added on your phone.')).toBeVisible({ timeout: 20_000 });
+  await expect(early.popup.getByText('Not used yet in this browser')).toBeVisible({ timeout: 20_000 });
+  await expect(early.popup.getByRole('radio', { name: 'Test Host' })).toBeChecked();
+  await shot(early.popup, '26-added-on-phone');
+  expect((await early.messages()).map((m) => m.type)).toEqual(['ready']);
+  const answer = await early.connect();
   expect(answer, answer.reason).toMatchObject({ type: 'connected', did: `did:scid:coasys:1:${scid}` });
-  const { info, session } = await redeem(answer, first.verifier);
+  const { info, session } = await redeem(answer, early.verifier);
   // A person on someone else's host is a tenant, never its operator.
   expect(session.role).toBe('tenant');
   expect(info.scid).toBe(`did:scid:coasys:1:${scid}`);
   expect(info.keyId).toMatch(/^d\d+$/);
   // The app's own origin has nothing of the key.
-  expect(await first.app.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([]);
-  await first.close();
+  expect(await early.app.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([]);
+  await early.close();
 });
 
 test('the key on the computer cannot be exported', async () => {

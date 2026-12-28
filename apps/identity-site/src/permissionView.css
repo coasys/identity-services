@@ -1,0 +1,29 @@
+.flow .permissions > p {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.permissions > p + p {
+  border-top: 1px solid var(--line);
+}
+
+.permissions code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Leave the decision visible in a short sign-in popup. Details can still expand. */
+.flow:has(.permissions, .add-code) {
+  padding-bottom: 16px;
+}
+
+.flow:has(.permissions) h1 {
+  font-size: 30px;
+  margin-top: 0;
+}
+
+.permissions details {
+  margin-top: 6px;
+}

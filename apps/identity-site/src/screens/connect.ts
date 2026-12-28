@@ -1,4 +1,4 @@
-import type { HostList, HostOption, NoHosts } from '../hosts';
+import type { HostList, NoHosts } from '../hosts';
 import { hostUrl } from '../hostUrl';
 import {
   actions,
@@ -16,29 +16,32 @@ import {
   quiet,
   type Stage,
 } from '../look/parts';
+import { addCode, nodePicker } from '../nodePicker';
+import { NODE } from '../nodeTerm';
+import { permissionView } from '../permissionView';
 import { LINK_ROUTE, USE_HERE } from './computer';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
 const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
   none: {
-    phone: 'You have no host yet. Enter the address of one.',
-    computer: 'You have no host yet. Sign in to a host on your phone once. Then you can pick it here.',
+    phone: `Add a ${NODE} on this phone to sign in.`,
+    computer: `Use your phone to add your first ${NODE}.`,
   },
   unnamed: {
-    phone: 'Your list has no address for your host. Enter it here.',
-    computer: 'Your list has no address for your host. Add its address at coasys.id on your phone.',
+    phone: `Your list has no address for your ${NODE}. Enter it here.`,
+    computer: `Your list has no address for your ${NODE}. Add its address at coasys.id on your phone.`,
   },
   'not-shared': {
-    phone: 'This phone cannot open your list of hosts. Type your 12 words at coasys.id/restore to open it.',
-    computer: 'Your hosts are not in this browser yet. Open coasys.id on your phone, then try again.',
+    phone: `This phone cannot open your list of ${NODE}s. Enter your recovery phrase at coasys.id/restore to open it.`,
+    computer: `Your ${NODE}s are not in this browser yet. Open coasys.id on your phone, then try again.`,
   },
   removed: {
-    phone: 'This phone was removed from your list. Restore your ID with your 12 words to see it.',
+    phone: 'This phone was removed from your list. Restore your ID with your recovery phrase to see it.',
     computer: 'This browser was removed from your list.',
   },
   failed: {
-    phone: 'Your hosts did not load. Enter the address of one.',
-    computer: 'Your hosts did not load. Enter the address of one, or try again later.',
+    phone: `Your ${NODE}s did not load. Enter the address of one.`,
+    computer: 'Your list did not load. Try again later.',
   },
 };
 
@@ -81,7 +84,7 @@ export class Screen {
     this.app = appName;
     this.stage.above = unlisted ? appCard('Not a listed app', origin, false) : appCard(appName, origin);
     this.asks = [
-      paragraph(`It asks for ${asks}.`),
+      permissionView(asks),
       ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
     ];
   }
@@ -120,60 +123,71 @@ export class Screen {
     this.message('Request refused', 'This page can’t ask you to sign in.');
   }
 
-  private ask(...parts: HTMLElement[]): void {
-    this.stage.show(`Sign in to ${this.app}?`, ...this.asks, ...parts);
-  }
-
-  /**
-   * The person's go-ahead, with their own hosts to pick from; the first is picked already. One host is shown too, so
-   * the person sees where they sign in. A typed address is the way out. `named` is the host an app's message
-   * names: one of their own is picked already, and any other one is shown as what it is, and never picked for them. The
-   * answer is what `hostUrl` made of the address, which is also what the person read. `note` says
-   * why the picker comes where the person did not expect it (the silent sign-in at the app's host failed).
-   */
+  /** Keep the request in this window. Only the final Sign in button settles the pick. */
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    { named, suggested = '', note }: { named?: string; suggested?: string; note?: string } = {},
+    options: { named?: string; note?: string; refresh?: () => void; cancel?: () => void } = {},
   ): void {
-    const typed = (text = '') => this.typed(onPick, suggested, text);
-    const other = button('Use another address', () => typed(), 'txt');
-    const own = list.options.map((option) => ({ ...option, url: hostUrl(option.url) }));
-    const foreign = named !== undefined && !own.some(({ url }) => url === named) ? named : undefined;
-    if (!own.length && !foreign) {
-      const text = NO_HOSTS[list.why ?? 'none'][list.canAdd ? 'phone' : 'computer'];
-      // On the phone, and where nothing better is known, the address is the next step.
-      if (list.canAdd || list.why === 'failed') typed(text);
-      else this.ask(caution(text), actions(other));
-      return;
+    const { named, note, refresh, cancel } = options;
+    const back = () => this.pick(list, onPick, options);
+    const picker = nodePicker(list.options, list.canAdd, named);
+    const consent = (host: string) => {
+      const own = picker.own.find(({ url }) => url === host);
+      const address = node('p', '', 'picked-address');
+      if (own) address.append(bold(own.name), ' · ');
+      address.append(host);
+      const sign = button('Sign in', () => {
+        sign.disabled = true;
+        onPick(host);
+      }, 'main');
+      this.stage.show(
+        `What can ${this.app} do?`,
+        address,
+        ...(host === named ? [quiet(`The app suggests this ${NODE}.`)] : []),
+        ...this.asks,
+        actions(sign, button(`Back to ${NODE}s`, back, 'txt')),
+      );
+    };
+    const add = () => list.canAdd ? this.typed(consent, back) : this.onPhone(back, refresh);
+    const parts: HTMLElement[] = [];
+    if (note) parts.push(quiet(note));
+    if (!picker.own.length) {
+      const why = list.why ?? 'none';
+      const text = NO_HOSTS[why][list.canAdd ? 'phone' : 'computer'];
+      parts.push(why === 'none' ? paragraph(bold(`No ${NODE}s yet. `), text) : caution(text));
     }
-    const first = own.some(({ url }) => url === named) ? named : own[0]?.url;
-    const picker = choices('radio', own.length ? 'Your hosts' : 'Hosts', [
-      ...own.map((option) => ({
-        value: option.url,
-        title: option.name,
-        details: detailsOf(option),
-        chosen: option.url === first,
-      })),
-      ...(foreign
-        ? [{ value: foreign, title: foreign, details: ['The app suggests this host. It is not in your list.'] }]
-        : []),
-    ]);
-    const go = button(
-      'Sign in',
-      () => {
-        const [chosen] = picker.chosen();
-        if (!chosen) return picker.element.querySelector('input')?.focus();
-        go.disabled = true;
-        onPick(chosen);
-      },
-      'main',
+    const hasChoices = !!picker.own.length || !!named;
+    const other = button(`Add another ${NODE}`, add, hasChoices ? 'txt' : 'main');
+    let forward = other;
+    if (hasChoices) {
+      parts.push(picker.element, other);
+      forward = button('Continue', () => {
+        const [host] = picker.chosen();
+        if (host) consent(host);
+        else picker.element.querySelector('input')?.focus();
+      }, 'main');
+    }
+    if (!picker.hasLocal) {
+      parts.push(node('p', `Want to run a ${NODE} on your computer? Get Coasys Browser.`, 'node-tip'));
+    }
+    this.stage.show(
+      'Where is your AD4M running?',
+      ...parts,
+      actions(forward, ...(cancel ? [button('Back to the app', cancel, 'txt')] : [])),
     );
-    this.ask(
-      ...(note ? [caution(note)] : []),
-      quiet(own.length === 1 && !foreign ? 'You will sign in at this host.' : 'Pick the host to sign in at.'),
-      picker.element,
-      actions(go, other),
+  }
+
+  private onPhone(back: () => void, refresh?: () => void): void {
+    this.stage.show(
+      `Add a ${NODE} on your phone`,
+      paragraph(`Scan this code with the phone that holds your master key. Enter the ${NODE}’s address there and confirm it.`),
+      addCode(),
+      paragraph(`Then come back here to choose the ${NODE}. Scanning alone doesn’t add it.`),
+      actions(
+        ...(refresh ? [button(`Check for new ${NODE}s`, refresh, 'main')] : []),
+        button('Back', back, 'txt'),
+      ),
     );
   }
 
@@ -191,43 +205,41 @@ export class Screen {
         sure.element.querySelector('input')?.focus();
       };
       this.stage.show(
-        canAdd ? 'Add a new host?' : 'This host is not in your list',
+        canAdd ? `Add a new ${NODE}?` : `This ${NODE} is not in your list`,
         node('p', host, 'address host'),
         canAdd
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
-          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
+          : caution(`Only your phone can add a ${NODE}. If you continue, this ${NODE} can see your ID.`),
         paragraph('Did an app or a link send you to this address? Then stop, unless you know it.'),
         sure.element,
         actions(
-          button(canAdd ? 'Add this host' : 'Continue', go, 'danger'),
+          button(canAdd ? `Add this ${NODE}` : 'Continue', go, 'danger'),
           button('Stop', () => resolve(false)),
         ),
       );
     });
   }
 
-  /** The go-ahead with a field for the host's address. */
-  private typed(onPick: (host: string) => void, suggested: string, text = '', error = ''): void {
-    const where = field('Host address', { inputMode: 'url', value: suggested });
-    where.input.placeholder = 'host.example';
-    let gone = false;
+  /** Never prefill an address. The frame still requires newHost for every unlisted destination. */
+  private typed(consent: (host: string) => void, back: () => void, value = '', error = ''): void {
+    const where = field(`Address of the ${NODE}`, { inputMode: 'url', value });
+    where.input.placeholder = 'home.example';
     const go = (): void => {
-      if (gone) return;
       if (!where.input.value.trim()) return where.input.focus();
       let host: string;
       try {
         host = hostUrl(where.input.value);
       } catch {
-        return this.typed(onPick, where.input.value, text, 'Enter a host address, like host.example.');
+        return this.typed(consent, back, where.input.value, 'Enter a secure address, like home.example.');
       }
-      gone = true;
-      onPick(host);
+      consent(host);
     };
-    this.ask(...(text ? [caution(text)] : []), ...(error ? [problem(error)] : []), form('Sign in', go, where.label));
+    this.stage.show(
+      `Add a ${NODE}`,
+      paragraph(`Enter the address of the ${NODE} you want to add.`),
+      ...(error ? [problem(error)] : []),
+      form('Continue', go, where.label),
+      actions(button('Back', back, 'txt')),
+    );
   }
 }
-
-const detailsOf = ({ address, onlyThere }: HostOption): string[] => [
-  address,
-  onlyThere ? 'Works only on the computer that runs it.' : '',
-];

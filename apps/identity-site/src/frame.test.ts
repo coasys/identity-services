@@ -26,6 +26,16 @@ const option = (name: string) => ({
   address: `${name}.example`,
   onlyThere: false,
 });
+async function choose(root: HTMLElement, settle: () => Promise<unknown>) {
+  const radio = root.querySelector<HTMLInputElement>('input[type=radio]');
+  if (radio && !root.querySelector('input:checked')) radio.click();
+  const next = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Continue');
+  if (next) {
+    next.click();
+    await settle();
+  }
+}
+
 const MINE: HostList = { options: [option('host')], canAdd: true };
 const CAPS = [{ with: { domain: '*', pointers: ['*'] }, can: ['READ'] }];
 const request = (over: Record<string, unknown> = {}) => ({
@@ -80,6 +90,7 @@ function setup(
     await press('Sign in');
   };
   const press = async (text: string) => {
+    if (text === 'Sign in') await choose(root, settle);
     const button = [...root.querySelectorAll('button')].find((b) => b.textContent === text);
     if (!button) throw new Error(`no "${text}" button; the page says: ${root.textContent}`);
     button.click();
@@ -170,19 +181,19 @@ describe('the Connect frame', () => {
       f.send(request({ host: `${EVIL}:8443/path` }));
       await f.settle();
       // It is shown as what it is, and never picked for the person.
-      expect(f.root.textContent).toContain('The app suggests this host. It is not in your list.');
+      expect(f.root.textContent).toContain('The app suggests this node.');
       expect(f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.checked).toBe(false);
       f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
       await f.press('Sign in');
       expect(s.login).not.toHaveBeenCalled();
-      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new host?');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new node?');
       expect(f.root.querySelector('.address')?.textContent).toBe(`${EVIL}:8443`);
       expect(f.root.textContent).toContain('It becomes one of your devices.');
       // Not by one more click at any place, either.
-      await f.press('Add this host');
+      await f.press('Add this node');
       expect(s.login).not.toHaveBeenCalled();
       f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
-      await f.press('Add this host');
+      await f.press('Add this node');
       expect(s.login.mock.calls[0][0]).toMatchObject({ host: `${EVIL}:8443`, mayAdd: true });
     });
 
@@ -191,13 +202,13 @@ describe('the Connect frame', () => {
       const f = setup({ signer: s });
       f.send(request({ host: undefined }));
       await f.settle();
-      await f.press('Use another address');
+      await f.press('Add another node');
       f.root.querySelector('input')!.value = 'user@typed.example/x?y';
       await f.press('Sign in');
       // What the person reads is what is dialled.
       expect(f.root.querySelector('.address')?.textContent).toBe('https://typed.example');
       await f.press('Stop');
-      expect(f.root.querySelector('h1')?.textContent).toBe('Sign in to Notes?');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Where is your AD4M running?');
       expect(s.login).not.toHaveBeenCalled();
       await f.click();
       expect(s.login.mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false });
@@ -210,10 +221,10 @@ describe('the Connect frame', () => {
       f.send(request());
       await f.settle();
       await f.click();
-      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new host?');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new node?');
       expect(f.answers()).toEqual([]);
       f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
-      await f.press('Add this host');
+      await f.press('Add this node');
       expect(s.login.mock.calls.map(([ask]) => (ask as LoginAsk).mayAdd)).toEqual([false, true]);
       expect(f.answers()).toMatchObject([{ type: 'connected' }]);
     });
@@ -257,15 +268,15 @@ describe('the Connect frame', () => {
       expect(f.host()).toBe('https://garden.example');
     });
 
-    it('picks the host the app names when it is the person’s own, and offers the others too', async () => {
+    it('never selects a suggestion automatically, even from the saved list', async () => {
       const f = await open({ options: [option('garden'), option('host')], canAdd: false }, {});
       const radios = [...f.root.querySelectorAll<HTMLInputElement>('input[type=radio]')];
       expect(radios.map((r) => [r.value, r.checked])).toEqual([
-        ['https://garden.example', false],
-        [HOST, true],
+        ['https://garden.example', true],
+        [HOST, false],
       ]);
       await f.press('Sign in');
-      expect(f.host()).toBe(HOST);
+      expect(f.host()).toBe('https://garden.example');
     });
 
     describe('a host the app names and the person approved for it before', () => {
@@ -281,9 +292,13 @@ describe('the Connect frame', () => {
         return { s, f };
       };
 
-      it('signs in at once, with no host to pick', async () => {
+      it('still asks the person to choose after prior approval', async () => {
         const { s, f } = await named();
-        expect(f.root.querySelector('input[type=radio]')).toBeNull();
+        expect(s.login).not.toHaveBeenCalled();
+        const suggested = f.root.querySelector<HTMLInputElement>(`input[value="${HOST}"]`)!;
+        expect(suggested.checked).toBe(false);
+        suggested.click();
+        await f.click();
         expect(s.login).toHaveBeenCalledOnce();
         expect(s.login.mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false });
         expect(f.answers()).toMatchObject([{ type: 'connected', state: 's1', executor: HOST }]);
@@ -304,13 +319,17 @@ describe('the Connect frame', () => {
         expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
       });
 
-      it('signs in at once for a subset of the capabilities it was approved for', async () => {
+      it('still asks for a subset of the capabilities it was approved for', async () => {
         const kept = [...CAPS, { with: { domain: 'perspective', pointers: ['p1', 'p2'] }, can: ['READ', 'UPDATE'] }];
         const { s, f } = await named({
           kept,
           asks: [{ with: { domain: 'perspective', pointers: ['p2', 'p1'] }, can: ['UPDATE', 'READ'] }],
         });
-        expect(f.root.querySelector('input[type=radio]')).toBeNull();
+        expect(s.login).not.toHaveBeenCalled();
+        const suggested = f.root.querySelector<HTMLInputElement>(`input[value="${HOST}"]`)!;
+        expect(suggested.checked).toBe(false);
+        suggested.click();
+        await f.click();
         expect(s.login).toHaveBeenCalledOnce();
       });
 
@@ -342,56 +361,24 @@ describe('the Connect frame', () => {
         expect(s.renew).toHaveBeenCalledOnce();
       });
 
-      it('shows the picker with a note that names the host when it did not answer', async () => {
-        let calls = 0;
-        const { s, f } = await named({
-          login: async (ask) => {
-            if (calls++ === 0) throw new Error('offline');
-            return { executor: ask.host, code: 'c1', did: 'did:scid:coasys:1:abc' };
-          },
-        });
+      it('cannot add a device from a linked browser even if the server lost its key', async () => {
+        const { s, f } = await named({ login: async () => { throw new HostIsNew(); } });
+        expect(s.login).not.toHaveBeenCalled();
+        await f.click();
         expect(s.login).toHaveBeenCalledOnce();
-        expect(f.answers()).toEqual([]);
-        expect(f.root.textContent).toContain('Couldn’t sign in at host.example.');
-        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
-        await f.press('Sign in');
-        expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+        expect(s.login.mock.calls[0][0].mayAdd).toBe(false);
+        expect(f.root.querySelector('input[type=checkbox]')).toBeNull();
       });
 
-      it('denies, with no picker, when the window is covered', async () => {
+      it('does not sign from a covered window after previous approval', async () => {
         approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
         const s = signer();
-        const f = setup({ signer: s, hosts: async () => list, visible: async () => false });
+        const f = setup({ signer: s, visible: async () => false });
         f.send(request());
         await f.settle();
+        await f.click();
         expect(s.login).not.toHaveBeenCalled();
-        expect(f.answers()).toEqual([{ type: 'denied', state: 's1', reason: 'covered' }]);
-      });
-
-      it('shows the picker without that note when the host only lost the key', async () => {
-        const { f } = await named({
-          login: async () => {
-            throw new HostIsNew();
-          },
-        });
-        expect(f.root.textContent).not.toContain('Couldn’t sign in at');
-        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
-      });
-
-      it('shows the picker when the host lost the person’s key', async () => {
-        let calls = 0;
-        const { s, f } = await named({
-          login: async (ask) => {
-            if (calls++ === 0) throw new HostIsNew();
-            return { executor: ask.host, code: 'c1', did: 'did:scid:coasys:1:abc' };
-          },
-        });
-        expect(s.login).toHaveBeenCalledOnce();
-        expect(f.answers()).toEqual([]);
-        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
-        await f.press('Sign in');
-        expect(s.login).toHaveBeenCalledTimes(2);
-        expect(f.answers()).toMatchObject([{ type: 'connected', executor: HOST }]);
+        expect(f.answers()).toMatchObject([{ type: 'denied', reason: 'covered' }]);
       });
     });
 
@@ -436,21 +423,34 @@ describe('the Connect frame', () => {
     it('shows the text of a host’s name as text', async () => {
       const f = await open({ options: [{ ...option('x'), name: '<b>coasys.id</b>' }], canAdd: false });
       expect(f.root.querySelector('.choices b')).toBeNull();
-      expect(f.root.querySelector('.choices')?.textContent).toBe('<b>coasys.id</b>x.example');
+      expect(f.root.textContent).toContain('<b>coasys.id</b>');
     });
 
     it.each([
-      ['none', false, 'Sign in to a host on your phone once', false],
-      ['none', true, 'Enter the address of one', true],
-      ['unnamed', false, 'Add its address', false],
-      ['not-shared', false, 'Open coasys.id', false],
-      ['failed', false, 'did not load', true],
-    ] as const)('says what to do when the list is empty: %s, master key here: %s', async (why, canAdd, text, field) => {
+      ['none', false], ['none', true], ['unnamed', false], ['not-shared', false], ['failed', false],
+    ] as const)('offers a safe way to add when empty: %s, master here: %s', async (why, canAdd) => {
       const f = await open({ options: [], why, canAdd });
-      expect(f.root.textContent).toContain(text);
-      expect(f.root.querySelector('input') !== null).toBe(field);
-      if (!field) await f.press('Use another address');
-      expect(f.root.querySelector('input')).not.toBeNull();
+      expect(f.root.querySelector('input')).toBeNull();
+      await f.press('Add another node');
+      if (canAdd) expect(f.root.querySelector('input')?.value).toBe('');
+      else expect(f.root.querySelector('img')?.alt).toContain('/me#add-node');
+      expect(f.host()).toBeUndefined();
+    });
+
+    it('reloads after the phone adds a node without signing in automatically', async () => {
+      const s = signer();
+      const hosts = vi.fn().mockResolvedValueOnce({ options: [], canAdd: false })
+        .mockResolvedValue({ options: [option('home')], canAdd: false });
+      const f = setup({ signer: s, hosts });
+      f.send(request({ host: undefined }));
+      await f.settle();
+      await f.press('Add another node');
+      await f.press('Check for new nodes');
+      expect(f.root.textContent).toContain('Added on your phone.');
+      expect(f.root.textContent).toContain('home.example');
+      expect(s.login).not.toHaveBeenCalled();
+      await f.click();
+      expect(s.login.mock.calls[0][0]).toMatchObject({ host: 'https://home.example', mayAdd: false });
     });
   });
 
@@ -499,6 +499,7 @@ describe('the Connect frame', () => {
     );
     await settle();
     expect(answers()).toEqual([]);
+    await choose(root, settle);
     expect(root.textContent).toMatch(/It asks for/);
   });
 
@@ -508,7 +509,8 @@ describe('the Connect frame', () => {
     send(request());
     await settle();
     expect(root.querySelector('.from')?.textContent).toBe(`Notes${APP_ORIGIN}`);
-    expect(root.querySelector('h1')?.textContent).toBe('Sign in to Notes?');
+    expect(root.querySelector('h1')?.textContent).toBe('Where is your AD4M running?');
+    await choose(root, settle);
     expect(root.textContent).toContain('It asks for READ on everything.');
     expect(s.login).not.toHaveBeenCalled();
   });
@@ -548,6 +550,7 @@ describe('the Connect frame', () => {
     const { send, settle, click, root } = setup({ signer: s, visible: null });
     send(request());
     await settle();
+    await choose(root, settle);
     expect(root.textContent).toContain('can’t check that no other page covers');
     await click();
     expect(s.login).toHaveBeenCalledTimes(1);
@@ -728,7 +731,7 @@ describe('an app that this build does not list, where the build lets it ask', ()
     expect(root.textContent).toContain('Coasys does not know this app');
     tick(root);
     await press('Continue');
-    expect(root.textContent).toContain('Sign in to 127.0.0.1:4177?');
+    expect(root.textContent).toContain('Where is your AD4M running?');
     expect(s.login).not.toHaveBeenCalled();
     await press('Sign in');
     expect(s.login).toHaveBeenCalledWith(expect.objectContaining({ origin: LOCAL }));
@@ -766,7 +769,7 @@ describe('an app that this build does not list, where the build lets it ask', ()
     const { send, settle, root } = setup({ signer: signer(), unlistedApps: true });
     send(request());
     await settle();
-    expect(root.textContent).toContain('Sign in to Notes?');
+    expect(root.textContent).toContain('Where is your AD4M running?');
     expect(root.textContent).not.toContain('does not know');
   });
 });
@@ -806,6 +809,7 @@ describe('the redirect fallback', () => {
     });
     const settle = () => new Promise((r) => setTimeout(r, 10));
     const press = async (text: string) => {
+      if (text === 'Sign in') await choose(root, settle);
       [...root.querySelectorAll('button')].find((b) => b.textContent === text)!.click();
       await settle();
     };
