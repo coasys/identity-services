@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { heldNames } from '../tests/locks.ts';
 import { memoryMasterVault } from '../tests/vault.ts';
-import { indexedDbMasterVault, keepStash, MASTER_LOCK, sealMaster, sealNext, withMaster } from './masterVault.ts';
+import {
+  indexedDbMasterVault,
+  keepStash,
+  MASTER_LOCK,
+  sealMaster,
+  sealNext,
+  unsealed,
+  withMaster,
+} from './masterVault.ts';
 import { fromBase64, pendingStash, toBase64, UNREADABLE, type NativeWrap } from './nativeWrap.ts';
 
 const key = (index = 0) => ({ index, secret: Uint8Array.from({ length: 32 }, (_, i) => i + 1) });
@@ -228,6 +236,63 @@ describe('the sealed master key', () => {
     };
   }
 
+  /** The still-to-forget list, through the same fake IndexedDB the vault uses. */
+  function forgetList(): Promise<string[]> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('coasys-master-key', 1);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('master', 'readwrite');
+        const found = tx.objectStore('master').get('pending-forget');
+        tx.oncomplete = () => {
+          db.close();
+          resolve((found.result as string[] | undefined) ?? []);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error ?? new Error('IndexedDB request failed'));
+        };
+      };
+    });
+  }
+
+  /** Drops the current record and leaves the still-to-forget list. */
+  function dropCurrent(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('coasys-master-key', 1);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('master', 'readwrite');
+        tx.objectStore('master').delete('current');
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error ?? new Error('IndexedDB request failed'));
+        };
+      };
+    });
+  }
+
+  /** `forget` of `slot` throws once, then the real plugin runs. */
+  function failSlotOnce(plugin: NativeWrap, slot: string): void {
+    let fails = 1;
+    const forget = plugin.forget.bind(plugin);
+    plugin.forget = async (options) => {
+      if (fails > 0 && options.slot === slot) {
+        fails -= 1;
+        throw new Error('keystore busy');
+      }
+      return forget(options);
+    };
+  }
+
+  const restoredSecret = () => Uint8Array.from({ length: 32 }, (_, i) => i + 40);
+
   it('moves an IndexedDB wrap key to the plugin only after the opened copy matches', async () => {
     installIndexedDb();
     usePlugin(undefined);
@@ -380,6 +445,83 @@ describe('the sealed master key', () => {
       expect(plugin.stashes.has('scid-b')).toBe(true);
       expect((await indexedDbMasterVault.load())?.scid).toBe('scid-b');
       expect(forgotA).toBe(1);
+    } finally {
+      plugin.forget = async () => undefined;
+      await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);
+      usePlugin(undefined);
+    }
+  });
+
+  it('opens the restored id after a failed forget left its slot on the list', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
+      failSlotOnce(plugin, 'scid-a');
+      await sealMaster(indexedDbMasterVault, 'scid-b', key(2), { replace: true, now: 2 });
+      expect(await forgetList()).toContain('scid-a');
+      const expected = Array.from(restoredSecret());
+      await sealMaster(
+        indexedDbMasterVault,
+        'scid-a',
+        { index: 4, secret: restoredSecret() },
+        { replace: true, now: 4 },
+      );
+      // A later read flushes the list over the same IndexedDB and plugin.
+      await indexedDbMasterVault.load();
+      expect(
+        await withMaster(indexedDbMasterVault, (m) => ({ index: m.index, secret: Array.from(m.secret) })),
+      ).toEqual({ index: 4, secret: expected });
+    } finally {
+      plugin.forget = async () => undefined;
+      await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);
+      usePlugin(undefined);
+    }
+  });
+
+  it('opens the next key after a failed forget left its slot on the list', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
+      failSlotOnce(plugin, 'scid-a');
+      await sealMaster(indexedDbMasterVault, 'scid-b', key(2), { replace: true, now: 2 });
+      expect(await forgetList()).toContain('scid-a');
+      const expected = Array.from(restoredSecret());
+      await sealNext(indexedDbMasterVault, 'scid-a', { index: 5, secret: restoredSecret() }, { events: [] });
+      await indexedDbMasterVault.load();
+      const pending = await indexedDbMasterVault.next();
+      if (!pending) throw new Error('the next key was not saved');
+      expect(await unsealed(pending, (m) => ({ index: m.index, secret: Array.from(m.secret) }))).toEqual({
+        index: 5,
+        secret: expected,
+      });
+    } finally {
+      plugin.forget = async () => undefined;
+      await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);
+      usePlugin(undefined);
+    }
+  });
+
+  it('opens a first save when load flushes between seal and save', async () => {
+    installIndexedDb();
+    const plugin = echoingPlugin();
+    usePlugin(plugin);
+    try {
+      await sealMaster(indexedDbMasterVault, 'scid-a', key(1), { now: 1 });
+      failSlotOnce(plugin, 'scid-a');
+      await sealMaster(indexedDbMasterVault, 'scid-b', key(2), { replace: true, now: 2 });
+      expect(await forgetList()).toContain('scid-a');
+      // No current record, so this is a first save: tx.load() flushes between seal and save.
+      await dropCurrent();
+      const expected = Array.from(restoredSecret());
+      await sealMaster(indexedDbMasterVault, 'scid-a', { index: 6, secret: restoredSecret() }, { now: 6 });
+      await indexedDbMasterVault.load();
+      expect(
+        await withMaster(indexedDbMasterVault, (m) => ({ index: m.index, secret: Array.from(m.secret) })),
+      ).toEqual({ index: 6, secret: expected });
     } finally {
       plugin.forget = async () => undefined;
       await indexedDbMasterVault.exclusive((tx) => tx.clear()).catch(() => undefined);
