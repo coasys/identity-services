@@ -199,6 +199,12 @@ describe('dist/_headers', () => {
     expect(development.identityServices).toBe('https://dev.coasys.id');
   });
 
+  it('lists the Coasys Browser page as an app of development only', () => {
+    expect(development.apps).toMatchObject({ 'https://app.coasys.app': 'Coasys Browser' });
+    expect(Object.keys(staging.apps)).not.toContain('https://app.coasys.app');
+    expect(Object.keys(production.apps)).not.toContain('https://app.coasys.app');
+  });
+
   it('lets /connect of development reach a host on this computer, and no other page and no other environment', () => {
     const own = 'http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*';
     const sources = (dist: string, page: string) =>

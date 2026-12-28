@@ -257,6 +257,8 @@ Each environment file holds: `authDomain`, `captchaPage` (the origin of the capt
 | `staging`     | `https://staging.coasys.id` | `https://store-staging.coasys.app` | `https://staging.coasys.app` |
 | `development` | `https://dev.coasys.id`     | `https://store-dev.coasys.app`     | `https://dev.coasys.app`     |
 
+`development` also lists `https://app.coasys.app`, the page of the Coasys Browser, as "Coasys Browser". `staging` and `production` do not list it yet.
+
 The build writes `dist/_headers`, `dist/nginx-headers.conf` and `dist/.well-known/identity-site-build.json` (commit, the versions of `@coasys/connect` and `@coasys/identity-wasm`, and the sha256 of every file). The same sources give the same files.
 
 `dist/nginx-headers.conf` is the same header set as `_headers`, rendered by `renderNginxHeaders` in `headers.ts`, for a deployment behind nginx instead of Cloudflare Pages: one `location` block per spelling of a route (`/d`, `/d/`, `/d/index.html`), every header with `always`, and `try_files` for the page. Include it in the `server` block that serves `dist/` (`include /path/to/dist/nginx-headers.conf;`). `tests/build.test.ts` checks it rule for rule against `_headers`.
