@@ -143,13 +143,16 @@ async function moveOne(slotName: string, sealed: SealedMaster, plugin: NativeWra
         s.put(nextRecord, slotName);
       };
     });
-    await stashMaster(plugin, {
-      slot: sealed.scid,
-      index: sealed.index,
-      createdAt: sealed.createdAt,
-      iv: sealedBytes.iv,
-      data: sealedBytes.data,
-    }).catch(() => undefined);
+    // A pending key is not the current key. Its stash waits until keepNext.
+    if (slotName === SLOT) {
+      await stashMaster(plugin, {
+        slot: sealed.scid,
+        index: sealed.index,
+        createdAt: sealed.createdAt,
+        iv: sealedBytes.iv,
+        data: sealedBytes.data,
+      }).catch(() => undefined);
+    }
   } finally {
     secret.fill(0);
   }
@@ -191,24 +194,30 @@ export const indexedDbMasterVault: MasterVault = {
     withLock(MASTER_LOCK, () =>
       work({
         load,
-        save: (sealed) =>
-          run<void>('readwrite', (s) => {
+        save: async (sealed) => {
+          const previous = await loadRaw();
+          await run<void>('readwrite', (s) => {
             s.put(sealed, SLOT);
             s.delete(NEXT);
-          }),
+          });
+          await forgetReplaced(previous, sealed);
+        },
         saveNext: (sealed) => run<void>('readwrite', (s) => void s.put(sealed, NEXT)),
         keepNext: async (settled) => {
           let kept = false;
+          let current: SealedMaster | undefined;
           await run<void>('readwrite', (s) => {
             const found = s.get(NEXT) as IDBRequest<SealedNext | undefined>;
             found.onsuccess = () => {
               if (!found.result || !sameSeal(found.result, settled)) return;
               kept = true;
               const { pending: _done, ...sealed } = found.result;
+              current = sealed;
               s.put(sealed, SLOT);
               s.delete(NEXT);
             };
           });
+          if (kept && current) await remember(current);
           return kept;
         },
         dropNext: (refused) =>
@@ -274,7 +283,6 @@ export async function sealMaster(
 export async function sealNext(vault: MasterVault, scid: string, master: MasterKey, pending: unknown): Promise<void> {
   const sealed = await seal(scid, master, Date.now());
   await vault.exclusive((tx) => tx.saveNext({ ...sealed, pending }));
-  await remember(sealed);
 }
 
 async function decryptWeb(sealed: SealedMaster): Promise<Uint8Array> {
@@ -303,6 +311,17 @@ async function openNative(sealed: SealedMaster): Promise<Uint8Array> {
   }
 }
 
+/** Drops the previous identity's key after a different one has been saved. The same scid stays. */
+async function forgetReplaced(previous: SealedMaster | undefined, sealed: SealedMaster): Promise<void> {
+  if (!previous) return;
+  const plugin = readNativeWrap();
+  if (!plugin) return;
+  const slots = new Set<string>();
+  if (previous.scid !== sealed.scid) slots.add(previous.scid);
+  if (previous.nativeSlot && previous.nativeSlot !== sealed.scid) slots.add(previous.nativeSlot);
+  for (const slot of slots) await forgetSlot(plugin, slot);
+}
+
 /** Remembers the sealed blob in native storage after IndexedDB has it. A failure leaves the record. */
 async function remember(sealed: SealedMaster): Promise<void> {
   const plugin = readNativeWrap();
@@ -318,8 +337,8 @@ async function remember(sealed: SealedMaster): Promise<void> {
 
 /** Encrypts `master.secret` under a new key, and zeroes it. */
 async function seal(scid: string, master: MasterKey, createdAt: number): Promise<SealedMaster> {
-  const plugin = readNativeWrap();
   try {
+    const plugin = readNativeWrap();
     if (!plugin) {
       const wrapKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
       const iv = crypto.getRandomValues(new Uint8Array(12));
