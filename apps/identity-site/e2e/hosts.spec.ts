@@ -458,7 +458,7 @@ test('a removed computer cannot read the list, even when it is shown an old key 
   const answers: number[] = [];
   computer.on('response', (r) => void (r.url().includes('/v1/private/') && answers.push(r.status())));
   const fooled = await openConnect(computer);
-  await expect(fooled.popup.getByText('did not load')).toBeVisible({ timeout: 20_000 });
+  await expect(fooled.popup.getByText('didn’t load')).toBeVisible({ timeout: 20_000 });
   expect(answers).toEqual([403]);
   await expect(radios(fooled.popup)).toHaveCount(0);
   await fooled.close();
