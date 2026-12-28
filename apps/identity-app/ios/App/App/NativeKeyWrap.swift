@@ -27,7 +27,7 @@ public final class NativeKeyWrapPlugin: CAPPlugin, CAPBridgedPlugin {
     // Also pin the live WebView to the bundled app, even if allowNavigation changes.
     private func trusted() -> Bool {
         guard let url = webView?.url else { return false }
-        return url.scheme == "capacitor" && url.host == "localhost"
+        return url.scheme == "capacitor" && url.host == "coasys-id.invalid"
             && url.port == nil && url.user == nil && url.password == nil
     }
 
