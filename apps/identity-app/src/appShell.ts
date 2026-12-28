@@ -1,11 +1,40 @@
 import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
+import { bridgeGuardMessage, userAgentMajor } from '../../identity-site/src/bridgeGuard';
+import config from '../capacitor.config';
 import { routeDeepLink } from './deepLink';
+import { showTestBuild, testBuildNotice } from './testBuild';
 import { hasAppPass, isPhoneRoute, oldWebViewPage, showOldWebView, withAppPass } from './webViewGate';
 
 /** Makes `Capacitor.Plugins.NativeKeyWrap` before the site's scripts run. */
 registerPlugin('NativeKeyWrap');
+
+/** True in the app even after the open JavaScript interface has been removed. */
+function inThisApp(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
+  return typeof (globalThis as { WEBVIEW_SERVER_URL?: unknown }).WEBVIEW_SERVER_URL === 'string';
+}
+
+function paintTestBuild(): void {
+  const line = testBuildNotice(Capacitor.getPlatform(), config.appId ?? '');
+  if (!line || document.querySelector('[data-coasys-test-build]')) return;
+  showTestBuild(line);
+}
+
+// Before any await. A missing bridge draws the same page as an old WebView and stops.
+const bridgePage = bridgeGuardMessage(
+  userAgentMajor(navigator.userAgent),
+  typeof (globalThis as { androidBridge?: unknown }).androidBridge !== 'undefined',
+  inThisApp(),
+);
+if (bridgePage) {
+  showOldWebView(bridgePage, () => location.reload());
+  paintTestBuild();
+  await new Promise<void>(() => {});
+}
+
+paintTestBuild();
 
 /** True when this WebView can make an Ed25519 key. The key from the probe is discarded. */
 async function ed25519Works(): Promise<boolean> {
@@ -27,6 +56,7 @@ if (Capacitor.isNativePlatform() && isPhoneRoute(location.pathname) && document.
   const page = oldWebViewPage(navigator.userAgent, await ed25519Works());
   if (page) {
     showOldWebView(page, () => location.reload());
+    paintTestBuild();
     await new Promise<void>(() => {});
   }
   location.replace(withAppPass(`${location.pathname}${location.search}${location.hash}`));
@@ -35,19 +65,20 @@ if (Capacitor.isNativePlatform() && isPhoneRoute(location.pathname) && document.
 
 const SEEN = 'coasys-app-launch';
 
-function follow(url: string | undefined): void {
-  if (!url) return;
+function follow(url: string | undefined): boolean {
+  if (!url) return false;
   const path = routeDeepLink(url);
-  if (!path) return;
+  if (!path) return false;
   // A page that already passed the check keeps the query, so the site script stays attached.
   const dest = hasAppPass(location.search) ? withAppPass(path) : path;
   const target = new URL(dest, location.origin);
   const herePath = location.pathname.replace(/\/+$/, '') || '/';
   const destPath = target.pathname.replace(/\/+$/, '') || '/';
   if (herePath === destPath && location.hash === target.hash && hasAppPass(location.search) === hasAppPass(target.search)) {
-    return;
+    return false;
   }
   location.replace(dest);
+  return true;
 }
 
 /**
@@ -65,7 +96,7 @@ const launchReady = new Promise<void>((resolve) => {
     const url = launch?.url;
     if (url && sessionStorage.getItem(SEEN) !== url && routeDeepLink(url)) {
       sessionStorage.setItem(SEEN, url);
-      follow(url);
+      if (follow(url)) (globalThis as { __coasysOpeningLink?: boolean }).__coasysOpeningLink = true;
     }
     finish();
   }, finish);
