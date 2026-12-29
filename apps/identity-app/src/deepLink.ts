@@ -15,7 +15,8 @@ export const APP_SCHEME = config.appId!;
 /**
  * The bundled page for a link that opens the app, or undefined when this app does not take the link: an https app link
  * of the site, or the app's own scheme. The path is made here, and only the fragment is kept. A code that arrives as a
- * link is a browser's code (`screens/approve.ts`). `/invite` shows the host's address and asks.
+ * link is a browser's code (`screens/approve.ts`). `/invite` shows the host's address and asks; by the
+ * scheme it takes a host only, no secret of an invite.
  * `?here=1`, of the scheme only, says that a browser on this phone waits: the page then uses other words.
  */
 export function routeDeepLink(url: string): string | undefined {
@@ -34,6 +35,8 @@ export function routeDeepLink(url: string): string | undefined {
   const path = parsed.pathname.replace(/\/+$/, '') || '/';
   const page = APP_LINK_PAGES.find((known) => known === path);
   if (!page) return undefined;
+  // Another app may have read what came by the scheme, so nothing of ours sends more than a host this way.
+  if (own && page === '/invite' && [...new URLSearchParams(parsed.hash.slice(1)).keys()].join() !== 'host') return undefined;
   const here = own && parsed.searchParams.get('here') === '1' ? '?here=1' : '';
   return `${page}${here}${parsed.hash}`;
 }

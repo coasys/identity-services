@@ -132,7 +132,7 @@ What a human does for Universal Links:
 
 A page in the phone's browser opens the app with `org.coasys.id.dev://d?here=1#…` or `org.coasys.id.dev://invite?here=1#…` (`apps/identity-site/README.md`, "The app and the browser on one phone"). `org.coasys.id.dev://` alone brings the app to the front as it was. The scheme is the app id (`appId`), so the release build gets its own. It is in `Info.plist` (`CFBundleURLTypes`), `strings.xml` (`custom_url_scheme`) and the site's `appScheme`; a test holds the four together.
 
-Another app can register the same scheme, and any web page can open this app with it. So `routeDeepLink` takes only the two pages, and each asks the person before it does anything.
+Another app can register the same scheme, and any web page can open this app with it. So `routeDeepLink` takes only the two pages, and each asks the person before it does anything. The secret of an operator's invite never goes this way: the site makes no such link and the app takes none.
 
 ## iOS development build
 

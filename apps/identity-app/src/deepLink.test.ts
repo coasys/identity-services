@@ -64,6 +64,14 @@ describe('the scheme of the app, for the browser on the same phone', () => {
     expect(routeDeepLink(`${APP_SCHEME}://invite?here=1#host=garden.example`)).toBe('/invite?here=1#host=garden.example');
   });
 
+  it('takes no invite with a secret, which another app could have read: only the site’s own https link brings one', () => {
+    for (const fragment of ['host=garden.example&secret=s3cret', 'host=garden.example&token=t', 'secret=s3cret', 'host=a&host=b'])
+      expect(routeDeepLink(`${APP_SCHEME}://invite#${fragment}`), fragment).toBeUndefined();
+    expect(routeDeepLink('https://dev.coasys.id/invite#host=garden.example&secret=s3cret')).toBe(
+      '/invite#host=garden.example&secret=s3cret',
+    );
+  });
+
   it('opens no other page and takes nothing else of the link', () => {
     for (const rest of ['', 'me', 'restore#change', 'd/x', '/evil.example/d', 'evil.example/d', '../me', 'd/../me#remove', 'user@d'])
       expect(routeDeepLink(`${APP_SCHEME}://${rest}`), rest).toBeUndefined();
