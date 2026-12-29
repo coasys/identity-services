@@ -27,7 +27,10 @@ export default defineConfig({
       storeKey: site.storeKey,
       identityServices: site.identityServices,
       captchaPage: site.captchaPage,
+      // The server in a person's words, for "no ID here".
+      server: site.env === 'production' ? 'live' : site.env === 'staging' ? 'staging' : 'development',
       apps: site.apps,
+      unlistedApps: site.unlistedApps,
       nativeApp: { name: site.nativeApp.name },
     }),
   },
@@ -52,6 +55,7 @@ export default defineConfig({
         d: path.resolve('d/index.html'),
         me: path.resolve('me/index.html'),
         o: path.resolve('o/index.html'),
+        invite: path.resolve('invite/index.html'),
       },
     },
   },

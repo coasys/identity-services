@@ -35,6 +35,12 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # The identity site's UI strings against the term list of docs/ui-copy.md, and the check's own tests.
+      - name: UI copy
+        run: |
+          pnpm copy:test
+          pnpm copy:check
+
       - name: Typecheck
         run: pnpm typecheck
 

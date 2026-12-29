@@ -18,6 +18,8 @@
     "site:test": "pnpm --filter ./apps/identity-site test",
     "site:e2e": "pnpm --filter ./apps/identity-site test:e2e",
     "ad4m:pin": "node scripts/ad4m-pin.mjs",
+    "copy:check": "node scripts/copy-check.mjs",
+    "copy:test": "node --test scripts/copy-check-test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
@@ -40,9 +42,9 @@
   },
   "pnpm": {
     "overrides": {
-      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@5f4fdb6ceacf12c767a0fdbd6b6a43707c04a69b",
-      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@5f4fdb6ceacf12c767a0fdbd6b6a43707c04a69b",
-      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@5f4fdb6ceacf12c767a0fdbd6b6a43707c04a69b"
+      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@9dbdb2b097bfab9094286971b7857fb871deb596",
+      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@9dbdb2b097bfab9094286971b7857fb871deb596",
+      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@9dbdb2b097bfab9094286971b7857fb871deb596"
     }
   }
 }

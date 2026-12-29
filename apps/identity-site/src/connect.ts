@@ -7,12 +7,13 @@ import { browserSigner, pageSigner } from './browserSigner';
 import { offersIdentityPages } from './device';
 import { type LoginAsk, requestFromQuery, startFrame } from './frame';
 import { holds } from './holder';
-import { linkedHosts, PhoneHosts } from './hosts';
+import { hostUrl } from './hostUrl';
+import { linkedHosts, PhoneHosts, within } from './hosts';
 import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
 import { createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
 import { indexedDbRecordVault } from './record';
-import { type AppEntry, type RegisteredApp, staticRegistry } from './registry';
+import { type AppEntry, type RegisteredApp, openRegistry, staticRegistry } from './registry';
 import { arrive } from './screens/arrive';
 import { Screen } from './screens/connect';
 import { resumeChange } from './screens/resume';
@@ -20,7 +21,7 @@ import { ad4mExecutor } from './session';
 import { approvedHosts, lastHost, rememberHost, usedHosts } from './usedHosts';
 import { masterSigner } from './webSigner';
 
-declare const __ENDPOINTS__: { apps: Record<string, AppEntry> };
+declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boolean };
 
 const stage = Stage.ofPage();
 const screen = new Screen(stage);
@@ -56,10 +57,12 @@ async function onboard(app: RegisteredApp, again = false): Promise<void> {
 /** Another tab removed the ID: nothing here can sign any more. The app hears it from its own closed window. */
 const removed = () => screen.message('This ID was removed', 'Go back to the app and try again.');
 
+const listed = staticRegistry(__ENDPOINTS__.apps);
+
 const deps = {
   self: window,
   screen,
-  registry: staticRegistry(__ENDPOINTS__.apps),
+  registry: __ENDPOINTS__.unlistedApps ? openRegistry(listed, window.location.origin) : listed,
   signer: {
     ...signer,
     login: async (ask: LoginAsk) => {
@@ -75,6 +78,17 @@ const deps = {
           { vault: indexedDbBrowserKeyVault, state: indexedDbRecordVault, store },
           usedHosts(window.localStorage),
         ),
+  // A host that takes no one, or only an operator's invite link, is told before the step for a new host, not after a join that fails.
+  signup: async (host: string) => {
+    const executor = ad4mExecutor(hostUrl(host));
+    try {
+      return (await within(8000, executor.hostInfo())).signup;
+    } catch {
+      return undefined;
+    } finally {
+      executor.close();
+    }
+  },
   onboard: async (app: RegisteredApp, again?: boolean) => {
     await onboard(app, again);
     await followRemoval(removed);

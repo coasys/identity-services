@@ -39,7 +39,7 @@ export const unseen = (text: string): HTMLElement => node('span', text, 'unseen'
 
 /** What a line says, for a screen reader. */
 export const inWords = ({ act, kind }: Change): string =>
-  act === 'words' ? 'Came back with 12 words' : `${act === 'add' ? 'Added' : 'Cut off'} ${kind}`;
+  act === 'words' ? 'Restored with recovery phrase' : `${act === 'add' ? 'Added' : 'Cut off'} ${kind}`;
 
 /** One line of the practice list, as a row. */
 export function row(n: number, change: Change, hue: string, forged = false): HTMLLIElement {

@@ -53,7 +53,7 @@ export interface Listed {
 export type HostKind = 'server' | 'community-host' | 'coasys-cloud' | 'desktop-app';
 /** What the record should say of a key. */
 export type DeviceName =
-  { type: 'host'; name: string; kind: HostKind; address: string } | { type: 'browser'; name: string };
+  { type: 'host'; name: string; kind: HostKind; address: string } | { type: 'browser'; name: string } | { type: 'app'; name: string };
 
 /** What a page keeps between visits. */
 export interface RecordState {
@@ -80,7 +80,7 @@ export type NoList =
 
 export class RecordClosed extends Error {
   constructor(readonly why: NoList) {
-    super(why === 'removed' ? 'This browser was removed from your list.' : 'This browser cannot open your list yet.');
+    super(why === 'removed' ? 'This browser was removed from your devices.' : 'This browser can’t open your list of devices yet.');
     this.name = 'RecordClosed';
   }
 }

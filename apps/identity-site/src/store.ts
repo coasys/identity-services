@@ -48,6 +48,18 @@ export interface LogPage {
   head?: { seq: number };
 }
 
+/** The store gave no answer this page can use: none in time, or with `status` an error of its own. */
+export class StoreDown extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'StoreDown';
+  }
+}
+
 /**
  * The store's answer, or `undefined` when the store says it has no such thing. That is a 404 with
  * the store's own `not-found` code: a 404 without it (a wrong base address, a route missing at the
@@ -58,7 +70,7 @@ async function json<T>(response: Response): Promise<T | undefined> {
     const body = (await response.json().catch(() => ({}))) as { error?: unknown };
     if (body.error === 'not-found') return undefined;
   }
-  if (!response.ok) throw new Error(`store answered ${response.status}`);
+  if (!response.ok) throw new StoreDown(`store answered ${response.status}`, response.status);
   return (await response.json()) as T;
 }
 
@@ -82,7 +94,9 @@ export class StoreClient {
         return await http(input, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS), ...init });
       } catch (failure) {
         if ((failure as Error | undefined)?.name !== 'TimeoutError') throw failure;
-        throw new Error('The identity store did not answer in time.', { cause: failure });
+        throw new StoreDown('Coasys didn’t answer in time. Check your connection and try again.', undefined, {
+          cause: failure,
+        });
       }
     };
   }
@@ -175,7 +189,7 @@ export class StoreClient {
     return (await response.json()) as StoreOffer[];
   }
 
-  /** Puts a signed offer (from `openNodeOffer` or `BrowserLink`) in the store. Its signature is the proof; no header goes with it. */
+  /** Puts a signed offer (from `openNodeOffer` or `DeviceLink`) in the store. Its signature is the proof; no header goes with it. */
   async openOffer(scid: string, signedOffer: unknown): Promise<void> {
     const response = await this.http(`${this.base}${offersPath(scid)}`, {
       method: 'POST',
@@ -230,7 +244,7 @@ export class StoreClient {
   async readInbox(reader: InboxReader, waitSeconds: number): Promise<InboxMessage[]> {
     const response = await this.preInbox(reader, 'GET', '', waitSeconds);
     if (response.status === 403) {
-      throw new Error('The identity store refused this browser. Check that the clock of this computer is right.');
+      throw new Error('Coasys refused this browser. Check that this computer’s clock is right.');
     }
     return (await json<InboxMessage[]>(response)) ?? [];
   }

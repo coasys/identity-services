@@ -6,6 +6,8 @@ export interface RegisteredApp {
   name: string;
   /** Where an answer may go when the app has no popup: whole addresses, the first one by default. */
   callbacks: string[];
+  /** The build's list does not have this app: `name` is only its address, and the person is warned before anything. */
+  unlisted?: true;
 }
 
 /** An app in `config/<env>.json`: its name, and the paths an answer may go to. A name alone means the start page. */
@@ -27,5 +29,24 @@ export function staticRegistry(apps: Record<string, AppEntry>): Registry {
     if (entry === undefined) return undefined;
     const paths = typeof entry === 'string' ? ['/'] : entry.callbacks;
     return { origin, name: nameOf(entry), callbacks: paths.map((path) => new URL(path, origin).href) };
+  };
+}
+
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * The registry of a build with `unlistedApps`: the list first, then any other page by its address. The name is that
+ * address, so a page never gets a name of its own choice. `own` is this site's origin, which is no app. A page
+ * without TLS counts only on the person's own computer: anybody on the way can speak for any other one.
+ */
+export function openRegistry(listed: Registry, own: string): Registry {
+  return (origin) => {
+    const app = listed(origin);
+    if (app) return app;
+    if (origin === own || !URL.canParse(origin)) return undefined;
+    const url = new URL(origin);
+    if (url.origin !== origin) return undefined;
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.includes(url.hostname))) return undefined;
+    return { origin, name: url.host, callbacks: [], unlisted: true };
   };
 }

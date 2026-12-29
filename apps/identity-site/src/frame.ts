@@ -13,6 +13,7 @@ import { hostUrl } from './hostUrl';
 import type { RegisteredApp, Registry } from './registry';
 import { type DeniedCode, Refused, type SiteRequest } from './request';
 import type { Screen } from './screens/connect';
+import type { SignupPolicy } from './session';
 import { pageVisibility } from './visibility';
 
 /** This browser holds no key that can sign: the person links it from the phone that holds their identity. */
@@ -26,7 +27,7 @@ export class NeedsLink extends Error {
 /** The host does not know the person: it would become one of their devices, which takes a yes of its own. */
 export class HostIsNew extends Error {
   constructor() {
-    super('This host does not know you yet.');
+    super('This host doesn’t know you yet.');
     this.name = 'HostIsNew';
   }
 }
@@ -103,10 +104,19 @@ export interface FrameDeps {
    * when the browser holds a key. `again`: the key that is here no longer counts. Absent: the signer says so.
    */
   onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+  /**
+   * Who may join this host (`host.info`), asked before the step for a new host. `undefined`: it did not say, and the
+   * step goes on as if the host takes people. Never throws.
+   */
+  signup?: (host: string) => Promise<SignupPolicy | undefined>;
   /** The host to fill in where the person types an address. */
   lastHost?: string;
-  /** The hosts this browser approved for an app, for its renewals. */
-  approved?: { has(origin: string, host: string): boolean; add(origin: string, host: string): void };
+  /** The hosts this browser approved for an app, with the capabilities signed for: `has` is for renewals, `allows` for a sign-in without the picker. */
+  approved?: {
+    has(origin: string, host: string): boolean;
+    allows(origin: string, host: string, capabilities: CapabilityInput[]): boolean;
+    add(origin: string, host: string, capabilities: CapabilityInput[]): void;
+  };
   /**
    * Whether the person fully sees this window now; the frame signs only when it does. `null`: this
    * browser cannot tell, so the frame signs and the consent screen says it could not check.
@@ -119,6 +129,11 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 /** A name of a domain, a pointer or an action: an identifier or an address, with no room for a sentence. */
 const isNameText = (v: unknown): v is string => typeof v === 'string' && /^[\w.:/*-]{1,200}$/.test(v);
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isNameText);
+/**
+ * A domain is a name, or `artificial intelligence`: the one domain of AD4M with a space in it, let through by its
+ * whole text only.
+ */
+const isDomain = (v: unknown): v is string => v === 'artificial intelligence' || isNameText(v);
 
 /**
  * The capabilities as the statement signs them: only the known members, so the bytes the executor
@@ -129,7 +144,7 @@ export function cleanCapabilities(value: unknown): CapabilityInput[] | undefined
   if (!Array.isArray(value) || !value.length) return undefined;
   const clean: CapabilityInput[] = [];
   for (const c of value as { with?: { domain?: unknown; pointers?: unknown }; can?: unknown }[]) {
-    if (!isNameText(c?.with?.domain) || !isTexts(c.with.pointers) || !isTexts(c.can)) return undefined;
+    if (!isDomain(c?.with?.domain) || !isTexts(c.with.pointers) || !isTexts(c.can)) return undefined;
     clean.push({ with: { domain: c.with.domain, pointers: [...c.with.pointers] }, can: [...c.can] });
   }
   return clean;
@@ -185,7 +200,7 @@ function namedHost(host: string | undefined): string | undefined {
 
 /**
  * The Connect page, a top-level popup of the app. It answers an app only at the origin the registry
- * lists and the browser reported for the message; everything else is refused without an answer.
+ * knows and the browser reported for the message; everything else is refused without an answer.
  */
 export function startFrame(deps: FrameDeps): () => void {
   const { screen } = deps;
@@ -202,7 +217,7 @@ export function startFrame(deps: FrameDeps): () => void {
   const hostsOf = async (app: RegisteredApp): Promise<HostList | undefined> => {
     if (!deps.hosts) return { options: [], why: 'failed', canAdd: true };
     for (;;) {
-      screen.message('One moment', 'Looking for your hosts…');
+      screen.message('One moment', 'Finding your hosts…');
       try {
         return await deps.hosts();
       } catch (failure) {
@@ -218,6 +233,13 @@ export function startFrame(deps: FrameDeps): () => void {
     }
   };
 
+  /** What the host says about taking new people; it may take up to 8 seconds, so the screen says what it waits for. */
+  async function signupOf(host: string): Promise<SignupPolicy | undefined> {
+    if (!deps.signup) return undefined;
+    screen.message('One moment', 'Checking the host…');
+    return deps.signup(host);
+  }
+
   /**
    * Signs in at the host the person picks. Only a host of their own list needs one press. Any other one, typed or
    * named by the app, takes a step of its own first, whoever it is: a new host gets a key that acts as the person.
@@ -225,15 +247,34 @@ export function startFrame(deps: FrameDeps): () => void {
   async function signIn(ask: Omit<LoginAsk, 'host' | 'mayAdd' | 'nowSeconds'>): Promise<LoginAnswer | undefined> {
     const hosts = await hostsOf(ask.app);
     if (!hosts) return undefined;
-    const named = namedHost(ask.request.host);
+    const asked = namedHost(ask.request.host);
+    const own = asked !== undefined && hosts.options.some((option) => namedHost(option.url) === asked);
+    // A redirect link is anybody's: a host it names that is not the person's own is never shown to them.
+    const named = deps.redirect && !own ? undefined : asked;
+    // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
+    let approved = own && !!deps.approved?.allows(ask.origin, asked!, ask.capabilities);
+    let note: string | undefined;
     for (;;) {
-      const host = await new Promise<string>((resolve) =>
-        screen.pick(hosts, resolve, { named, suggested: deps.lastHost }),
-      );
+      let host: string;
+      if (approved && named) host = named;
+      else {
+        const shown = note;
+        note = undefined;
+        host = await new Promise<string>((resolve) =>
+          screen.pick(hosts, resolve, { named, suggested: deps.lastHost, note: shown }),
+        );
+      }
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
+        // No connection to a host that is new to the person before their yes: the host is asked what it says about
+        // new people only after "Add this host", and its answer is the screen after that.
         if (!(await screen.newHost(host, hosts.canAdd))) continue;
+        const policy = await signupOf(host);
+        if (policy === 'by_invite' || policy === 'no_one') {
+          await screen.cannotJoin(host, policy);
+          continue;
+        }
         mayAdd = true;
       }
       for (;;) {
@@ -244,9 +285,15 @@ export function startFrame(deps: FrameDeps): () => void {
         try {
           return await deps.signer!.login({ ...ask, host, mayAdd, nowSeconds: Math.floor(now() / 1000) });
         } catch (failure) {
+          // A silent try that fails (the host lost the key, or is offline): the person picks, and the app would name the same host at the next try.
+          if (approved && !(failure instanceof NeedsLink)) {
+            approved = false;
+            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}. Try again.`;
+            break;
+          }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
-          if (!(await screen.newHost(host, hosts.canAdd))) break;
+          if (!(await screen.newHost(host, hosts.canAdd, await signupOf(host)))) break;
           mayAdd = true;
         }
       }
@@ -260,11 +307,11 @@ export function startFrame(deps: FrameDeps): () => void {
     capabilities: CapabilityInput[],
     reply: Reply,
   ): Promise<void> {
-    if (!deps.signer) throw new Refused('no-signer', 'This page cannot sign you in.');
+    if (!deps.signer) throw new Refused('no-signer', 'This page can’t sign you in.');
     await deps.onboard?.(app);
     const answer = await signIn({ request, app, origin, capabilities, screen });
     if (!answer) return;
-    deps.approved?.add(origin, answer.executor);
+    deps.approved?.add(origin, answer.executor, capabilities);
     reply({ type: 'connected', state: request.state, ...answer });
     screen.message('You’re signed in', 'You can close this window.');
   }
@@ -275,7 +322,8 @@ export function startFrame(deps: FrameDeps): () => void {
    */
   async function answer(request: SiteRequest, origin: string, reply: Reply): Promise<void> {
     const app = deps.registry(origin);
-    if (!app || originOf(request.origin) !== origin) {
+    // A link anybody can write must not start a sign-in for a page nobody listed: such an app needs its own popup.
+    if (!app || originOf(request.origin) !== origin || (app.unlisted && deps.redirect)) {
       return screen.refused();
     }
     const capabilities = cleanCapabilities(request.capabilities);
@@ -283,7 +331,11 @@ export function startFrame(deps: FrameDeps): () => void {
     const asks = describeCapabilities(capabilities);
     if (capabilities.length > MAX_CAPABILITIES || asks.length > MAX_ASKS)
       return reply({ type: 'denied', state: request.state, reason: 'failed' });
-    screen.askedBy(app.name, origin, asks, !visible);
+    screen.askedBy(app.name, origin, asks, !visible, app.unlisted);
+    if (app.unlisted && !(await screen.unlistedApp(origin))) {
+      reply({ type: 'denied', state: request.state, reason: 'declined' });
+      return screen.message('You didn’t sign in', 'You can close this window.');
+    }
     try {
       await connect(request, app, origin, capabilities, reply);
     } catch (failure) {
@@ -365,7 +417,7 @@ const codeOf = (failure: unknown): DeniedCode =>
   failure instanceof Refused ? failure.code : failure instanceof NeedsLink ? 'no-identity' : 'failed';
 /** Why a call failed, for the person: an `Error`, or the `{code, reason}` the WASM throws. */
 const messageOf = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'It did not work.');
+  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'Something went wrong.');
 
 /** How one answer leaves the page: a message to the opener, or a redirect back to the app. */
 type Reply = (message: ConnectAnswer | ConnectDenied) => void;
@@ -378,8 +430,9 @@ export const ANSWER_KEY = 'coasys-connect';
  * the browser blocked the popup. Undefined when the query is not one, `capabilities` is not JSON or `return` is not an
  * http(s) address.
  *
- * Anybody can write such a link, with the origin of a listed app in it. So a `host`, a name, a description or an icon
- * in it is never read: the person picks the host, and this site knows the app's name.
+ * Anybody can write such a link, with the origin of a listed app in it. So a name, a description or an icon in it is
+ * never read: this site knows the app's name. A `host` in it is only a name: it is signed in at without a pick only when
+ * the person approved it for this app in this browser, and `signIn` never shows one that is not the person's own.
  */
 export function requestFromQuery(search: string): { request: SiteRequest; returnUrl: URL } | undefined {
   const q = new URLSearchParams(search);
@@ -398,6 +451,7 @@ export function requestFromQuery(search: string): { request: SiteRequest; return
     capabilities,
     state: q.get('state'),
     codeChallenge: q.get('codeChallenge'),
+    ...(q.has('host') ? { host: q.get('host') } : {}),
   });
   return request && { request, returnUrl };
 }

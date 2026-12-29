@@ -54,8 +54,8 @@ export function entriesOf(events: unknown[], appendedAt: number[], nameOf: NameO
         return {
           kind: 'words',
           ends: unlinked,
-          title: 'You changed your key',
-          detail: ['with your 12 words', date].filter(Boolean).join(', '),
+          title: 'You replaced your master key',
+          detail: ['with your recovery phrase', date].filter(Boolean).join(', '),
         };
       default: {
         const ends = event.op === 'revoke' ? (event.revoke ?? []) : unlinked;
@@ -79,9 +79,9 @@ export interface CheckedFile {
 const WRONG: Record<string, string> = {
   OtherIdentity: 'This file is the key log of another ID.',
   Truncated: 'This file is cut off. Save your key log again.',
-  Malformed: 'This file is not a key log. Did you pick the right one?',
-  NotAKeyLogFile: 'This file is not a key log. Did you pick the right one?',
-  Version: 'This file is from a newer version of Coasys ID.',
+  Malformed: 'This file isn’t a key log. Choose the file you saved from this page.',
+  NotAKeyLogFile: 'This file isn’t a key log. Choose the file you saved from this page.',
+  Version: 'This file is from a newer version of Coasys ID. Update this page and try again.',
 };
 
 /** The text to download: the store's own answers, checked against what this browser saw before (`marks`). */

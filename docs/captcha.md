@@ -20,6 +20,22 @@ reason for its shape, its setup, and its limits. Code: `src/captcha/`.
 
 When `siteverify` cannot be reached within five seconds, the check stays closed.
 
+## The local provider (development only)
+
+`CAPTCHA=local` runs the same widget-page flow with no network and no third-party script. It proves
+nothing about the person: the widget shows a button, "I'm a person", and anyone who clicks gets a token.
+The Worker therefore refuses it unless `ENVIRONMENT=development` and `EMAIL_SENDER=log`.
+
+- The widget page posts the binding to its own host: `POST /api/captcha/local/token` with `{"binding": "…"}`.
+  It answers `{"token", "expiresAt"}`. Only the widget page's host answers it, and only with `CAPTCHA=local`;
+  elsewhere it is a `404`. The page's CSP adds `connect-src 'self'` and no script or frame origin.
+- A token is `id.expiry.mac`: a random id, the expiry (5 minutes), and an HMAC-SHA256 under `LOCAL_CAPTCHA_SECRET`
+  (else `VOUCH_SECRET`, at least 32 characters) over the id, the expiry and the binding.
+- `email/start` checks the mac, the binding and the expiry, then spends the token in `captcha_spent` like a
+  Turnstile token: one token, one mail.
+- The messages to the site are the ones below. The widget sends `ready`, then `token` after the click, `expired`
+  after 5 minutes, and `error` with code `token` when the Worker does not answer.
+
 ## The contract with the site
 
 | Environment | Site | Widget page (`PAGE`) |
@@ -113,8 +129,8 @@ POST /api/vouch/email/start
 | `202 {}` | Go to the code screen. |
 | `400 {"error":"captcha-required"}` | A bug in the site: no `captcha` member. |
 | `400 {"error":{"code":"VALIDATION",…}}` | Malformed address, DID, token or nonce. |
-| `403 {"error":"captcha-invalid"}` | Send a new `init`. Say "That check ran out. Please do it again." |
-| `503 {"error":"captcha-unavailable"}` | Send a new `init`. Say "The check is not available right now. Try again in a moment." |
+| `403 {"error":"captcha-invalid"}` | Send a new `init`. Say "The check expired. Do it again." |
+| `503 {"error":"captcha-unavailable"}` | Send a new `init`. Say "The check isn’t available right now. Try again in a moment." |
 | `503 {"error":"vouch-unavailable"}` | The service is not configured. |
 | `429 {"error":{"code":"RATE_LIMITED",…}}` | Wait for `Retry-After` seconds. |
 
@@ -129,7 +145,7 @@ That includes "Send a new code" and "Change email", so the code screen needs the
   above" and moves the focus to the frame.
 - **No `load`, or no `ready` or `error` within 10 seconds of `init`:** treat it as `error` with `load`. A frame that the browser blocked also fires `load`.
 - **Errors.** Show plain text beside the frame, and a "Try again" button that sends a new `init` (after `load`, reload the frame).
-  For `load`: "The check could not load. A blocker or your network may stop challenges.cloudflare.com."
+  For `load`: "The check didn’t load. An ad blocker or your network may be blocking challenges.cloudflare.com."
   For `unsupported`: "This browser cannot do the check. Please use another one."
 - **Keyboard.** The frame is in the normal tab order: checkbox, then Turnstile's links. Never set `tabindex="-1"`, and never move the
   focus by itself when a token arrives.

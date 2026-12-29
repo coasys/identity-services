@@ -5,8 +5,8 @@
  * of every rule that matches a path and cannot remove one, and an nginx `add_header` in a `location`
  * replaces every one from the levels above.
  *
- * `'wasm-unsafe-eval'` is in `script-src` of `/connect`, `/create`, `/restore`, `/link`, `/d` and
- * `/me`, the pages that run
+ * `'wasm-unsafe-eval'` is in `script-src` of `/connect`, `/create`, `/restore`, `/link`, `/d`, `/me` and
+ * `/invite`, the pages that run
  * `@coasys/identity-wasm`; no other page has it. `/connect` is a top-level page the app opens in a
  * popup: nothing may frame it, and its opener link is kept (`Cross-Origin-Opener-Policy: unsafe-none`).
  */
@@ -22,7 +22,10 @@ export interface SiteEndpoints {
   captchaPage: string;
   /** The phone's Coasys app, for the files that let it take `/email/done`. */
   nativeApp: NativeApp;
-  /** Extra `connect-src` sources a local test build needs; empty in production and staging. */
+  /**
+   * Extra `connect-src` sources of `/connect`: a host on the person's own computer (`development`) and the programs of a
+   * local test (`e2e`). Empty in production and staging.
+   */
   connectExtra: string[];
 }
 
@@ -50,15 +53,19 @@ const CHECKS_EMAIL = ['/email', '/create', '/connect', '/d'];
 /** The page of an address that has none. */
 const NOT_FOUND = '/404';
 
-type Route = 'locked' | 'wasm' | 'connect' | 'asset';
+/** `join`: a page that runs wasm and dials a host the person's link names, so any `https:` or `wss:` address, but runs in its own window. */
+type Route = 'locked' | 'wasm' | 'join' | 'connect' | 'asset';
 
 function rule(path: string, e: SiteEndpoints, route: Route): Rule {
   const local = e.env === 'e2e';
+  // Loopback sources stay on `/connect`. `/invite` dials any https or wss host, and no address on this computer.
   const connect =
     route === 'connect'
       ? ["'self'", e.store, e.identityServices, 'https:', 'wss:', ...e.connectExtra]
-      : ["'self'", e.store, e.identityServices];
-  const wasm = route === 'connect' || route === 'wasm';
+      : route === 'join'
+        ? ["'self'", e.store, e.identityServices, 'https:', 'wss:']
+        : ["'self'", e.store, e.identityServices];
+  const wasm = route === 'connect' || route === 'join' || route === 'wasm';
   const csp = [
     "default-src 'none'",
     wasm ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'",
@@ -75,7 +82,9 @@ function rule(path: string, e: SiteEndpoints, route: Route): Rule {
     "require-trusted-types-for 'script'",
     "trusted-types 'none'",
     // A local test build is served over http: the policy would upgrade its own fetches.
-    ...(local ? [] : ['upgrade-insecure-requests']),
+    // Firefox does the same to a host on the person's own computer. `connect-src` names every source of this page, and none
+    // of them is plain but this computer.
+    ...(local || (route === 'connect' && e.connectExtra.length) ? [] : ['upgrade-insecure-requests']),
   ].join('; ');
   const headers: Record<string, string> = {
     'Content-Security-Policy': csp,
@@ -124,6 +133,7 @@ function pageRules(e: SiteEndpoints): Rule[] {
     rule('/link', e, 'wasm'),
     rule('/d', e, 'wasm'),
     rule('/me', e, 'wasm'),
+    rule('/invite', e, 'join'),
     rule(NOT_FOUND, e, 'locked'),
     rule('/assets/*', e, 'asset'),
     exact(rule('/.well-known/identity-site-build.json', e, 'locked')),

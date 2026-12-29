@@ -1,4 +1,4 @@
-import { BrowserLink, KelChain, signStoreRequest } from '@coasys/identity-wasm';
+import { DeviceLink, deviceStringKind, KelChain, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
 import { appendBody, appendPath, offerPath, offersPath, type StoreClient, UnknownId } from './store';
@@ -15,7 +15,10 @@ export interface ApproveDeps {
   now?: () => number;
 }
 
-/** The other browser's claim: its key, and what it calls itself (nothing proves that name). */
+/** What shows a code, by its own word: a browser, which signs in on web pages, or an app, which acts as the person. */
+export type ShownBy = 'sign-in' | 'device';
+
+/** The other device's claim: its key, and what it calls itself (nothing proves that name; an app gives none). */
 export interface Claimant {
   deviceKey: string;
   hint?: string;
@@ -23,9 +26,9 @@ export interface Claimant {
 
 /** One link in progress on the page that holds the master key. In memory only: after a reload the person scans again. */
 export interface OpenLink {
-  /** The identity the other browser is joining. */
+  /** The identity the other device is joining. */
   scid: string;
-  /** Waits until the other browser has claimed the offer, and checks the claim. */
+  /** Waits until the other device has claimed the offer, and checks the claim. */
   claimed(signal: AbortSignal): Promise<Claimant>;
   /**
    * Takes the typed code. The core judges one code per link: a wrong or late one ends the link, deletes the
@@ -40,7 +43,13 @@ export interface OpenLink {
 /** Whether a scanned text is a device link of any Coasys identity site, or the bare device string. */
 export const isDeviceLink = (text: string): boolean => /^(https?:\/\/[^\s#?]+#)?coasys:device:1:\S+$/.test(text.trim());
 
-/** The wait for the other browser is over; `reason` is a name of the core's, or `Gone` or `Cancelled`. */
+/** What the scanned text is a code of. Nothing is sent: the person is asked with the words for it first. */
+export async function shownBy(scanned: string): Promise<ShownBy> {
+  await ready();
+  return deviceStringKind(scanned.trim()) as ShownBy;
+}
+
+/** The wait for the other device is over; `reason` is a name of the core's, or `Gone` or `Cancelled`. */
 export class LinkFailure extends Error {
   constructor(readonly reason: string) {
     super(`the link is over: ${reason}`);
@@ -49,12 +58,13 @@ export class LinkFailure extends Error {
 }
 
 /**
- * The phone's side of "link this browser", over `BrowserLink` of `@coasys/identity-wasm`: an offer bound to
- * the scanned key, its sealed ticket, the check of the claim, and the `add` for the one typed code. The
- * match code is never known here: the person reads it off the other screen. No call allows the other
- * browser to keep the master key.
+ * The phone's side of "link this browser" and "link this app", over `DeviceLink` of `@coasys/identity-wasm`: an
+ * offer bound to the scanned key, its sealed ticket, the check of the claim, and the `add` for the one typed
+ * code. The match code is never known here: the person reads it off the other screen. `kind` is what the person
+ * was asked about: the core opens nothing for a code of the other kind. The master key is never sent: a browser
+ * that asks for it is refused, and an app, which always says that it could keep it, gets no answer to that.
  */
-export async function openBrowserLink(deps: ApproveDeps, scanned: string): Promise<OpenLink> {
+export async function openDeviceLink(deps: ApproveDeps, scanned: string, kind: ShownBy): Promise<OpenLink> {
   await ready();
   const { vault, store } = deps;
   const seconds = () => Math.floor((deps.now ?? Date.now)() / 1000);
@@ -74,7 +84,7 @@ export async function openBrowserLink(deps: ApproveDeps, scanned: string): Promi
 
   const first = await events();
   const link = await withMaster(vault, (master: MasterKey) =>
-    BrowserLink.open(master, first, scanned.trim(), store.base, store.storeKey, seconds()),
+    DeviceLink.open(master, first, scanned.trim(), store.base, store.storeKey, seconds(), kind),
   );
   const cancel = async () =>
     store.cancelOffer(scid, link.offerId, await header(await events(), 'DELETE', offerPath(scid, link.offerId)));

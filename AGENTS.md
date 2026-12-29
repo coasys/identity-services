@@ -15,6 +15,7 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 `apps/identity-site/` is standalone: it imports nothing from WE and nothing from the Worker. Its look is its own CSS (`src/look/`, `src/site/`). Keep that path (changes from the site's former home are ported by path). The Worker and the site split each host by route: `/api/*` and the captcha hosts are the Worker's, everything else the site's; do not serve a site page from the Worker or an `/api` page from the site. The three ad4m packages (`@coasys/ad4m`, `connect`, `identity-wasm`) are one pin in the root `pnpm.overrides`: move them only with `pnpm ad4m:pin <commit>`, never one at a time. The site deploys with the Worker in `.github/workflows/deploy.yml`, from the same commit: staging from `staging`, production from `main`. Do not add a second path to production (a tag or a manual run from another ref).
 
 ## Conventions
+- UI strings of the site follow docs/ui-copy.md; `pnpm copy:check` enforces the term list.
 - Create routers with `createOpenAPIApp()` and `createRoute`, so every route is in `/api/openapi.json`.
 - Throw `AppError` subclasses; `errorHandler` turns them into `{ error: { code, message }, correlationId }`.
 - Rate limiters are built with `rateLimit({ max, windowSeconds, keyFn })` and live next to the route that uses them. Use `getClientIp` for IP keys.
@@ -30,7 +31,7 @@ Routes, tables, mail and config are in README.md ("Vouching"); operations in htt
 `canonicalEmail` is only for the key (`emailHmac`), never for the address a mail goes to. Changing it changes the keys of existing rows: see docs/canonical-email.md.
 
 ## Gotchas
-- `CAPTCHA` has no default: without it `email/start` answers 503. `off` and Turnstile's test keys work only with `ENVIRONMENT=development` and `EMAIL_SENDER=log`.
+- `CAPTCHA` has no default: without it `email/start` answers 503. `off`, `local` and Turnstile's test keys work only with `ENVIRONMENT=development` and `EMAIL_SENDER=log`. `local` is a captcha that proves nothing: never loosen that rule. Its token route answers on the widget page's host only.
 - `wrangler dev --env <env>` rewrites every request to the host of the first route: run a second one with `--host` to see the widget page.
 - No page of this Worker on `coasys.id` loads a script: a phone keeps its master key there. Do not add a docs page (`/api/docs`) that loads a CDN script. The widget page on `CAPTCHA_PAGE_ORIGIN` is the only page.
 - Pull requests target `dev`. Deploys follow the branches: `dev` (the dev host fetches it), `staging` and `main` (production), the last two through `.github/workflows/deploy.yml`; never `wrangler deploy` by hand.

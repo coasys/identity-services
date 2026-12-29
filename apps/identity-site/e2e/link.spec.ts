@@ -87,7 +87,7 @@ test.beforeAll(async ({ browser }, info) => {
   const page = await phone.newPage();
   await page.goto(`${SITE}/restore`);
   await typeWords(page, masterWords(entropy));
-  await page.getByRole('button', { name: 'I still have it: keep both' }).click();
+  await page.getByRole('button', { name: 'I still have it' }).click();
   await expect(page.getByText('Welcome back')).toBeVisible();
   await page.close();
 });
@@ -157,7 +157,7 @@ async function toCode(): Promise<{ pc: Page; mobile: Page; code: string }> {
   const pc = await computer.newPage();
   await showCode(pc);
   const mobile = await scan(pc);
-  await pc.getByRole('button', { name: 'Yes, it is mine' }).click();
+  await pc.getByRole('button', { name: 'Yes, it’s mine' }).click();
   await expect(mobile.getByLabel('Code on the computer')).toBeVisible();
   return { pc, mobile, code: await codeOn(pc) };
 }
@@ -195,7 +195,7 @@ test('an app on a computer that is not linked: the computer is linked in the app
   await expect(connect.popup.locator('.from')).toContainText(APP_ORIGIN);
   await shot(connect.popup, '21-app-on-a-computer');
   const mobile = await scan(connect.popup);
-  await connect.popup.getByRole('button', { name: 'Yes, it is mine' }).click();
+  await connect.popup.getByRole('button', { name: 'Yes, it’s mine' }).click();
   await mobile.getByLabel('Code on the computer').fill(await codeOn(connect.popup));
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(mobile.getByText('Browser added')).toBeVisible();
@@ -208,7 +208,7 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   const page = await phone.newPage();
   await page.goto(`${SITE}/`);
   await page.waitForURL(`${SITE}/me/`);
-  await page.getByRole('link', { name: 'Add a browser' }).click();
+  await page.getByRole('link', { name: 'Add a device' }).click();
   await expect(page.getByText('ANOTHER browser')).toBeVisible();
   await page.close();
 
@@ -217,13 +217,13 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   await pc.goto(`${SITE}/`);
   await pc.waitForURL(`${SITE}/me/`);
   await expect(pc.getByText('This browser', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(pc.getByRole('link', { name: 'Add a browser' })).toHaveCount(0);
+  await expect(pc.getByRole('link', { name: 'Add a device' })).toHaveCount(0);
   await expect(pc.getByText('To add or remove a device, use your phone.')).toBeVisible();
   await shot(pc, '41-my-id-on-a-computer');
   await pc.getByRole('button', { name: 'This browser' }).click();
   await shot(pc, '47-unlink-computer');
-  await pc.getByRole('button', { name: 'Unlink it' }).click();
-  await expect(pc.getByText('This browser is unlinked')).toBeVisible();
+  await pc.getByRole('button', { name: 'Remove it' }).click();
+  await expect(pc.getByText('Removed from this browser')).toBeVisible();
   await pc.close();
   // The phone takes the key that is erased there off the list.
   await removeComputers();
@@ -310,7 +310,7 @@ test('every screen of a link, both sides', async () => {
   expect((await pc.locator('.identity').textContent())!.replaceAll(' ', '')).toBe(scid);
   await shot(pc, '23-link-is-this-your-id');
   await shot(mobile, '33-phone-look-at-computer');
-  await pc.getByRole('button', { name: 'Yes, it is mine' }).click();
+  await pc.getByRole('button', { name: 'Yes, it’s mine' }).click();
   await expect(mobile.getByLabel('Code on the computer')).toBeVisible();
   await expect(pc.locator('.match')).toBeVisible();
   await shot(pc, '25-link-match-code');
@@ -330,8 +330,8 @@ test('every screen of a link, both sides', async () => {
   await pc.reload();
   await expect(pc.getByText('This browser is linked')).toBeVisible();
   // The next tests start from a computer that is not linked.
-  await pc.getByRole('button', { name: 'Unlink this browser' }).click();
-  await expect(pc.getByText('This browser is unlinked')).toBeVisible();
+  await pc.getByRole('button', { name: 'Remove from this browser' }).click();
+  await expect(pc.getByText('Removed from this browser')).toBeVisible();
   await pc.close();
 });
 
@@ -340,9 +340,9 @@ test('a wrong code links nothing and cannot be tried again', async () => {
   const { pc, mobile, code } = await toCode();
   await mobile.getByLabel('Code on the computer').fill(code === 'AAA AAA' ? 'BBB BBB' : 'AAA AAA');
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
-  await expect(mobile.getByText('That was not the code on the computer')).toBeVisible();
+  await expect(mobile.getByText('That code doesn’t match the one on the computer')).toBeVisible();
   await expect(mobile.locator('input')).toHaveCount(0);
-  await expect(pc.getByText('Your phone did not approve')).toBeVisible({ timeout: 15_000 });
+  await expect(pc.getByText('Your phone didn’t approve')).toBeVisible({ timeout: 15_000 });
   await shot(mobile, '36-phone-wrong-code');
   await shot(pc, '27a-computer-refused');
   expect(await log()).toHaveLength(before);
@@ -354,7 +354,7 @@ test('cancelling on the phone deletes the offer, and the computer hears of it', 
   const { pc, mobile } = await toCode();
   await mobile.getByRole('button', { name: 'Cancel' }).click();
   await expect(mobile.getByText('Linking cancelled')).toBeVisible();
-  await expect(pc.getByText('Your phone did not approve')).toBeVisible({ timeout: 15_000 });
+  await expect(pc.getByText('Your phone didn’t approve')).toBeVisible({ timeout: 15_000 });
   await shot(mobile, '37-phone-cancelled');
   await pc.close();
   await mobile.close();
@@ -365,7 +365,7 @@ test('a code runs out on the computer, and the right code is refused on the phon
   const pc = await computer.newPage();
   await showCode(pc);
   await ahead(pc, 301_000);
-  await expect(pc.getByText('This code ran out')).toBeVisible({ timeout: 20_000 });
+  await expect(pc.getByText('This code expired')).toBeVisible({ timeout: 20_000 });
   await shot(pc, '27b-computer-code-ran-out');
   await pc.close();
 
@@ -434,8 +434,8 @@ test('a linked browser can unlink itself, and a page with the master key needs n
   await link();
   const pc = await computer.newPage();
   await pc.goto(`${SITE}/link`);
-  await pc.getByRole('button', { name: 'Unlink this browser' }).click();
-  await expect(pc.getByText('This browser is unlinked')).toBeVisible();
+  await pc.getByRole('button', { name: 'Remove from this browser' }).click();
+  await expect(pc.getByText('Removed from this browser')).toBeVisible();
   await shot(pc, '27c-computer-unlinked');
   await pc.reload();
   await expect(pc.locator('img.qr')).toBeVisible();

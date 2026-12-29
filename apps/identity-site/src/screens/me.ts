@@ -97,8 +97,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       const link = await linkStatus(deps.linked, store);
       if (link.state === 'linked') return show(await seenAsLinked(link.key), note);
       stage.show(
-        'This browser was removed',
-        paragraph('It can no longer sign in as you.'),
+        'Removed from this browser',
+        paragraph('If this browser is still on your list of devices, remove it there on your phone.'),
         actions(linkTo(USE_HERE, LINK_ROUTE, 'main')),
       );
     } catch (failure) {
@@ -118,7 +118,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
   const lockedOut = (): void =>
     stage.show(
       'This browser no longer holds your ID',
-      paragraph('Your key was changed with your 12 words on another device.'),
+      paragraph('Your master key was replaced with your recovery phrase on another device.'),
       actions(linkTo('Restore my ID', '/restore', 'main'), button(REMOVE_TEXT, remove, 'txt away')),
     );
 
@@ -132,18 +132,18 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       listed = await within(LIST_WAIT_MS, record.sync());
       if (!listed.recoverable) {
         trouble = [
-          caution('Your 12 words cannot open this list yet. Type them once to change that.'),
-          actions(linkTo('Type my 12 words', '/restore#list')),
+          caution('Your recovery phrase can’t open this list yet. Enter it once to fix that.'),
+          actions(linkTo('Enter recovery phrase', '/restore#list')),
         ];
       }
     } catch (failure) {
       trouble =
         failure instanceof RecordClosed
           ? [
-              problem('Type your 12 words once to see the names of your devices.'),
-              actions(linkTo('Type my 12 words', '/restore#list')),
+              problem('Enter your recovery phrase once to see the names of your devices.'),
+              actions(linkTo('Enter recovery phrase', '/restore#list')),
             ]
-          : [problem('The names did not load.'), actions(button('Try again', () => look()))];
+          : [problem('The names didn’t load.'), actions(button('Try again', () => look()))];
     }
     const own = await record.ownKey();
     return seen(scid, true, listed, own, trouble, index);
@@ -155,7 +155,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     try {
       listed = await within(LIST_WAIT_MS, readAsLinked({ state: deps.state, store, vault: deps.linked }, key));
     } catch {
-      trouble = [problem('The names did not load. Open coasys.id on your phone, then try again here.')];
+      trouble = [problem('The names didn’t load. Open coasys.id on your phone, then try again here.')];
     }
     return seen(key.scid, false, listed, key.signMultikey, trouble);
   };
@@ -202,8 +202,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       counts: true,
       title: device.own ? (phone ? 'This phone' : 'This browser') : nameOf(device),
       details: device.own
-        ? [phone ? 'Holds your key' : 'Can sign in to apps']
-        : [device.url ? shownAddress(device.url) : device.needsAddress ? 'Its address is missing' : ''],
+        ? [phone ? 'Has your master key' : 'Can sign in to apps']
+        : [device.url ? shownAddress(device.url) : device.needsAddress ? 'Address missing' : ''],
       onOpen: phone || device.own ? () => (device.own ? here(now) : open(device)) : undefined,
     }));
     // A phone that could not add its own entry yet still is the one that holds the key.
@@ -212,24 +212,24 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
         icon: 'phone',
         counts: true,
         title: 'This phone',
-        details: ['Holds your key'],
+        details: ['Has your master key'],
         onOpen: () => here(now),
       });
     }
     left.append(
       node('h2', 'Your devices'),
       items(...lines),
-      phone ? actions(linkTo('Add a browser', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
+      phone ? actions(linkTo('Add a device', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
       node('h2', 'Keep it safe'),
       items(
         phone
           ? {
               icon: 'paper',
-              title: 'Your 12 words',
-              details: ['Only on your paper'],
+              title: 'Recovery phrase',
+              details: ['Only on paper'],
               onOpen: paper,
             }
-          : { icon: 'paper', title: 'Your 12 words', details: ['Only on your paper'] },
+          : { icon: 'paper', title: 'Recovery phrase', details: ['Only on paper'] },
         {
           icon: 'save',
           title: 'Save my key log',
@@ -271,7 +271,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
         element.append(
           actions(
             button(
-              `Show all ${entries.length} lines`,
+              `Show all ${entries.length} entries`,
               () => {
                 all = true;
                 paint();
@@ -294,7 +294,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     if (now.phone) {
       stage.show(
         'This phone',
-        paragraph('It holds your key.'),
+        paragraph('It has your master key.'),
         why(
           bold('New phone, or this one is lost?'),
           ' Open coasys.id on the other phone and choose “I already have one”.',
@@ -311,12 +311,12 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
 
   const paper = (): void =>
     stage.show(
-      'Your 12 words',
-      paragraph('They are only on your paper. We can’t show them again.'),
+      'Your recovery phrase',
+      paragraph('It’s only on your paper. It can’t be shown again.'),
       caution('If you lose the paper and this phone, your ID is gone.'),
       actions(
         button('Back', () => look()),
-        linkTo('Change my key with my 12 words', '/restore#change', 'txt'),
+        linkTo('Replace master key', '/restore#change', 'txt'),
       ),
     );
 
@@ -329,8 +329,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       quiet([device.url && shownAddress(device.url), dated(device)].filter(Boolean).join(' · ')),
       paragraph(
         device.browser
-          ? 'Removed, it can no longer sign in as you.'
-          : 'Removed, it stops working for you until you add it again.',
+          ? 'Once removed, it can’t sign in as you.'
+          : 'Once removed, it can’t do everything in your name. It stops working for you until you add it again.',
       ),
       why('Apps on it can take several minutes to sign out.'),
       actions(
@@ -381,7 +381,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       await record.noteLog(events).catch(() => undefined);
     } catch (failure) {
       stage.show(
-        'Could not remove it',
+        'Couldn’t remove it',
         problem(reasonOf(failure)),
         actions(
           button('Try again', () => removeDevice(device), 'main'),
@@ -410,7 +410,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     stage.show(
       'Save my key log',
       paragraph(
-        'It proves the history of your ID up to today. Keep it for future releases.',
+        'It proves your ID’s history up to today. Keep it somewhere safe.',
       ),
       quiet('It contains no secrets and can’t restore your ID yet.'),
       ...(error ? [problem(error)] : []),
@@ -441,7 +441,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
           storeTrusted
             ? why(bold('This file is good.'), holds)
             : caution(
-                bold('Signed by a store that this page does not know.'),
+                bold('Signed by a service this page doesn’t recognise.'),
                 ' The lines fit together, but nobody known says that they are all.',
               ),
         );
