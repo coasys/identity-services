@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   bodyHash,
   claim,
@@ -70,19 +72,20 @@ async function signedHead(scid: string, events: unknown[]) {
   return { ...said, sig };
 }
 
-/** The ids a record must be sealed to: the live keys, and the recovery key where it has one. */
+/** The ids a record must be sealed to: the live keys but a bot's, and the recovery key where it has one. */
 function readersOf(events: unknown[], sealed: Sealed): string {
   const chain = KelChain.fold(events);
-  const { keys } = chain.state() as { keys: Record<string, { id: string; revoked: number | null }> };
+  const { keys } = chain.state() as { keys: Record<string, { id: string; revoked: number | null; bot: boolean }> };
   chain.free();
-  const live = Object.values(keys).filter((key) => key.revoked == null);
+  const live = Object.values(keys).filter((key) => key.revoked == null && !key.bot);
   return [...live.map((key) => key.id), ...(sealed.recoveryKey ? ['recovery'] : [])].sort().join();
 }
 
 /**
  * The store routes a link uses, in memory and with no checks: what the store refuses is tested against the
  * real one in `e2e/link.spec.ts`. It answers at once, with no long poll. `fail(match)` makes the next call
- * whose "METHOD path" contains `match` fail as a lost network does.
+ * whose "METHOD path" contains `match` fail as a lost network does. `offline` cuts off the page (`store`), not what
+ * is somewhere else (`elsewhere`).
  */
 export function linkStore() {
   const logs = new Map<string, unknown[]>();
@@ -91,9 +94,28 @@ export function linkStore() {
   const records = new Map<string, { record: Sealed; receipt: unknown }>();
   const calls: string[] = [];
   const failures: string[] = [];
+  const refusals: { match: string; status: number; error: string }[] = [];
+  const lost: string[] = [];
   let closed = false;
+  let offline = false;
   const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
+  /** Takes the first entry that `call` matches. */
+  const take = <T>(list: T[], matches: (entry: T) => boolean): T | undefined => {
+    const at = list.findIndex(matches);
+    return at < 0 ? undefined : list.splice(at, 1)[0];
+  };
+
+  const page = (async (input: string, init?: RequestInit) => {
+    if (offline) throw new TypeError('Failed to fetch');
+    const call = `${init?.method ?? 'GET'} ${new URL(input).pathname}`;
+    const refusal = take(refusals, ({ match }) => call.includes(match));
+    if (refusal) return answer({ error: refusal.error }, refusal.status);
+    const answered = await http(input, init);
+    // It went out before the connection was lost, or its answer did not come back.
+    if (offline || take(lost, (match) => call.includes(match))) throw new TypeError('Failed to fetch');
+    return answered;
+  }) as typeof fetch;
   const http = (async (input: string, init?: RequestInit) => {
     const path = new URL(input).pathname;
     await new Promise((r) => setTimeout(r, 1));
@@ -110,7 +132,7 @@ export function linkStore() {
     if (path.startsWith('/v1/private/')) {
       const scid = decodeURIComponent(path.split('/')[3]);
       const held = records.get(scid);
-      if (method === 'GET') return held ? answer(held) : answer({}, 404);
+      if (method === 'GET') return held ? answer(held) : answer({ error: 'not-found' }, 404);
       const record = JSON.parse(init!.body as string) as Sealed;
       const events = logs.get(scid)!;
       if (Object.keys(record.wrapped).sort().join() !== readersOf(events, record))
@@ -130,11 +152,11 @@ export function linkStore() {
         chain.free();
         if (masters.some((master) => master.sign === id)) return answer({ did: `did:scid:coasys:1:${scid}` });
       }
-      return answer({}, 404);
+      return answer({ error: 'not-found' }, 404);
     }
     if (kind === 'logs' && method === 'GET') {
       const events = logs.get(id);
-      if (!events) return answer({}, 404);
+      if (!events) return answer({ error: 'not-found' }, 404);
       const appendedAt = events.map((_, i) => 1_700_000_000 + i);
       return answer({ events, appendedAt, head: await signedHead(id, events), vouched: false });
     }
@@ -161,7 +183,7 @@ export function linkStore() {
       return answer(live.map((o) => ({ offer: o.signed, state: { state: o.state, claim: o.claim } })));
     } else {
       const offer = offers.get(offerId);
-      if (!offer) return answer({}, 404);
+      if (!offer) return answer({ error: 'not-found' }, 404);
       if (method === 'DELETE') offer.state = 'cancelled';
       else if (action === 'state') return answer({ state: offer.state });
       else if (offer.state !== 'open') return answer({ error: 'gone', state: offer.state }, 410);
@@ -175,12 +197,18 @@ export function linkStore() {
   }) as typeof fetch;
 
   return {
-    store: new StoreClient('https://store.test', storeKey, http),
+    store: new StoreClient('https://store.test', storeKey, page),
+    elsewhere: new StoreClient('https://store.test', storeKey, http),
     logs,
     offers,
     records,
     calls,
     fail: (match: string) => void failures.push(match),
+    /** The next call of the page that matches is refused. */
+    refuse: (match: string, status: number, error: string) => void refusals.push({ match, status, error }),
+    /** The next call of the page that matches is done, and its answer is lost. */
+    loseAnswer: (match: string) => void lost.push(match),
+    offline: (is: boolean) => void (offline = is),
     close: () => void (closed = true),
   };
 }
@@ -242,6 +270,40 @@ export function base58(text: string): string {
 /** What an offer string holds. */
 const openOfferString = (text: string) =>
   JSON.parse(unbase58(text.split(':').at(-1)!)) as { scid: string; offerId: string; s: string };
+
+/** The match code of an offer string, by its definition in ad4m (`link.rs`): base32 of the first 30 bits of the hash. */
+function codeOf(scid: string, offerId: string, deviceKey: string): string {
+  const digest = createHash('sha256').update(canonical({ scid, offerId, deviceKey, domain: 'coasys:match' })).digest();
+  const bits = digest.readUInt32BE(0) >>> 2;
+  const signs = Array.from({ length: 6 }, (_, i) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[(bits >>> (25 - 5 * i)) & 31]);
+  return `${signs.slice(0, 3).join('')} ${signs.slice(3).join('')}`;
+}
+
+/**
+ * A bot somewhere else that got the link: `claim` answers it with a key of its own, and answers the code the bot
+ * shows. `extra` changes the claim after the bot signed it.
+ */
+export function botOn(net: ReturnType<typeof linkStore>) {
+  let made: string | undefined;
+  return {
+    key: () => made,
+    claim: async (
+      link: string,
+      { canKeepMaster = false, hint = 'Test bot', extra = {} }: { canKeepMaster?: boolean; hint?: string; extra?: object } = {},
+    ): Promise<string> => {
+      const { scid, offerId, s } = openOfferString(link);
+      const ticket = { store: net.store.base, scid, offerId, s, signedOffer: net.offers.get(offerId)!.signed };
+      const key = await makeKey();
+      made = key.signMultikey;
+      const coSig = await sign(key, claimBytes(ticket, key.signMultikey, key.encMultikey, canKeepMaster));
+      const reveal = new CodeChain().revealFor(offerId)!;
+      const body = claim(ticket, key.signMultikey, key.encMultikey, canKeepMaster, hint, coSig, reveal) as object;
+      const over = await net.elsewhere.claim(scid, offerId, { ...body, reveal: undefined, ...extra });
+      if (over) throw new Error(`the link is over: ${over}`);
+      return codeOf(scid, offerId, key.signMultikey);
+    },
+  };
+}
 
 /**
  * A host: it knows nobody until a join, which claims the person's offer with a key it makes, as the real one

@@ -175,6 +175,102 @@
   color: var(--key);
 }
 
+/* The recovery phrase: twelve numbered fields, down two columns as on paper. */
+.phrase-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(6, auto);
+  gap: 8px 12px;
+  margin: 6px 0 10px;
+}
+
+.word {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.word span {
+  flex: none;
+  width: 20px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: right;
+}
+
+/* At 16 px or more, Safari does not zoom into a field. */
+.word input {
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+}
+
+.word input[aria-invalid='true'] {
+  border: 3px solid var(--danger);
+  padding: 6px 8px;
+}
+
+.phrase .problem:empty {
+  margin: 0;
+}
+
+/* The words to tap: fixed to the bottom of what is in sight, which is above an open keyboard. */
+.suggest {
+  position: fixed;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-width: 528px;
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+
+.suggest[hidden],
+.suggest p[hidden] {
+  display: none;
+}
+
+.flow .suggest p {
+  margin: 0 0 6px;
+  color: var(--danger);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.suggest div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fault-code {
+  white-space: nowrap;
+}
+
+.suggest button {
+  min-height: 48px;
+  padding: 0 4px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 19px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 /* The captcha's frame. Its size never changes, so its place is kept from the start; the scheme is the one it is sent. */
 .captcha {
   margin: 14px 0;
@@ -587,4 +683,13 @@ summary {
     font-size: 22px;
     letter-spacing: 0.1em;
   }
+}
+
+/* The one-time link for a bot. A person can also select it by hand; Copy stays on a small screen. */
+.flow textarea.link {
+  height: 132px;
+  resize: none;
+  font-family: var(--mono);
+  font-size: 15px;
+  overflow-wrap: anywhere;
 }

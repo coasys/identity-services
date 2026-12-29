@@ -6,7 +6,7 @@ The static site behind the Coasys identity domain. It serves these routes:
 - `/create`: makes a new identity: checks the email, shows the 12 words once, checks the person's paper, publishes the key log and seals the master key in this browser. **Phone only** (below).
 - `/email`: the email check for the Coasys app on this device, which cannot show the captcha. It holds no key and opens no vault.
 - `/email/done`: the address that a phone hands to the Coasys app with the answer of `/email`. The page itself shows only when no app took it.
-- `/restore`: puts an existing identity's master key in this browser with its recovery phrase. A lost phone is locked out on the way. `#change` changes the key on a phone that is still there; `#list` only opens the list of devices. **Phone only.**
+- `/restore`: puts an existing identity's master key in this browser with its recovery phrase. A lost phone is locked out on the way. `#change` changes the key on a phone that is still there; `#list` only opens the list of devices. **Phone only.** The phrase goes into twelve numbered fields with words of the BIP-39 list to tap (`src/wordFields.ts`; the list is asked from the core, `src/wordList.ts`). Four letters take a word; what is typed on right after them is dropped, until a space, the key for next, a tap on a field or a pause of 0.8 s. A try that does not work says why, with a short code that holds nothing secret (`src/restoreProblem.ts`); the words stay in the fields until the person leaves, the time limit ends or the restore is done.
 - `/link`: on a computer, gives this browser a key of its own for the person's identity, with a QR code ("Use your ID in this browser"). It needs the person's phone, and no app on the computer.
 - `/d`: on the phone, scans that code, or the code of a Coasys app on a computer, and approves the link. The code's own address.
 - `/me`: a person's own page: what counts as them, by name, with Remove; their key log; saving the log. A linked browser has the same page and only reads.
@@ -99,6 +99,27 @@ The phone also links a Coasys app with the code that the app shows under "Link t
 
 **What a forwarded code can do.** Somebody who sends the person a picture of their own app's code, and gets the person to scan it, to tick the box and to type the match code that they read out, has an app that can do everything in the person's name until the phone removes it. The same is true between two apps. The camera, the question and the code typed from the screen in front of the person are the protection. A swapped code alone gives nothing: the match code covers the key of the app that shows it.
 
+## A bot (`/me`, `src/botLink.ts`, `src/screens/addBot.ts`)
+
+"Add a bot" is on `/me` of the phone, which holds the master key. A bot writes in its own name, marked in the key log as the person's bot. It can't sign in as the person or change the ID. The steps are those of the desktop app:
+
+1. The page makes a `bot` offer (`openBotOffer`), puts it in the store and shows its one-time link with Copy and Share. The store takes one answer, within 5 minutes.
+2. The bot's executor claims the link. The page checks the claim (`checkBotClaim`) and shows the match code large. The person compares it with the code the bot shows, and gives the bot a name.
+3. After "Add" the page signs the `add` (`signBotAdd`) and publishes it. The key has the bot mark, whatever the claim says of itself. The name goes into the private record.
+
+| What happens | How it ends |
+| --- | --- |
+| The codes differ, or the person cancels | Nothing is added, the offer is deleted |
+| No answer in time | "The link has expired." An answer that came in time still counts after the phone slept |
+| A second claim | The store refuses it: one link, one answer |
+| "Add" too late (5 minutes after the end of the link) | The store refuses it: "That took too long." |
+| No connection | The page says so and goes on by itself. After a lost "Add" it reads the log before it says what became of it |
+| The page is closed | The link is of no use to anybody: only that page could add what answers it |
+
+"Remove it" revokes the key. The bot's executor destroys it when it reads the log again and takes a new one, so the bot starts over as somebody new. What it wrote before stays marked as the person's bot's. Another executor takes the removed key's writing until it has read the log again.
+
+The page uses the master key for each look at the store (about every 8 seconds while it waits), for the offer, the `add` and the list. Neither the browser nor the phone app asks the person anything for that today.
+
 ## The person's hosts (the private record)
 
 The key log says which keys an identity has, but not what they are called or where they are. That is in the private record: a list sealed to the identity's device keys, which the store keeps and cannot open (`SiteRecord` of `@coasys/identity-wasm`).
@@ -167,6 +188,8 @@ The words are in memory while the person decides, and wiped at every way out. `s
 
 One browser holds one identity. A page that finds one where the person wants another leads to it ("Open it") or to its removal ("Use a different ID", `/me#remove`), and so does a key change that cannot be finished.
 
+**An ID the store does not know.** A browser can hold an ID that the store has no log of (a dev store that was reset; `/create` seals a key only after the store took its log). The store client reports it as one typed failure, `UnknownId` in `src/store.ts`, and only for a 404 that carries the store's `not-found` code: a 404 without it (a wrong base address, a route missing at the edge) is an ordinary failure, so it never leads to the removal screen; every "no log for this identity" throw uses it. `/me`, and `/me#remove`, then show "This ID isn’t on Coasys anymore" (`showUnknownId` in `src/screens/remove.ts`) with one button, "Remove it", and no "Try again". Opening the page never erases anything: the erase waits for that button. `/create` reads the held ID's log once (`storeKnows`) before it offers "Open it": when the store has none it sends the browser to `/me`; when the store cannot be reached the ID counts as known, so "Open it" stays. For an unknown ID the removal asks nothing and ends nothing at the store (`unknown` in `RemoveDeps`): the words cannot bring back what the store never had, and there is no entry to end. It ends on "Removed from this phone" with "Create an ID". The browser test is `e2e/unknown-id.spec.ts`, which needs no real store.
+
 - **What goes:** the sealed master key, a pending key change, a link's own key, this browser's key and marks for the list, and the hosts it used. The identity lives on at the store and in other devices.
 - **Two steps:** what it means, then a tick about the 12 words. A person without the words can go on too: they may not want the ID any more.
 - **This browser's entry:** the page can end it in the key log first (`revoke`), while it still holds the key. If the store does not answer in time, the removal goes on and says that the phone stays in the list.
@@ -209,6 +232,7 @@ There is no sign-out message: the page keeps no session.
 | `src/webSigner.ts`, `src/hostJoin.ts`                                                                                                                       | The master-key signer, and the first-time device add on a host.                                                      |
 | `src/browserKey.ts`, `src/browserSigner.ts`                                                                                                                 | A linked browser's key and its state, and the signer that uses it.                                                   |
 | `src/link.ts`, `src/approveLink.ts`, `src/browsers.ts`                                                                                                      | The computer's side of a link, the phone's side, and the list with Remove.                                           |
+| `src/botLink.ts`                                                                                                                                            | "Add a bot": the offer, the wait, the `add` and the cancel.                                                          |
 | `src/record.ts`, `src/slot.ts`                                                                                                                              | The private record: the phone's reads and writes, a linked browser's read, and what is kept in between.              |
 | `src/hosts.ts`, `src/usedHosts.ts`                                                                                                                          | The list the sign-in window offers, saving a host after a sign-in, and the order of use.                             |
 | `src/linkCode.ts`                                                                                                                                           | The device string and the match code of one QR code.                                                                 |

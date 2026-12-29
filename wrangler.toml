@@ -52,7 +52,12 @@ EMAIL_FROM = "REPLACE_WITH_DEV_EMAIL_FROM"
 CAPTCHA = "turnstile"
 TURNSTILE_SITE_KEY = "REPLACE_WITH_DEV_TURNSTILE_SITE_KEY"
 CAPTCHA_PAGE_ORIGIN = "https://dev-check.coasys.id"
-CAPTCHA_SITE_ORIGINS = "https://dev.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://dev.coasys.id,https://coasys-id.invalid,capacitor://coasys-id.invalid"
+# Origins that may read /api/vouch/* from a browser. Development only: the Coasys ID app (Capacitor, host name
+# `coasys-id.invalid`, which no resolver answers, so no other page can load from it): https:// on Android,
+# capacitor:// on iOS. Staging and production
+# set none on purpose (tests/cors-config.test.ts). The origin decides nothing: see src/middleware/cors.ts.
+CORS_ORIGINS = "https://coasys-id.invalid,capacitor://coasys-id.invalid"
 
 [env.dev.triggers]
 crons = ["17 * * * *"]
