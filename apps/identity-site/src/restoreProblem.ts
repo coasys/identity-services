@@ -18,7 +18,7 @@ export const WRONG_TOGETHER: Problem = {
 export const noId = (server: ServerName): Problem => ({
   text: `No ID on the ${server} server uses this recovery phrase. It may have been made on another one${
     server === 'live' ? '' : ', or removed when the test server was cleaned'
-  }. Your phrase isn’t wrong.`,
+  }. Your phrase looks right.`,
   code: `R-NONE-${server === 'development' ? 'DEV' : server === 'staging' ? 'STAGING' : 'LIVE'}`,
 });
 

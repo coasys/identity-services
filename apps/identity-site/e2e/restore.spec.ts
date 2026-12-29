@@ -59,7 +59,11 @@ test('a phrase typed four letters a word, with a short word taken by space', asy
   const words = phrase();
   await word(page, 1).click();
   // As a person types: the whole focus goes where the page puts it.
-  for (const each of words) await page.keyboard.type(each.length > 4 ? each.slice(0, 4) : `${each} `);
+  // A word of four letters or more is taken at the fourth; a pause ends it, or the rest would be dropped with it.
+  for (const each of words) {
+    await page.keyboard.type(each.length > 3 ? each.slice(0, 4) : `${each} `);
+    if (each.length > 3) await page.waitForTimeout(900);
+  }
   expect(await values(page)).toEqual(words);
   await expect(page.locator('.suggest')).toBeHidden();
   await expect(page.getByText('12 of 12 words')).toBeVisible();
@@ -82,6 +86,15 @@ test('whole words typed with spaces fill the same fields', async () => {
   await word(page, 1).click();
   await page.keyboard.type(`${words.join(' ')} `);
   expect(await values(page)).toEqual(words);
+});
+
+test('what is typed on after a word was taken is dropped, a typo too', async () => {
+  const page = await open();
+  await word(page, 1).click();
+  await page.keyboard.type('cabim');
+  expect((await values(page)).slice(0, 2)).toEqual(['cabin', '']);
+  await page.keyboard.type(' zoo ');
+  expect((await values(page)).slice(0, 3)).toEqual(['cabin', 'zoo', '']);
 });
 
 test('words to tap, a word the list lacks, and mending one', async () => {

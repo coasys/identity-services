@@ -678,19 +678,57 @@ describe('the restore page', () => {
       expect(document.activeElement).toBe(r.inputs()[1]);
     });
 
-    it('do not make a new word of the letters a person types after theirs was taken', async () => {
+    it('drop what is typed right after a word was taken at four letters, also a typo', async () => {
       const r = await page();
-      r.type(0, 'aban');
-      for (const letters of ['d', 'do', 'don']) r.type(1, letters);
+      r.type(0, 'cabi');
+      r.type(1, 'm');
+      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
       expect(r.inputs()[1].hasAttribute('aria-invalid')).toBe(false);
-      press(r.inputs()[1], ' ');
-      expect(r.held().slice(0, 2)).toEqual(['abandon', '']);
-      // A word that begins the same way goes on past them.
-      r.type(0, 'umbr');
-      for (const letters of ['e', 'el', 'ell', 'ella']) r.type(1, letters);
-      expect(r.held()[1]).toBe('ella');
-      r.type(1, 'elbo');
-      expect(r.held()[1]).toBe('elbow');
+      expect(r.root.querySelector('.suggest button')).toBeNull();
+      // Letters that do start a word are dropped all the same.
+      for (const letter of 'zoo') r.type(1, letter);
+      expect(r.held()[1]).toBe('');
+    });
+
+    it.each([
+      ['a space', (input: HTMLInputElement) => press(input, ' ')],
+      ['the key for next', (input: HTMLInputElement) => press(input, 'Enter')],
+      ['a tap on the field', (input: HTMLInputElement) => input.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
+    ])('start the next word after %s', async (_, end) => {
+      const r = await page();
+      r.type(0, 'cabi');
+      r.type(1, 'n');
+      end(r.inputs()[1]);
+      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
+      expect(document.activeElement).toBe(r.inputs()[1]);
+      r.type(1, 'zo');
+      expect(r.held()[1]).toBe('zo');
+    });
+
+    it('start the next word after a space that a keyboard puts in the field', async () => {
+      const r = await page();
+      r.type(0, 'cabi');
+      r.type(1, 'n ');
+      r.type(1, 'zo');
+      expect(r.held().slice(0, 2)).toEqual(['cabin', 'zo']);
+    });
+
+    it('start the next word after a pause of 0.8 s, counted from the last letter', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const r = await page();
+        r.type(0, 'aban');
+        for (const letter of 'don') {
+          vi.advanceTimersByTime(700);
+          r.type(1, letter);
+        }
+        expect(r.held()[1]).toBe('');
+        vi.advanceTimersByTime(800);
+        r.type(1, 'z');
+        expect(r.held()[1]).toBe('z');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('mark a word that the list lacks at once, say which one was meant, and send nothing', async () => {
@@ -778,7 +816,7 @@ describe('the restore page', () => {
       const r = await tried({ server }, masterWords(new Uint8Array(16).fill(77)));
       await r.page.sees(first);
       expect(r.page.text()).toContain(then);
-      expect(r.page.text()).toContain('Your phrase isn’t wrong.');
+      expect(r.page.text()).toContain('Your phrase looks right.');
       expect(r.page.text()).toContain(code);
       expect(r.fresh.saved()).toBeUndefined();
       expect(stored(r)).toBe(12);

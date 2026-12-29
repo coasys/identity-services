@@ -17,6 +17,8 @@ export interface WordFields {
 const COUNT = 12;
 /** So many letters name one word of the list. */
 const ENOUGH = 4;
+/** After a word was taken at those letters, typing that stops this long has ended it. */
+const PAUSE_MS = 800;
 
 const lettersIn = (text: string): string[] => text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
 const isWord = (text: string): boolean => wordList().includes(text);
@@ -52,11 +54,12 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
 
   const inputs: HTMLInputElement[] = [];
   /**
-   * The letters of a word that was taken at four which its writer may still be typing, and the field the focus went to.
-   * What that field holds is not the start of a new word while it is the start of these.
+   * Set when a word was taken at four letters: its writer may still be typing it, typos and all, into the field the
+   * focus went to. What arrives there belongs to that word and is dropped, until a space, the key for next, a tap on a
+   * field or a pause.
    */
-  let rest: { at: number; letters: string } | undefined;
-  const echoes = (at: number, text: string) => rest?.at === at && rest.letters.startsWith(text);
+  let tail: { at: number; until: number } | undefined;
+  const trailing = (at: number): boolean => tail?.at === at && Date.now() < tail.until;
 
   const update = (): void => {
     const known = inputs.filter((input) => isWord(input.value)).length;
@@ -90,11 +93,11 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
   const offer = (at: number): void => {
     const text = inputs[at].value;
     let found = startingWith(text);
-    const wrong = text !== '' && !found.length && !echoes(at, text);
+    const wrong = text !== '' && !found.length;
     mark(at, wrong);
     const near = wrong ? closest(text) : undefined;
     if (near) found = [near];
-    if (!text || echoes(at, text) || (!found.length && !wrong)) return hide();
+    if (!text || (!found.length && !wrong)) return hide();
     hint.textContent = wrong ? (near ? 'Not in the list. Did you mean' : 'Not in the list') : '';
     hint.hidden = !wrong;
     offered.replaceChildren(...found.map((word) => button(word, () => take(at, word))));
@@ -104,8 +107,8 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
     place(inputs[at]);
   };
 
-  /** Puts `word` in field `at` and goes to the next empty one. `letters`: what is left of a word taken early. */
-  const take = (at: number, word: string, letters = ''): void => {
+  /** Puts `word` in field `at` and goes to the next empty one. `early`: the word may still be being typed. */
+  const take = (at: number, word: string, early = false): void => {
     inputs[at].value = word;
     mark(at, false);
     hide();
@@ -113,14 +116,14 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
     onChange();
     const order = inputs.map((_, i) => (at + 1 + i) % COUNT);
     const next = order.find((i) => !inputs[i].value);
-    rest = next === undefined || !letters ? undefined : { at: next, letters };
+    tail = next !== undefined && early ? { at: next, until: Date.now() + PAUSE_MS } : undefined;
     if (next === undefined) complete.focus();
     else inputs[next].focus();
   };
 
   /** Several words at once: a paste into any field. Twelve start at the first. */
   const spread = (at: number, tokens: string[]): void => {
-    rest = undefined;
+    tail = undefined;
     if (tokens.length > COUNT) {
       inputs[at].value = '';
       update();
@@ -142,6 +145,13 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
   const typed = (at: number, event: Event): void => {
     const input = inputs[at];
     const raw = input.value;
+    // Letters of the word just taken. A paste or a deletion is something else.
+    if (trailing(at) && !/^(delete|insertFrom)/.test((event as InputEvent).inputType ?? '')) {
+      input.value = '';
+      tail = /\s/.test(raw) ? undefined : { at, until: Date.now() + PAUSE_MS };
+      return;
+    }
+    tail = undefined;
     const tokens = lettersIn(raw);
     if (tokens.length > 1) return spread(at, tokens);
     const text = tokens[0] ?? '';
@@ -150,19 +160,13 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
     onChange();
     update();
     if (ended) {
-      if (echoes(at, text)) {
-        input.value = '';
-        update();
-        return hide();
-      }
       const [first] = startingWith(text, 1);
       return first ? take(at, first) : offer(at);
     }
     // Somebody who deletes is mending: the field must not fill itself again under their thumb.
     const deleting = (event as InputEvent).inputType?.startsWith('delete');
     const found = startingWith(text, 2);
-    if (!deleting && text.length >= ENOUGH && found.length === 1 && !echoes(at, text))
-      return take(at, found[0], found[0].slice(text.length));
+    if (!deleting && text.length >= ENOUGH && found.length === 1) return take(at, found[0], true);
     offer(at);
   };
 
@@ -170,8 +174,7 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
   const leave = (at: number): void => {
     const input = inputs[at];
     const text = input.value;
-    if (text && echoes(at, text)) input.value = '';
-    else if (text) {
+    if (text) {
       input.value = whole(text);
       mark(at, !isWord(input.value));
     }
@@ -181,8 +184,7 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
   const enter = (at: number): void => {
     const input = inputs[at];
     const [first] = startingWith(input.value, 1);
-    if (echoes(at, input.value) && input.value) input.value = '';
-    else if (first && first !== input.value) take(at, first);
+    if (first && first !== input.value) take(at, first);
     else if (input.value && !first) offer(at);
     else if (inputs.every((each) => isWord(each.value))) onSend();
     else if (input.value) take(at, input.value);
@@ -216,13 +218,18 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
     input.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
+      // The key that ends a word taken early does nothing more.
+      const ending = trailing(i);
+      tail = undefined;
+      if (ending) return;
       if (event.key === 'Enter') return enter(i);
       const [first] = startingWith(input.value, 1);
-      if (echoes(i, input.value)) input.value = '';
-      else if (first) take(i, first);
+      if (first) take(i, first);
     });
+    // Somebody who taps a field means what they type next.
+    input.addEventListener('pointerdown', () => (tail = undefined));
     input.addEventListener('focus', () => {
-      if (rest && rest.at !== i) rest = undefined;
+      if (tail && tail.at !== i) tail = undefined;
       // What is typed in a filled field takes the place of the word there.
       if (input.value) input.select();
       offer(i);
@@ -263,7 +270,7 @@ export function wordFields({ onChange, onSend }: { onChange: () => void; onSend:
     element,
     words: () => inputs.map((input) => input.value),
     clear: () => {
-      rest = undefined;
+      tail = undefined;
       for (const [i, input] of inputs.entries()) {
         input.value = '';
         mark(i, false);
