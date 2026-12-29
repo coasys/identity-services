@@ -10,7 +10,7 @@ const LINES = [
 ];
 
 /** Phone routes that make or use a key. The visitor home is not one of them. */
-const PHONE_ROUTES = ['/create', '/restore', '/d', '/connect', '/me'];
+const PHONE_ROUTES = ['/create', '/restore', '/d', '/connect', '/me', '/invite'];
 
 export interface OldWebView {
   title: string;

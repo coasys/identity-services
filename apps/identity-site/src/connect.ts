@@ -9,6 +9,8 @@ import { type LoginAsk, requestFromQuery, startFrame } from './frame';
 import { holds } from './holder';
 import { hostUrl } from './hostUrl';
 import { linkedHosts, PhoneHosts, within } from './hosts';
+import { INVITE_ROUTE, inviteLink } from './inviteLink';
+import { watchKeys } from './keyWatch';
 import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
 import { createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
@@ -92,6 +94,11 @@ const deps = {
   onboard: async (app: RegisteredApp, again?: boolean) => {
     await onboard(app, again);
     await followRemoval(removed);
+  },
+  phone: {
+    link: (host: string) => inviteLink(`${window.location.origin}${INVITE_ROUTE}`, { host }),
+    // The browser's own link says whose log it is.
+    watch: () => watchKeys({ store, scid: async () => (await indexedDbBrowserKeyVault.load())?.scid }),
   },
   lastHost: lastHost(window.localStorage),
   approved: approvedHosts(window.localStorage),

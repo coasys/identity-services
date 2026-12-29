@@ -26,8 +26,8 @@ export const ENDED = {
  * `client: web` statement the master key would (`statementBytes` gives no bytes for a native one). The key
  * log is read before every signature, so a removed browser stops here and not only at the host.
  *
- * It cannot add a host: that takes the master key, so a host that does not know the person sends them to
- * the phone.
+ * It cannot add a host: that takes the master key. A host that does not know the person is `host-unknown`, and the
+ * window then shows the phone the way to it (`phone` in `frame.ts`).
  */
 export function browserSigner(deps: BrowserSignerDeps): WebSigner {
   async function linkedOrThrow(): Promise<LinkedKey> {
@@ -53,10 +53,7 @@ export function browserSigner(deps: BrowserSignerDeps): WebSigner {
         );
       } catch (failure) {
         if (!isNotKnown(failure)) throw failure;
-        throw new Refused(
-          'host-unknown',
-          'This host doesn’t know you yet. Sign in to it once on your phone, then try again here.',
-        );
+        throw new Refused('host-unknown', 'This host doesn’t know you yet. Add it on your phone.');
       }
     },
     async renew(ask) {

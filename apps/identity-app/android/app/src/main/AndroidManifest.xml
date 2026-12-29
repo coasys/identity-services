@@ -24,8 +24,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Dev App Link: https://dev.coasys.id/d and /d/. /o is a coasys:// link, not this app. -->
-            <!-- Two filters so scheme, host and path stay one specification each. -->
+            <!-- Dev App Links: https://dev.coasys.id/d, /d/, /invite and /invite/. /o is a coasys:// link, not this app. -->
+            <!-- One filter each, so scheme, host and path stay one specification. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -37,6 +37,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="dev.coasys.id" android:pathPrefix="/d/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dev.coasys.id" android:path="/invite" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dev.coasys.id" android:pathPrefix="/invite/" />
             </intent-filter>
 
         </activity>
