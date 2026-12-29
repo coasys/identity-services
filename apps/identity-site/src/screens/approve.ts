@@ -20,6 +20,7 @@ import {
   type Stage,
   status,
 } from '../look/parts';
+import { INVITE_ROUTE, inviteLink, ownInvite } from '../inviteLink';
 import type { MasterVault } from '../masterVault';
 import { type PhoneRecord, shownName } from '../record';
 import type { StoreClient } from '../store';
@@ -34,6 +35,10 @@ export interface ApprovePageDeps {
   opened?: string;
   /** The camera; the default is the real one. */
   scan?: typeof scanCamera;
+  /** The origin of this site, whose links a scanned code may name. */
+  site: string;
+  /** Opens another page of the site. */
+  go?: (path: string) => void;
 }
 
 /** What the person must know before a browser gets anything. The same words for both ways of scanning. */
@@ -69,6 +74,9 @@ const why = (failure: unknown): string => {
  *
  * A browser's code goes on from there. An app's code takes a step of its own first (`askApp`), because an app acts
  * as the person everywhere. An app shows its code bare and never as a link, so nobody can send one to be opened.
+ *
+ * The camera also takes the code of a host (`/invite` of this site): that page asks about the host, and this one only
+ * goes there.
  */
 export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
   const { stage, vault, store, record } = deps;
@@ -133,6 +141,12 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     try {
       stop = await (deps.scan ?? scanCamera)(video, (text) => {
         if (left) return;
+        const invite = ownInvite(text, deps.site);
+        if (invite) {
+          leave();
+          stage.wait('One moment');
+          return (deps.go ?? ((path) => window.location.assign(path)))(inviteLink(INVITE_ROUTE, invite));
+        }
         if (!isDeviceLink(text)) {
           hint.textContent = 'That isn’t a Coasys link code.';
           return;

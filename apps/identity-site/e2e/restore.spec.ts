@@ -37,7 +37,8 @@ test.beforeEach(async ({ browser }) => {
     asked.push(route.request().url());
     if (answer === 'down') return route.abort('connectionfailed');
     const headers = { 'access-control-allow-origin': SITE };
-    return route.fulfill({ status: answer === 'error' ? 503 : 404, headers, contentType: 'application/json', body: '{}' });
+    const body = JSON.stringify(answer === 'error' ? {} : { error: 'not-found' });
+    return route.fulfill({ status: answer === 'error' ? 503 : 404, headers, contentType: 'application/json', body });
   });
   phone.on('console', (message) => said.push(message.text()));
 });

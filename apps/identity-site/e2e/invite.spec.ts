@@ -52,6 +52,14 @@ test('a link that names no host says so', async ({ page }) => {
   await shot(page, '42-invite-no-host');
 });
 
+test('a second link in the same tab is read like the first', async ({ page }) => {
+  await page.goto(`${SITE}/invite#secret=only`);
+  await expect(page.getByRole('heading', { name: 'This link doesn’t work' })).toBeVisible();
+  await page.evaluate(() => (window.location.hash = '#host=garden.example'));
+  await expect(page.getByRole('heading', { name: 'Open this on your phone' })).toBeVisible();
+  expect(page.url()).toBe(`${SITE}/invite/`);
+});
+
 test('every spelling of /invite is a page of its own, with no referrer and nothing stored', async ({ request }) => {
   for (const path of ['/invite', '/invite/', '/invite/index.html']) {
     const response = await request.get(`${SITE}${path}`);

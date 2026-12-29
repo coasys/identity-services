@@ -33,6 +33,7 @@ export const RULES = [
   { name: 'seed phrase', re: /\bseed phrase\b/i, fix: 'recovery phrase' },
   { name: 'rotate', re: /\brotat(?:e|es|ed|ing)\b/i, fix: 'replace' },
   { name: '12 words', re: /\b12 words\b/i, fix: 'recovery phrase', allow: 'instruction' },
+  { name: 'Coasys for the server', re: /\bCoasys can[’']t find\b|\bisn[’']t on Coasys\b/i, fix: 'the <server> server' },
   { name: '— (em dash)', re: /—/, fix: 'a full stop' },
 ];
 

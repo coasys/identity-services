@@ -15,7 +15,7 @@ import { idGroups } from './look/parts.ts';
 import { runApprovePage } from './screens/approve.ts';
 import { Screen } from './screens/connect.ts';
 import { runLinkPage } from './screens/link.ts';
-import { runMePage } from './screens/me.ts';
+import { type MePageDeps, runMePage } from './screens/me.ts';
 import type { Executor } from './session.ts';
 
 const ORIGIN = 'https://coasys.test';
@@ -51,6 +51,7 @@ async function world() {
   const kept = memoryBrowserKeyVault();
   const codes: string[] = [];
   const clock = { offset: 0 };
+  const go = vi.fn();
 
   const computer = async () => {
     const root = document.createElement('div');
@@ -93,6 +94,8 @@ async function world() {
       record: phone.record,
       opened,
       scan,
+      site: ORIGIN,
+      go,
     });
     return { root, ...person(root) };
   };
@@ -107,7 +110,7 @@ async function world() {
     await vi.waitFor(() => expect(pc.root.querySelector('.match')).not.toBeNull());
     return { pc, mobile, code: pc.root.querySelector('.match')!.textContent };
   };
-  return { net, phone, kept, codes, clock, computer, phonePage, toCode };
+  return { net, phone, kept, codes, clock, go, computer, phonePage, toCode };
 }
 
 describe('linking a browser', () => {
@@ -364,6 +367,42 @@ describe('the phone page', () => {
     expect(isDeviceLink('https://example.org')).toBe(false);
   });
 
+  it('takes the code of a host to its own page for one, and sends nothing before', async () => {
+    const w = await world();
+    const stop = vi.fn();
+    const mobile = await w.phonePage(undefined, async (_video, onText) => {
+      onText(`${ORIGIN}/invite#host=https%3A%2F%2Fgarden.example&secret=s3cret&name=Friend`);
+      return stop;
+    });
+    const before = w.net.calls.length;
+    await mobile.press('Scan the code');
+    await vi.waitFor(() => expect(w.go).toHaveBeenCalledOnce());
+    // Made again from what was read, on the page this app has: nothing else of the code gets there.
+    expect(w.go).toHaveBeenCalledWith('/invite#host=https%3A%2F%2Fgarden.example&secret=s3cret');
+    expect(stop).toHaveBeenCalled();
+    expect(w.net.calls).toHaveLength(before);
+  });
+
+  it.each([
+    ['another site', 'https://coasys.example/invite#host=garden.example'],
+    ['a name that only begins like the site', `${ORIGIN}.evil.example/invite#host=garden.example`],
+    ['the site as a user name', 'https://coasys.test@evil.example/invite#host=garden.example'],
+    ['no TLS', 'http://coasys.test/invite#host=garden.example'],
+    ['another page of the site', `${ORIGIN}/restore#host=garden.example`],
+    ['a page below it', `${ORIGIN}/invite/x#host=garden.example`],
+    ['no host', `${ORIGIN}/invite#secret=s`],
+    ['a script', 'javascript:alert(1)//invite#host=garden.example'],
+  ])('opens no page for a code of %s', async (_, text) => {
+    const w = await world();
+    const mobile = await w.phonePage(undefined, async (_video, onText) => {
+      onText(text);
+      return () => undefined;
+    });
+    await mobile.press('Scan the code');
+    await mobile.sees('That isn’t a Coasys link code.');
+    expect(w.go).not.toHaveBeenCalled();
+  });
+
   it('keeps scanning past another QR code, and stops the camera on Cancel', async () => {
     const w = await world();
     const stop = vi.fn();
@@ -398,6 +437,7 @@ describe('the phone page', () => {
       store: w.net.store,
       record: w.phone.record,
       opened: 'x',
+      site: ORIGIN,
     });
     expect(root.textContent).toContain('No ID on this phone');
     expect(w.net.calls).toEqual([]);
@@ -468,6 +508,58 @@ describe('a person’s own page', () => {
     await list.sees('Firefox on Linux');
   });
 
+  describe('Add a host', () => {
+    async function addHost(over: Partial<MePageDeps> = {}) {
+      const w = await world();
+      const root = document.createElement('div');
+      const go = vi.fn();
+      await runMePage({ ...mePage(w.net, w.phone, new Stage(root)), site: ORIGIN, go, ...over });
+      const page = { root, ...person(root) };
+      await page.press('Add a host');
+      return { page, go };
+    }
+
+    it.each([
+      ['garden.example', '/invite#host=https%3A%2F%2Fgarden.example'],
+      [' https://garden.example:8443/x?y ', '/invite#host=https%3A%2F%2Fgarden.example%3A8443'],
+      [`${ORIGIN}/invite#host=garden.example&secret=s3cret`, '/invite#host=https%3A%2F%2Fgarden.example&secret=s3cret'],
+    ])('takes %s to the page that asks about the host', async (typed, path) => {
+      const { page, go } = await addHost();
+      page.type(typed);
+      await page.press('Continue');
+      expect(go).toHaveBeenCalledExactlyOnceWith(path);
+    });
+
+    it('says what an address looks like, goes nowhere without one, and keeps what was typed', async () => {
+      const { page, go } = await addHost();
+      page.type('http://garden.example');
+      await page.press('Continue');
+      expect(page.text()).toContain('Enter a host address, like host.example.');
+      expect(page.root.querySelector('input')!.value).toBe('http://garden.example');
+      expect(go).not.toHaveBeenCalled();
+      await page.press('Back');
+      await page.sees('Your devices');
+    });
+
+    it('names an example only where the build has one, and fills it in only on a press', async () => {
+      const without = await addHost();
+      expect([...without.page.root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Continue', 'Back']);
+      const { page, go } = await addHost({ exampleHost: 'dev.host.example' });
+      expect(page.root.querySelector('input')!.value).toBe('');
+      await page.press('Use dev.host.example');
+      expect(page.root.querySelector('input')!.value).toBe('dev.host.example');
+      expect(go).not.toHaveBeenCalled();
+    });
+
+    it('is not on a linked computer, which can add none', async () => {
+      const w = await linkedWorld();
+      const root = document.createElement('div');
+      await runMePage({ ...mePage(w.net, w.phone, new Stage(root)), vault: memoryMasterVault().vault, linked: w.kept.vault });
+      expect(root.textContent).toContain('To add or remove a device, use your phone.');
+      expect([...root.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Add a host');
+    });
+  });
+
   it('unlinks on the computer itself', async () => {
     const w = await linkedWorld();
     const pc = await w.computer();
@@ -531,7 +623,7 @@ describe('a person’s own page', () => {
       const w = await linkedWorld();
       const executor = host('login refused: not-known');
       const signer = browserSigner({ vault: w.kept.vault, store: w.net.store, executor: () => executor });
-      await expect(signer.login(ask())).rejects.toThrow('Sign in to it once on your phone');
+      await expect(signer.login(ask())).rejects.toMatchObject({ code: 'host-unknown' });
       expect(executor.hostJoin).not.toHaveBeenCalled();
     });
 

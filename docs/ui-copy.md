@@ -31,6 +31,7 @@ How the words on the identity site (`apps/identity-site`) are written: every tit
 | **Host**                                                                                                                                                                         | node                                                          |
 | **Do everything in your name** / **Sign in as you**                                                                                                                              | "act as you", "counts as you"                                 |
 | **Your devices**                                                                                                                                                                 | "counts as you", "your keys"                                  |
+| **The development / staging / live server** where an ID is kept ("This ID isn’t on the development server", "No ID on the live server uses this recovery phrase")                 | "Coasys can’t find", "isn’t on Coasys"                        |
 
 ## Before and after
 

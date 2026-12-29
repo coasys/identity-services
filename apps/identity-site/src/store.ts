@@ -33,10 +33,13 @@ export class StoreRefused extends Error {
   }
 }
 
-/** The store has no key log for the identity: a dev store that was reset. */
+/** What a screen says when the store has no log for the ID (the words of the unknown-ID screen, `remove.ts`). */
+export const UNKNOWN_ID_TEXT = 'This ID isn’t on the server.';
+
+/** The store has no key log for the identity: a dev store that was reset. Its text is the one a screen shows for it. */
 export class UnknownId extends Error {
   constructor() {
-    super('Coasys can’t find this ID.');
+    super(UNKNOWN_ID_TEXT);
     this.name = 'UnknownId';
   }
 }

@@ -21,6 +21,7 @@ const BAD = [
   ["paragraph('Write down the seed phrase.')", 'seed phrase', 'recovery phrase'],
   ["paragraph('Rotate your master key.')", 'rotate', 'replace'],
   ["paragraph('Your 12 words are secret.')", '12 words', 'recovery phrase'],
+  ["paragraph('It’s still on this device, but Coasys can’t find it.')", 'coasys can’t find', 'the <server> server'],
   ["paragraph('Done — now sign in.')", '—', 'full stop'],
 ];
 

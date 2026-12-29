@@ -10,6 +10,8 @@ import { runApprovePage } from './screens/approve';
 import { arrive } from './screens/arrive';
 import { resumeChange } from './screens/resume';
 
+declare const __ENDPOINTS__: { site: string };
+
 const stage = Stage.ofPage();
 // The phone's own camera opens the QR code here, with the device string in the fragment. It is taken out of
 // the address first, so a reload or the history does not start the same link again.
@@ -32,4 +34,4 @@ if (!(await vault.load()) && offersIdentityPages()) {
   });
 }
 await followRemoval();
-void runApprovePage({ stage, vault, store, record, opened });
+void runApprovePage({ stage, vault, store, record, opened, site: __ENDPOINTS__.site });
