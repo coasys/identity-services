@@ -62,12 +62,12 @@ type Route = 'locked' | 'wasm' | 'join' | 'connect' | 'asset';
 
 function rule(path: string, e: SiteEndpoints, route: Route): Rule {
   const local = e.env === 'e2e';
-  // Loopback sources stay on `/connect`. `/invite` dials any https or wss host, and no address on this computer.
+  // Loopback sources stay on `/connect`. `/invite` dials any https or wss host, and an address on this computer only in a local test.
   const connect =
     route === 'connect'
       ? ["'self'", e.store, e.identityServices, 'https:', 'wss:', ...e.connectExtra]
       : route === 'join'
-        ? ["'self'", e.store, e.identityServices, 'https:', 'wss:']
+        ? ["'self'", e.store, e.identityServices, 'https:', 'wss:', ...(local ? e.connectExtra : [])]
         : ["'self'", e.store, e.identityServices];
   const wasm = route === 'connect' || route === 'join' || route === 'wasm';
   const csp = [

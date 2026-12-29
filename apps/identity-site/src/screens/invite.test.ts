@@ -134,15 +134,28 @@ describe('the invite page', () => {
     expect(w.join).not.toHaveBeenCalled();
   });
 
-  it('says that a host of the person’s list is one of their devices, with no second try and no step to add it', async () => {
+  it('says that a host of the person’s list is one of their devices, and dials nothing', async () => {
     const w = await open('phone', { listed: async () => true });
     expect(w.page.text()).toContain('This host is already one of your devices.');
     expect(w.root.querySelector('.address')!.textContent).toBe('garden.example');
-    expect(links(w.root)).toEqual([['Back to Coasys', 'https://coasys.app']]);
-    expect(w.root.querySelector('button')).toBeNull();
-    expect(w.page.text()).not.toContain('Try again');
+    expect(links(w.root)).toEqual([
+      ['My ID', '/me'],
+      ['Back to Coasys', 'https://coasys.app'],
+    ]);
     expect(w.hostInfo).not.toHaveBeenCalled();
     expect(w.join).not.toHaveBeenCalled();
+  });
+
+  it('adds a host of the list again when it lost the person, with the step for a new host', async () => {
+    const w = await open('phone', { listed: async () => true });
+    expect(w.page.text()).toContain('Does it say that it doesn’t know you?');
+    await w.page.press('Add it again');
+    await w.page.sees('Add a new host?');
+    expect(w.join).not.toHaveBeenCalled();
+    w.tick();
+    await w.page.press('Add this host');
+    await w.page.sees('Host added');
+    expect(w.garden.keys).toHaveLength(1);
   });
 
   it('offers a second try when a host not in the list still has an earlier entry for the person', async () => {
@@ -223,8 +236,12 @@ describe('the invite page', () => {
     await w.page.sees('Host added');
     expect(w.garden.secrets).toEqual(['s3cret']);
     expect(w.garden.keys).toHaveLength(1);
-    expect(links(w.root)).toEqual([['Back to Coasys', 'https://coasys.app']]);
+    expect(links(w.root)).toEqual([
+      ['My ID', '/me'],
+      ['Back to Coasys', 'https://coasys.app'],
+    ]);
     expect(w.page.text()).toContain('It is now one of your devices.');
+    expect(w.page.text()).toContain('it continues there by itself');
     expect((await w.hosts.list({})).options.map((option) => option.url)).toEqual([HOST]);
   });
 
@@ -331,7 +348,7 @@ describe('the invite page', () => {
     w.tick();
     await w.page.press('Add this host');
     await w.page.sees('Host added');
-    expect(w.root.querySelector('a')).toBeNull();
+    expect(links(w.root)).toEqual([['My ID', '/me']]);
   });
 });
 

@@ -10,6 +10,7 @@ import {
 
 import { type HostList, shownAddress } from './hosts';
 import { hostUrl } from './hostUrl';
+import type { KeyWatch } from './keyWatch';
 import type { RegisteredApp, Registry } from './registry';
 import { type DeniedCode, Refused, type SiteRequest } from './request';
 import type { Screen } from './screens/connect';
@@ -109,6 +110,11 @@ export interface FrameDeps {
    * step goes on as if the host takes people. Never throws.
    */
   signup?: (host: string) => Promise<SignupPolicy | undefined>;
+  /**
+   * How the person adds a host with their phone while this window waits: `link` is what the phone opens for it, and
+   * `watch` sees the new key in their log. Absent: a host that does not know them ends the request (`host-unknown`).
+   */
+  phone?: { link(host: string): string; watch(): KeyWatch };
   /** The host to fill in where the person types an address. */
   lastHost?: string;
   /** The hosts this browser approved for an app, with the capabilities signed for: `has` is for renewals, `allows` for a sign-in without the picker. */
@@ -123,7 +129,12 @@ export interface FrameDeps {
    */
   visible?: (() => Promise<boolean>) | null;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
+
+/** How long a host that the phone has just added may still say that it does not know the person: it finishes the join. */
+const SETTLE_MS = 30_000;
+const SETTLE_EVERY_MS = 1500;
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 /** A name of a domain, a pointer or an action: an identifier or an address, with no room for a sentence. */
@@ -205,6 +216,7 @@ function namedHost(host: string | undefined): string | undefined {
 export function startFrame(deps: FrameDeps): () => void {
   const { screen } = deps;
   const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const visible = deps.visible === undefined ? pageVisibility() : deps.visible;
 
   const post = (origin: string, message: ConnectAnswer | ConnectRenewed | ConnectDenied) =>
@@ -238,6 +250,22 @@ export function startFrame(deps: FrameDeps): () => void {
     if (!deps.signup) return undefined;
     screen.message('One moment', 'Checking the host…');
     return deps.signup(host);
+  }
+
+  /**
+   * The person adds the host on their phone, which holds the master key. This window shows the phone what to open, and
+   * waits. `added`: their log has a new key. `check`: they say so. `back`: they pick another host.
+   */
+  async function onPhone(host: string, watch: KeyWatch): Promise<'added' | 'check' | 'back'> {
+    const stop = new AbortController();
+    try {
+      return await Promise.race([
+        watch.next(stop.signal).then(() => 'added' as const),
+        screen.addOnPhone(shownAddress(host), deps.phone!.link(host)),
+      ]);
+    } finally {
+      stop.abort();
+    }
   }
 
   /**
@@ -277,6 +305,8 @@ export function startFrame(deps: FrameDeps): () => void {
         }
         mayAdd = true;
       }
+      let watch: KeyWatch | undefined;
+      let settledAt = 0;
       for (;;) {
         // The host may take its time, and the buttons of the screen before have done their work.
         screen.message('One moment', `Signing in at ${shownAddress(host)}…`);
@@ -288,8 +318,18 @@ export function startFrame(deps: FrameDeps): () => void {
           // A silent try that fails (the host lost the key, or is offline): the person picks, and the app would name the same host at the next try.
           if (approved && !(failure instanceof NeedsLink)) {
             approved = false;
-            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}. Try again.`;
+            if (!(failure instanceof HostIsNew || isUnknown(failure))) note = `Couldn’t sign in at ${shownAddress(host)}. Try again.`;
             break;
+          }
+          if (isUnknown(failure) && deps.phone) {
+            if (now() < settledAt) {
+              await sleep(SETTLE_EVERY_MS);
+              continue;
+            }
+            const next = await onPhone(host, (watch ??= deps.phone.watch()));
+            if (next === 'back') break;
+            if (next === 'added') settledAt = now() + SETTLE_MS;
+            continue;
           }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
@@ -412,6 +452,9 @@ function callbackOf(app: RegisteredApp, asked: URL): URL {
   const page = asked.origin + asked.pathname;
   return new URL(app.callbacks.find((callback) => callback === page) ?? app.callbacks[0]);
 }
+
+/** A linked browser asked a host that does not know the person. Only the phone can change that. */
+const isUnknown = (failure: unknown): boolean => failure instanceof Refused && failure.code === 'host-unknown';
 
 const codeOf = (failure: unknown): DeniedCode =>
   failure instanceof Refused ? failure.code : failure instanceof NeedsLink ? 'no-identity' : 'failed';
