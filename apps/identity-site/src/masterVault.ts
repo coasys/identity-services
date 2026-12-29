@@ -3,7 +3,7 @@ import {
   forgetReplacedSlot,
   forgetSlot,
   fromBase64,
-  markSecret,
+  verifyNativeCopy,
   readNativeWrap,
   stashMaster,
   toBase64,
@@ -112,25 +112,17 @@ const nextRaw = () => read<SealedNext>(NEXT);
 
 /**
  * An IndexedDB record that still holds a WebCrypto wrap key is sealed again under the native key.
- * The native copy is opened and its signature of a fixed message is compared with the WebCrypto copy.
+ * The native copy is opened and checked against the original public key with a fresh challenge.
  * Only then does the IndexedDB record lose `wrapKey`. A throw at any step leaves the WebCrypto copy.
  */
 async function moveOne(slotName: string, sealed: SealedMaster, plugin: NativeWrap): Promise<void> {
   if (!sealed.wrapKey) return;
   const secret = await decryptWeb(sealed);
   try {
-    const webMark = await markSecret(secret);
     const plain = toBase64(secret);
     const sealedBytes = await plugin.seal({ slot: sealed.scid, plain });
     const opened = await plugin.open({ slot: sealed.scid, iv: sealedBytes.iv, data: sealedBytes.data });
-    const again = fromBase64(opened.plain);
-    let nativeMark = '';
-    try {
-      nativeMark = await markSecret(again);
-    } finally {
-      again.fill(0);
-    }
-    if (nativeMark !== webMark) throw new Error(UNREADABLE);
+    await verifyNativeCopy(secret, opened.plain);
     const nextRecord: SealedMaster = {
       scid: sealed.scid,
       index: sealed.index,
@@ -459,15 +451,9 @@ async function seal(scid: string, master: MasterKey, createdAt: number): Promise
       return { scid, index: master.index, wrapKey, wrapped: { iv, data }, createdAt };
     }
     const plain = toBase64(master.secret);
-    const webMark = await markSecret(master.secret);
     const sealedBytes = await plugin.seal({ slot: scid, plain });
     const opened = await plugin.open({ slot: scid, iv: sealedBytes.iv, data: sealedBytes.data });
-    const again = fromBase64(opened.plain);
-    try {
-      if ((await markSecret(again)) !== webMark) throw new Error(UNREADABLE);
-    } finally {
-      again.fill(0);
-    }
+    await verifyNativeCopy(master.secret, opened.plain);
     return {
       scid,
       index: master.index,

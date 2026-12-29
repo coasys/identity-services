@@ -37,7 +37,7 @@ Phase 1 does not ask for a biometric. On Android 15 (API 35) and newer the key i
 
 ### Migration
 
-A start that finds a wrap key only in IndexedDB seals that secret with the native key, opens it, and compares an Ed25519 signature of the fixed message `coasys-id-native-wrap`. The IndexedDB wrap key is deleted only after that compare. A throw at any step leaves the IndexedDB copy. The unit tests cover a plugin that throws on seal, on open, and on a mismatched plain.
+A start that finds a wrap key only in IndexedDB seals that secret with the native key, opens it, and signs a fresh challenge with the opened key and verifies it against the public key derived from the original secret. The IndexedDB wrap key is deleted only after verification. A throw at any step leaves the IndexedDB copy. The unit tests cover a plugin that throws on seal, on open, and on a mismatched plain.
 
 On this emulator the compare cannot run. See the table below. The wrap key then stays in IndexedDB. The next start tries again.
 
@@ -54,7 +54,7 @@ These sentences are the threat this storage answers, and the limits it does not 
 - Uninstall removes the same data. The 12 words are the way back.
 - A person with root, or a script that runs in this page, can use the key while the page has it open. Native storage does not stop that.
 - The open secret exists as bytes in JavaScript for the length of `withMaster`. The same is true of the web path today.
-- This build must not promise "your master key lives in this app" as survival across a data clear. The native plugin is in the APK. On WebView 124 the master wrap key does not leave IndexedDB, because the compare needs Ed25519.
+- This build must not promise "your master key lives in this app" as survival across a data clear. The native plugin is in the APK. On WebView 124 migration needs Ed25519 support that this version lacks.
 
 When the native key cannot be opened, the page says: `The key on this phone cannot be opened. Restore your ID with your recovery phrase.`
 
@@ -71,7 +71,7 @@ AVD `coasys361`, image `system-images;android-36.1;google_apis;x86_64` (revision
 | IndexedDB across process death | A marker in database `coasys-probe` survived force-stop and a new start. |
 | Native seal across process death | `available` returned `{kind:'keystore'}`. `seal` then `open` of a probe string (not a master key) matched. After force-stop, `unstash` and `open` of that probe still matched. The sealed file was in `no_backup`. |
 | `pm clear org.coasys.id.dev` | The app starts. The visitor home is shown. `no_backup` is empty. `unstash` of the probe slot returns `{}`. On WebView 124, `/create`, `/restore`, `/d`, `/connect` and `/me` show "Update Android System WebView" and load no site script. |
-| Move of a real wrap key | Not completed on this WebView. `markSecret` imports an Ed25519 key and throws. `adoptNative` then keeps the IndexedDB wrap key. |
+| Move of a real wrap key | Not completed on this WebView. The tested revision failed during Ed25519 import. `adoptNative` then keeps the IndexedDB wrap key. |
 | Camera on `/d` | The manifest has `CAMERA`. The system dialog asks to allow pictures and video. "While using the app" grants it. `getUserMedia` returns a live track. The frame was 960×1280 (`readyState` 4). The emulator flag `-camera-back virtualscene` painted its room into the page. The deep-link screen has no `video` element. |
 | Clipboard | `navigator.clipboard.writeText` and `readText` throw `NotAllowedError` (permission denied) with no user gesture. This app adds no clipboard plugin. |
 | Deep link fragment | A cold `VIEW` of `https://dev.coasys.id/d#coasys:device:1:fake-device-string` keeps the fragment. The approve page reads `window.location.href`, then `replaceState` removes the hash. The page shows "Is the computer in front of you?" with Yes and Stop. No camera is open yet. |

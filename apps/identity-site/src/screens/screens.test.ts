@@ -402,6 +402,17 @@ describe('the restore page', () => {
     expect((await fresh.record.sync()).hosts.map((h) => h.name)).toEqual(['Garden']);
   });
 
+  it('names the failed save step without showing the underlying error', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const vault = { ...fresh.vault, exclusive: async () => { throw new Error('private-detail'); } };
+    const r = await restoreOn(net, fresh).open({ vault });
+    await r.give(words);
+    await r.page.press('I still have it');
+    await r.page.sees('Could not save your master key on this device.');
+    expect(r.page.text()).not.toContain('private-detail');
+    expect(r.root.querySelector('textarea')?.value).toBe('');
+  });
+
   it('locks the lost phone out, keeps the host the person ticked, and shows its address', async () => {
     const { net, old, fresh, words, signIn } = await twoPhones();
     const r = await restoreOn(net, fresh).open();

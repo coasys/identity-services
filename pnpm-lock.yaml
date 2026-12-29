@@ -90,6 +90,9 @@ importers:
       '@coasys/identity-wasm':
         specifier: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@9dbdb2b097bfab9094286971b7857fb871deb596
         version: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@9dbdb2b097bfab9094286971b7857fb871deb596
+      '@noble/ed25519':
+        specifier: 2.3.0
+        version: 2.3.0
       qr:
         specifier: 0.7.2
         version: 0.7.2

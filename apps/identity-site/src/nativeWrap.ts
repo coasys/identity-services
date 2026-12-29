@@ -65,16 +65,28 @@ const ED25519_PKCS8 = Uint8Array.from([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ]);
 
-const MARK = new TextEncoder().encode('coasys-id-native-wrap');
-
-/** A signature of a fixed message. Ed25519 is deterministic, so two copies of one secret match. */
-export async function markSecret(secret: Uint8Array): Promise<string> {
-  const pkcs8 = new Uint8Array(ED25519_PKCS8.length + secret.length);
-  pkcs8.set(ED25519_PKCS8);
-  pkcs8.set(secret, ED25519_PKCS8.length);
-  const key = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'Ed25519' }, false, ['sign']);
-  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, key, MARK));
-  return toBase64(signature);
+/**
+ * Verify the opened copy against the original slot secret, never a public key supplied
+ * by the plugin. WebKit can produce different valid signatures for identical input.
+ */
+export async function verifyNativeCopy(expected: Uint8Array, plain: string): Promise<void> {
+  const { getPublicKeyAsync } = await import('@noble/ed25519');
+  const raw = await getPublicKeyAsync(expected);
+  const publicKey = await crypto.subtle.importKey('raw', new Uint8Array(raw), 'Ed25519', false, ['verify']);
+  const opened = fromBase64(plain);
+  const pkcs8 = new Uint8Array(ED25519_PKCS8.length + 32);
+  try {
+    if (opened.length !== 32) throw new Error(UNREADABLE);
+    pkcs8.set(ED25519_PKCS8);
+    pkcs8.set(opened, ED25519_PKCS8.length);
+    const key = await crypto.subtle.importKey('pkcs8', pkcs8, 'Ed25519', false, ['sign']);
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const signature = await crypto.subtle.sign('Ed25519', key, challenge);
+    if (!(await crypto.subtle.verify('Ed25519', publicKey, signature, challenge))) throw new Error(UNREADABLE);
+  } finally {
+    opened.fill(0);
+    pkcs8.fill(0);
+  }
 }
 
 export interface StashMeta {

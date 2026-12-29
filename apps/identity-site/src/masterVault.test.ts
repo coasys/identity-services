@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { heldNames } from '../tests/locks.ts';
 import { memoryMasterVault } from '../tests/vault.ts';
@@ -120,6 +120,36 @@ describe('the sealed master key', () => {
       unstash: async ({ slot }) => stashes.get(slot) ?? {},
     };
   }
+
+  it('checks each native read-back with a fresh challenge, not signature equality', async () => {
+    const sign = vi.spyOn(crypto.subtle, 'sign');
+    usePlugin(echoingPlugin());
+    try {
+      const kept = memoryMasterVault();
+      await sealMaster(kept.vault, 'round-trip', key());
+      await sealMaster(kept.vault, 'round-trip', key(), { replace: true });
+      expect(sign).toHaveBeenCalledTimes(2);
+      expect(sign.mock.calls[0][2]).not.toEqual(sign.mock.calls[1][2]);
+      expect(await withMaster(kept.vault, (m) => m.secret.slice())).toEqual(key().secret);
+    } finally {
+      sign.mockRestore();
+      usePlugin(undefined);
+    }
+  });
+
+  it('refuses a different native copy before replacing the saved key', async () => {
+    const kept = memoryMasterVault();
+    await sealMaster(kept.vault, 'old', key());
+    usePlugin(echoingPlugin('mismatch'));
+    try {
+      const next = key(1);
+      await expect(sealMaster(kept.vault, 'new', next, { replace: true })).rejects.toThrow();
+      expect(kept.saved()?.scid).toBe('old');
+      expect(next.secret.every((b) => b === 0)).toBe(true);
+    } finally {
+      usePlugin(undefined);
+    }
+  });
 
   it('seals with the native plugin when the page is in the app, and opens that copy', async () => {
     const plugin = echoingPlugin();
