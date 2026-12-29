@@ -229,71 +229,64 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   await removeComputers();
 });
 
-test('a linked computer refreshes its list after the phone adds a host', async () => {
+test('a new host: the computer shows its code, the phone scans it and adds the host, and the computer goes on by itself', async () => {
   await link();
   const before = (await log()).length;
-  // A suggestion still cannot add a device from a linked browser.
-  const suggested = await openConnect(computer, host.url);
-  const choice = suggested.popup.getByRole('radio', { name: 'The app suggests this host.' });
-  await expect(choice).toBeVisible({ timeout: 20_000 });
-  await expect(choice).not.toBeChecked();
-  await choice.check();
-  const refused = await suggested.connect();
-  expect(refused.type).toBe('denied');
-  expect(refused.reason).toBe('host-unknown');
-  expect(refused.said).toContain('Sign in to it once on your phone');
-  await suggested.close();
-  expect(await log()).toHaveLength(before);
-
   const early = await openConnect(computer);
   await expect(early.popup.getByText('No hosts yet')).toBeVisible();
-  await early.popup.getByRole('button', { name: 'Add another host' }).click();
-  await expect(early.popup.locator('img.qr')).toBeVisible();
-  await expect(early.popup.getByRole('textbox')).toHaveCount(0);
+  await early.type(host.url);
+  await early.popup.getByRole('button', { name: 'Continue', exact: true }).click();
+  await early.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await early.popup.getByRole('checkbox', { name: 'I know this address' }).check();
+  await early.popup.getByRole('button', { name: 'Continue' }).click();
+  await expect(early.popup.getByRole('heading', { name: 'Add this host on your phone' })).toBeVisible();
+  await expect(early.popup.locator('.address')).toHaveText(host.url);
   await shot(early.popup, '24-sign-in-computer-new-host');
-  const { size, data } = await picture(early.popup);
-  const target = decodeQR({ width: size, height: size, data });
-  expect(target).toBe(SITE + '/connect#add');
   expect(await log()).toHaveLength(before);
-
-  const linked = await computer.newPage();
-  await linked.goto(target);
-  await expect(linked.getByRole('heading', { name: 'Use your phone' })).toBeVisible();
-  await expect(linked.getByRole('textbox')).toHaveCount(0);
-  await shot(linked, '24-add-page-on-computer');
-  await linked.close();
+  // The app hears nothing yet: it would close the window.
+  expect((await early.messages()).map((message) => message.type)).toEqual(['ready']);
 
   const mobile = await phone.newPage();
-  await mobile.goto(target);
-  const address = mobile.getByLabel('Address of the host');
-  await expect(address).toHaveValue('');
-  await shot(mobile, '25-add-on-phone');
-  await address.fill(host.url);
-  await mobile.getByRole('button', { name: 'Continue' }).click();
+  const seen = await picture(early.popup);
+  const code = decodeQR({ width: seen.size, height: seen.size, data: seen.data });
+  expect(code).toBe(`${SITE}/invite#host=${encodeURIComponent(host.url)}`);
+  if (test.info().project.name === 'chromium') {
+    // The scanner of the app: the page behind "Add a device".
+    showCamera(seen);
+    await mobile.goto(`${SITE}/me`);
+    await mobile.getByRole('link', { name: 'Add a device' }).click();
+    await mobile.getByRole('button', { name: 'Scan the code' }).click();
+  } else await mobile.goto(code);
+  await expect(mobile.getByRole('heading', { name: 'Add a new host?' })).toBeVisible({ timeout: 30_000 });
+  expect(mobile.url()).toBe(`${SITE}/invite/`);
   await expect(mobile.locator('.address')).toHaveText(host.url);
+  expect(await log()).toHaveLength(before);
   await mobile.getByRole('checkbox', { name: 'I know this address' }).check();
   await mobile.getByRole('button', { name: 'Add this host' }).click();
-  await expect(mobile.getByRole('heading', { name: 'Added the host' })).toBeVisible({ timeout: 20_000 });
-  await shot(mobile, '25-added-on-phone');
+  await expect(mobile.getByRole('heading', { name: 'Host added' })).toBeVisible({ timeout: 30_000 });
+  await shot(mobile, '43-host-added');
   await mobile.close();
 
-  // Refresh the list in the same popup. Adding a host did not sign the person in.
-  await early.popup.getByRole('button', { name: 'Check for new hosts' }).click();
-  await expect(early.popup.getByText('Added on your phone.')).toBeVisible({ timeout: 20_000 });
-  await expect(early.popup.getByText('Not used yet in this browser')).toBeVisible({ timeout: 20_000 });
-  await expect(early.popup.getByRole('radio', { name: 'Test Host' })).toBeChecked();
-  await shot(early.popup, '26-added-on-phone');
-  expect((await early.messages()).map((m) => m.type)).toEqual(['ready']);
-  const answer = await early.connect();
+  // Nobody touches the computer.
+  await expect.poll(async () => (await early.messages()).at(-1)?.type, { timeout: 30_000 }).toBe('connected');
+  const through = (await early.messages()).at(-1)!;
+  expect(through).toMatchObject({ executor: host.url, did: `did:scid:coasys:1:${scid}` });
+  expect((await redeem(through, early.verifier)).session.role).toBe('tenant');
+  await early.close();
+
+  // The computer now offers the host by itself.
+  const first = await openConnect(computer);
+  await expect(first.popup.getByRole('radio', { name: 'Test Host' })).toBeChecked();
+  const answer = await first.connect();
   expect(answer, answer.reason).toMatchObject({ type: 'connected', did: `did:scid:coasys:1:${scid}` });
-  const { info, session } = await redeem(answer, early.verifier);
+  const { info, session } = await redeem(answer, first.verifier);
   // A person on someone else's host is a tenant, never its operator.
   expect(session.role).toBe('tenant');
   expect(info.scid).toBe(`did:scid:coasys:1:${scid}`);
   expect(info.keyId).toMatch(/^d\d+$/);
   // The app's own origin has nothing of the key.
-  expect(await early.app.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([]);
-  await early.close();
+  expect(await first.app.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([]);
+  await first.close();
 });
 
 test('the key on the computer cannot be exported', async () => {

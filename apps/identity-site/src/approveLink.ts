@@ -1,7 +1,7 @@
-import { BrowserLink, deviceStringKind, KelChain, signStoreRequest } from '@coasys/identity-wasm';
+import { DeviceLink, deviceStringKind, KelChain, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
-import { appendBody, appendPath, offerPath, offersPath, type StoreClient } from './store';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, UnknownId } from './store';
 import { ready } from './wasm';
 
 /** One long poll of the store, which refuses a `wait` over 8 s. */
@@ -58,7 +58,7 @@ export class LinkFailure extends Error {
 }
 
 /**
- * The phone's side of "link this browser" and "link this app", over `BrowserLink` of `@coasys/identity-wasm`: an
+ * The phone's side of "link this browser" and "link this app", over `DeviceLink` of `@coasys/identity-wasm`: an
  * offer bound to the scanned key, its sealed ticket, the check of the claim, and the `add` for the one typed
  * code. The match code is never known here: the person reads it off the other screen. `kind` is what the person
  * was asked about: the core opens nothing for a code of the other kind. The master key is never sent: a browser
@@ -74,7 +74,7 @@ export async function openDeviceLink(deps: ApproveDeps, scanned: string, kind: S
 
   const events = async (): Promise<unknown[]> => {
     const found = await store.events(scid);
-    if (!found) throw new Error('The identity store has no log for this identity.');
+    if (!found) throw new UnknownId();
     return found;
   };
   const header = (log: unknown[], method: string, path: string, body = '') =>
@@ -84,7 +84,7 @@ export async function openDeviceLink(deps: ApproveDeps, scanned: string, kind: S
 
   const first = await events();
   const link = await withMaster(vault, (master: MasterKey) =>
-    BrowserLink.open(master, first, scanned.trim(), store.base, store.storeKey, seconds(), false, kind),
+    DeviceLink.open(master, first, scanned.trim(), store.base, store.storeKey, seconds(), kind),
   );
   const cancel = async () =>
     store.cancelOffer(scid, link.offerId, await header(await events(), 'DELETE', offerPath(scid, link.offerId)));

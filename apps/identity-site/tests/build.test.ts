@@ -9,7 +9,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { appLinkFiles, type NativeApp } from '../appLinks.ts';
 import { endpoints } from '../config/endpoints.mjs';
 import { parseHeaders, renderHeaders, renderNginxHeaders } from '../headers.ts';
-import { ADD_ROUTE } from '../src/addRoute.ts';
 import { checkLive, urlOf } from '../scripts/check-live.ts';
 
 const STORE_KEY = 'did:key:z6MkBuildTestOnly';
@@ -237,16 +236,6 @@ describe('dist/_headers', () => {
     for (const page of ['/', '/create', '/restore', '/link', '/d', '/me', '/invite']) {
       expect(sources(developmentDist, page), page).not.toMatch(/127\.0|localhost/);
       expect(rule(developmentDist, page)['Content-Security-Policy'], page).toContain('upgrade-insecure-requests');
-    }
-  });
-
-  it('uses an executor-enabled page for the phone QR without opening /me to arbitrary servers', () => {
-    const target = new URL(ADD_ROUTE, 'https://coasys.id');
-    expect(target.search).toBe('');
-    for (const dist of [developmentDist, stagingDist, productionDist]) {
-      const sources = (page: string) => directive(rule(dist, page)['Content-Security-Policy'], 'connect-src');
-      expect(sources(target.pathname)).toContain(' https: wss:');
-      expect(sources('/me')).not.toContain(' wss:');
     }
   });
 

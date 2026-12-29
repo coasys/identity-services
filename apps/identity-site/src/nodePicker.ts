@@ -1,9 +1,7 @@
-import { ADD_ROUTE } from './addRoute';
 import './nodePicker.css';
 import type { HostOption } from './hosts';
 import { hostUrl } from './hostUrl';
-import { choices, node, picture } from './look/parts';
-import { qrDataUri } from './qr';
+import { choices, picture } from './look/parts';
 
 function lastUse(ms?: number): string {
   if (!ms || !Number.isFinite(new Date(ms).getTime())) return 'Not used yet in this browser';
@@ -46,13 +44,4 @@ export function nodePicker(options: HostOption[], phone: boolean, named?: string
     label.prepend(picture(local ? (phone ? 'phone' : 'laptop') : 'server', 29));
   });
   return { ...picker, own, hasLocal: own.some(({ onlyThere }) => onlyThere) };
-}
-
-/** A public page only. No app, address, request data, or authorization travels in the code. */
-export function addCode(): HTMLImageElement {
-  const url = location.origin + ADD_ROUTE;
-  const code = node('img', '', 'qr add-code');
-  code.alt = `Open ${url} on your phone`;
-  code.src = qrDataUri(url);
-  return code;
 }

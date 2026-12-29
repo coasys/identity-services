@@ -15,7 +15,7 @@
 }
 
 /* Leave the decision visible in a short sign-in popup. Details can still expand. */
-.flow:has(.permissions, .add-code) {
+.flow:has(.permissions) {
   padding-bottom: 16px;
 }
 

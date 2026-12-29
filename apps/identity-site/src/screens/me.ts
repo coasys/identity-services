@@ -26,9 +26,12 @@ import {
 import { paintStrand } from '../look/strand';
 import type { MasterVault } from '../masterVault';
 import { type Listed, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault, shownName } from '../record';
-import type { StoreClient } from '../store';
+import { heldId } from '../erase';
+import { INVITE_ROUTE, inviteLink, ownInvite } from '../inviteLink';
+import { type StoreClient, UnknownId } from '../store';
+import { type AddBotOver, runAddBot } from './addBot';
 import { LINK_ROUTE, USE_HERE } from './computer';
-import { runRemove } from './remove';
+import { runRemove, showUnknownId, storeKnows } from './remove';
 
 export interface MePageDeps {
   stage: Stage;
@@ -39,6 +42,12 @@ export interface MePageDeps {
   record: Pick<PhoneRecord, 'sync' | 'note' | 'noteLog' | 'ownKey'>;
   /** The apps of this build, origin to name. */
   apps: Record<string, string>;
+  /** The origin of this site, whose invite links "Add a host" takes. */
+  site: string;
+  /** A host to offer as an example, where the build names one. */
+  exampleHost?: string;
+  /** Opens another page of the site. */
+  go?: (path: string) => void;
   storage?: Storage;
   /** Told when the ID was removed from this browser. */
   onRemoved: () => void;
@@ -48,6 +57,8 @@ export interface MePageDeps {
   onKeep?: () => void;
   /** Hands a file to the browser's downloads. */
   download?: (name: string, text: string) => void;
+  /** What "Add a bot" takes from the browser; by default the real one. */
+  bots?: AddBotOver;
 }
 
 const REMOVE_TEXT = 'Remove this ID from this phone';
@@ -70,7 +81,7 @@ const dated = (device: Device): string =>
   device.addedAt
     ? `Added ${new Date(device.addedAt * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
     : '';
-const nameOf = (device: Device): string => device.name ?? `${device.browser ? 'A browser' : 'A device'} (${device.id})`;
+const nameOf = (device: Device): string => device.name ?? `${device.bot ? 'A bot' : device.browser ? 'A browser' : 'A device'} (${device.id})`;
 
 /**
  * `/me`, a person's own page: what counts as them, by name, and their key log. On the phone, which holds the
@@ -83,6 +94,10 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
   let all = false;
   /** Takes the ID out of this browser. */
   const remove = (): void => void runRemove({ ...deps, onKeep: deps.onKeep ?? (() => void look()) });
+
+  /** The store does not know this ID: the one way on is to remove it here. */
+  const removeUnknown = (): void =>
+    void runRemove({ ...deps, unknown: true, onKeep: deps.onKeep ?? (() => void look()) });
 
   const look = async (note?: string): Promise<void> => {
     stage.wait('Your Coasys ID', 'Loading your devices…');
@@ -98,6 +113,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       );
     } catch (failure) {
       if (failure instanceof LockedOut) return lockedOut();
+      if (failure instanceof UnknownId) return showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
       stage.show(
         'Your Coasys ID',
         problem(reasonOf(failure)),
@@ -168,7 +184,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     if (index !== undefined && masters - 1 !== index) throw new LockedOut();
     const devices = devicesOf(keys, listed, ownSign);
     const names = new Map(
-      [...devices.hosts, ...devices.browsers, ...devices.others].map((device) => [
+      [...devices.hosts, ...devices.browsers, ...devices.others, ...devices.bots].map((device) => [
         device.id,
         device.own ? (phone ? 'this phone' : 'this browser') : device.name,
       ]),
@@ -176,7 +192,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     const entries = entriesOf(
       events,
       appendedAt,
-      (id, browser) => names.get(id) ?? (browser ? 'a browser' : 'a device'),
+      (id, mark) => names.get(id) ?? { bot: 'a bot', browser: 'a browser', device: 'a device' }[mark],
     );
     return { scid, phone, devices, entries, trouble };
   };
@@ -186,18 +202,20 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
   const show = (now: Seen, note?: string): void => {
     const { phone, devices, entries, trouble } = now;
     const left = node('section');
-    const every = [...devices.browsers.filter((d) => d.own), ...devices.hosts, ...devices.browsers, ...devices.others];
+    const every = [...devices.browsers.filter((d) => d.own), ...devices.hosts, ...devices.browsers, ...devices.others, ...devices.bots];
     const lines = [...new Set(every)].map((device) => ({
       icon: device.own
         ? phone
           ? ('phone' as const)
           : ('laptop' as const)
-        : pictureOf(device.name ?? '', device.browser),
-      counts: true,
+        : device.bot
+          ? ('bot' as const)
+          : pictureOf(device.name ?? '', device.browser),
+      counts: !device.bot,
       title: device.own ? (phone ? 'This phone' : 'This browser') : nameOf(device),
       details: device.own
         ? [phone ? 'Has your master key' : 'Can sign in to apps']
-        : [device.url ? shownAddress(device.url) : device.needsAddress ? 'Address missing' : ''],
+        : [device.bot ? 'Your bot' : device.url ? shownAddress(device.url) : device.needsAddress ? 'Address missing' : ''],
       onOpen: phone || device.own ? () => (device.own ? here(now) : open(device)) : undefined,
     }));
     // A phone that could not add its own entry yet still is the one that holds the key.
@@ -213,7 +231,9 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     left.append(
       node('h2', 'Your devices'),
       items(...lines),
-      phone ? actions(linkTo('Add a device', '/d', 'main')) : quiet('To add or remove a device, use your phone.'),
+      phone
+        ? actions(linkTo('Add a device', '/d', 'main'), button('Add a host', () => addHost()), button('Add a bot', addBot))
+        : quiet('To add or remove a device, use your phone.'),
       node('h2', 'Keep it safe'),
       items(
         phone
@@ -314,9 +334,66 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       ),
     );
 
+  // ---- Another host.
+
+  /** Takes an address, or an invite link of this site, to `/invite`: only that page dials a host, and it asks first. */
+  const addHost = (error?: string, typed = ''): void => {
+    const where = field('Host address', { inputMode: 'url', value: typed });
+    where.input.placeholder = 'host.example';
+    const { exampleHost } = deps;
+    const next = (): void => {
+      const text = where.input.value;
+      if (!text.trim()) return where.input.focus();
+      let invite = ownInvite(text, deps.site);
+      try {
+        invite ??= { host: hostUrl(text) };
+      } catch {
+        return addHost('Enter a host address, like host.example.', text);
+      }
+      (deps.go ?? ((path) => window.location.assign(path)))(inviteLink(INVITE_ROUTE, invite));
+    };
+    stage.show(
+      'Add a host',
+      paragraph('Enter its address or paste an invite link. You confirm the host on the next page.'),
+      ...(error ? [problem(error)] : []),
+      form('Continue', next, where.label),
+      actions(
+        ...(exampleHost
+          ? [
+              button(
+                `Use ${exampleHost}`,
+                () => {
+                  where.input.value = exampleHost;
+                  where.input.focus();
+                },
+                'txt',
+              ),
+            ]
+          : []),
+        linkTo('Scan a code', '/d', 'txt'),
+        button('Back', () => look(), 'txt'),
+      ),
+    );
+  };
+
   // ---- One device.
 
+  const addBot = (): void => runAddBot({ ...deps.bots, stage, vault, store, record, onDone: () => void look() });
+
+  const openBot = (device: Device): void =>
+    stage.show(
+      nameOf(device),
+      quiet(['Your bot', dated(device)].filter(Boolean).join(' · ')),
+      paragraph('Once removed, it no longer writes as your bot. It loses its key and starts over as somebody new.'),
+      why('What it wrote before stays, marked as your bot’s.'),
+      actions(
+        button('Remove it', () => removeDevice(device), 'danger'),
+        button('Keep it', () => look()),
+      ),
+    );
+
   const open = (device: Device): void => {
+    if (device.bot) return openBot(device);
     const host = !!device.url || device.needsAddress;
     stage.show(
       nameOf(device),
@@ -456,8 +533,13 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     if (result && !result.role) result.setAttribute('role', 'status');
   };
 
-  if (deps.removing) remove();
-  else await look();
+  if (deps.removing) {
+    // Also the way from `/create`, where an ID the store does not know is only to be removed.
+    const scid = await heldId(deps);
+    if (!scid || (await storeKnows(store, scid))) remove();
+    // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
+    else showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
+  } else await look();
 }
 
 /** The key in this browser is an older one: the identity's key was changed somewhere else. */

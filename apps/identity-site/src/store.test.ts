@@ -9,11 +9,13 @@ import {
   offersPath,
   REQUEST_HEADER,
   StoreClient,
+  UnknownId,
   VOUCH_FIELD,
 } from './store.ts';
 
+/** A store that gives every call a fresh copy of `answer`, so each read has its own body. */
 const store = (answer: Response) => {
-  const http = vi.fn(async (_url: string, _init?: RequestInit) => answer);
+  const http = vi.fn(async (_url: string, _init?: RequestInit) => answer.clone());
   return { http, client: new StoreClient('https://store.test', 'did:key:z', http as typeof fetch) };
 };
 
@@ -129,8 +131,15 @@ describe('reading the log', () => {
   });
 
   it('answers undefined for a log the store does not have', async () => {
-    const { client } = store(new Response('{}', { status: 404 }));
+    const { client } = store(new Response('{"error":"not-found"}', { status: 404 }));
     expect(await client.events('abc')).toBeUndefined();
+  });
+
+  it('fails on a 404 without the store’s not-found code: a wrong address is not a missing log', async () => {
+    for (const body of ['', '<html>Not found</html>', '{}']) {
+      const { client } = store(new Response(body, { status: 404 }));
+      await expect(client.events('abc')).rejects.toThrow('404');
+    }
   });
 });
 
@@ -153,5 +162,21 @@ describe('offers', () => {
     const { client } = store(new Response('{}', { status: 401 }));
     await expect(client.offers('abc', 'h')).rejects.toThrow('401');
     await expect(client.openOffer('abc', {})).rejects.toThrow('401');
+  });
+});
+
+describe('an identity that the store does not know', () => {
+  it('is one typed failure of every read that needs the log', async () => {
+    const { client } = store(new Response('{"error":"not-found"}', { status: 404 }));
+    expect(await client.events('abc')).toBeUndefined();
+    for (const read of [client.log('abc'), client.datedEvents('abc')]) {
+      const failure = await read.catch((caught: unknown) => caught);
+      expect(failure).toBeInstanceOf(UnknownId);
+    }
+  });
+
+  it('is not what a failing store or a network error is', async () => {
+    const down = store(new Response('{}', { status: 500 }));
+    expect(await down.client.log('abc').catch((caught: unknown) => caught)).not.toBeInstanceOf(UnknownId);
   });
 });

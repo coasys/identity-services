@@ -2,7 +2,6 @@ import './look/tokens.css';
 import './look/base.css';
 import './look/flow.css';
 
-import { ADD_ROUTE } from './addRoute';
 import { indexedDbBrowserKeyVault } from './browserKey';
 import { browserSigner, pageSigner } from './browserSigner';
 import { offersIdentityPages } from './device';
@@ -10,6 +9,8 @@ import { type LoginAsk, requestFromQuery, startFrame } from './frame';
 import { holds } from './holder';
 import { hostUrl } from './hostUrl';
 import { linkedHosts, PhoneHosts, within } from './hosts';
+import { INVITE_ROUTE, inviteLink } from './inviteLink';
+import { watchKeys } from './keyWatch';
 import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
 import { createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
@@ -19,7 +20,7 @@ import { arrive } from './screens/arrive';
 import { Screen } from './screens/connect';
 import { resumeChange } from './screens/resume';
 import { ad4mExecutor } from './session';
-import { approvedHosts, rememberHost, usedHosts } from './usedHosts';
+import { approvedHosts, lastHost, rememberHost, usedHosts } from './usedHosts';
 import { masterSigner } from './webSigner';
 
 declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boolean };
@@ -94,6 +95,12 @@ const deps = {
     await onboard(app, again);
     await followRemoval(removed);
   },
+  phone: {
+    link: (host: string) => inviteLink(`${window.location.origin}${INVITE_ROUTE}`, { host }),
+    // The browser's own link says whose log it is.
+    watch: () => watchKeys({ store, scid: async () => (await indexedDbBrowserKeyVault.load())?.scid }),
+  },
+  lastHost: lastHost(window.localStorage),
   approved: approvedHosts(window.localStorage),
 };
 const redirect = window.opener ? undefined : requestFromQuery(window.location.search);
@@ -101,10 +108,4 @@ const nobody = () => screen.message('Open this from an app', 'Go back to the app
 if (window.top !== window) nobody();
 else if (window.opener) startFrame({ ...deps, host: window.opener as Window });
 else if (redirect) startFrame({ ...deps, redirect: { ...redirect, go: (url) => window.location.assign(url) } });
-else if (location.hash === new URL(ADD_ROUTE, location.origin).hash && !location.search) {
-  // Use the executor-enabled /connect page. Never take a destination from the QR.
-  await followRemoval();
-  await resumeChange(stage, words);
-  const { addOnPhone } = await import('./screens/addOnPhone');
-  await addOnPhone(stage, indexedDbMasterVault, record, store);
-} else nobody();
+else nobody();

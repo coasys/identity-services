@@ -23,6 +23,7 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string; // secret
   CAPTCHA_PAGE_ORIGIN?: string; // the widget page's own origin, e.g. https://check.coasys.id
   CAPTCHA_SITE_ORIGINS?: string; // comma-separated origins that may frame it, e.g. https://coasys.id
+  CORS_ORIGINS?: string; // comma-separated exact https origins that may read /api/vouch/* from a browser; unset: none
 }
 
 export type AppEnv = {

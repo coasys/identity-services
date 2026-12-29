@@ -3,6 +3,7 @@ import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
   appCard,
+  beside,
   bold,
   button,
   caution,
@@ -12,20 +13,22 @@ import {
   linkTo,
   node,
   paragraph,
+  type Piece,
   problem,
   quiet,
   type Stage,
+  status,
 } from '../look/parts';
-import { addCode, nodePicker } from '../nodePicker';
+import { nodePicker } from '../nodePicker';
 import { permissionView } from '../permissionView';
 import { JOIN_REFUSED, type SignupPolicy } from '../session';
-import { LINK_ROUTE, USE_HERE } from './computer';
+import { LINK_ROUTE, qrImage, USE_HERE } from './computer';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
 const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
   none: {
-    phone: `Add a host on this phone to sign in.`,
-    computer: `Use your phone to add your first host.`,
+    phone: 'You have no host yet. Enter the address of one.',
+    computer: 'You have no host yet. Enter the address of one. You add it on your phone.',
   },
   unnamed: {
     phone: 'Your host’s address is missing. Enter it here.',
@@ -127,9 +130,9 @@ export class Screen {
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    options: { named?: string; note?: string; refresh?: () => void; cancel?: () => void } = {},
+    options: { named?: string; note?: string; cancel?: () => void } = {},
   ): void {
-    const { named, note, refresh, cancel } = options;
+    const { named, note, cancel } = options;
     const back = () => this.pick(list, onPick, options);
     const picker = nodePicker(list.options, list.canAdd, named);
     const consent = (host: string) => {
@@ -149,7 +152,7 @@ export class Screen {
         actions(sign, button(`Back to hosts`, back, 'txt')),
       );
     };
-    const add = () => list.canAdd ? this.typed(consent, back) : this.onPhone(back, refresh);
+    const add = () => this.typed(consent, back);
     const parts: HTMLElement[] = [];
     if (note) parts.push(quiet(note));
     if (!picker.own.length) {
@@ -178,17 +181,33 @@ export class Screen {
     );
   }
 
-  private onPhone(back: () => void, refresh?: () => void): void {
-    this.stage.show(
-      `Add a host on your phone`,
-      paragraph(`Scan this code with the phone that holds your master key. Enter the host’s address there and confirm it.`),
-      addCode(),
-      paragraph(`Then come back here to choose the host. Scanning alone doesn’t add it.`),
-      actions(
-        ...(refresh ? [button(`Check for new hosts`, refresh, 'main')] : []),
-        button('Back', back, 'txt'),
-      ),
-    );
+  /**
+   * A host that does not know the person, in a browser that cannot add it: its invite link as a QR code for the phone.
+   * Answers only what the person presses here; the window goes on by itself when the phone is done.
+   */
+  addOnPhone(address: string, link: string): Promise<'check' | 'back'> {
+    return new Promise((resolve) => {
+      const ways = node('ol');
+      ways.append(
+        step('Open the Coasys ID app, or ', bold('coasys.id'), ' in your phone’s browser.'),
+        step('Tap ', bold('Add a device'), ' and scan this code.'),
+        step('Check the address and add the host.'),
+      );
+      this.stage.show(
+        'Add this host on your phone',
+        beside(
+          qrImage(link, 'QR code to add this host with your phone', 'L'),
+          node('p', address, 'address host'),
+          paragraph('It doesn’t know you yet.'),
+          ways,
+          status('Waiting for your phone…'),
+          actions(
+            button('Check now', () => resolve('check')),
+            button('Back', () => resolve('back'), 'txt'),
+          ),
+        ),
+      );
+    });
   }
 
   /** A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing. */
@@ -259,3 +278,9 @@ export class Screen {
     );
   }
 }
+
+const step = (...pieces: Piece[]): HTMLLIElement => {
+  const element = node('li');
+  element.append(...pieces);
+  return element;
+};

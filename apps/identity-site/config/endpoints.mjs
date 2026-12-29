@@ -12,7 +12,7 @@ const UNLISTED_APPS_IN = ['development', 'e2e'];
  * Each value is one place: the auth domain, the store, the apps that may connect (origin → name),
  * the Pages project and branch. The identity services (the email check) are served at
  * `<identityServices>/api`; `identityServices` is the auth domain unless the file names another. `captchaPage`
- * is the origin of the captcha's page, never the site's own. `nativeApp` is the
+ * is the origin of the captcha's page, never the site's own. `exampleHost` is a host that "Add a host" may offer. `nativeApp` is the
  * phone's Coasys app of this environment (`appLinks.ts`): a value that is not known yet stays empty there, never made up. The `e2e` build may take them from `COASYS_E2E_ENDPOINTS`, for ports chosen at run time.
  */
 export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = process.env.COASYS_STORE_KEY) {

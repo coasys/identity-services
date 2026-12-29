@@ -38,21 +38,16 @@
   overflow-wrap: anywhere;
 }
 
-.flow .add-code {
-  max-width: 156px;
-  margin: 0 auto 16px;
-}
-
 .flow .local-tip {
   font-size: 15px;
   color: var(--muted);
 }
 
-.flow:has(.node-picker, .add-code, .picked-address) {
+.flow:has(.node-picker, .picked-address) {
   padding-bottom: 12px;
 }
 
-.flow:has(.node-picker, .add-code, .picked-address) > .acts {
+.flow:has(.node-picker, .picked-address) > .acts {
   margin-top: auto;
   padding-top: 10px;
   gap: 4px;

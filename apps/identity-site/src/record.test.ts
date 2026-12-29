@@ -325,7 +325,7 @@ it('offers no address the core refused, and keeps the kind of a host whose name 
     recoverable: true,
   };
   expect(hostOptions(listed, {}).map((o) => o.url)).toEqual(['https://mac.example']);
-  const keys = ['d1', 'd2'].map((id) => ({ id, sign: id, browser: false }));
+  const keys = ['d1', 'd2'].map((id) => ({ id, sign: id, browser: false, bot: false }));
   const { hosts, others } = devicesOf(keys, listed, undefined);
   expect(others).toMatchObject([{ name: 'Evil', url: undefined }]);
   expect(hosts).toMatchObject([{ name: 'Mac', kind: 'desktop-app' }]);

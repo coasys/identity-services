@@ -32,3 +32,21 @@ export function inviteLink(page: string, { host, secret }: Invite): string {
   if (secret) params.set('secret', secret);
   return `${page}#${params}`;
 }
+
+/** The page of an invite, on every host of this site and in the phone app. */
+export const INVITE_ROUTE = '/invite';
+
+/**
+ * The invite in a text that somebody else wrote (a QR code, a paste): only a link of this very site (`site`, its
+ * origin) to its `/invite`. The caller makes an address of its own from the answer and never opens the text.
+ */
+export function ownInvite(text: string, site: string): Invite | undefined {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return undefined;
+  }
+  const page = url.pathname.replace(/\/$/, '');
+  return url.origin === site && page === INVITE_ROUTE ? readInvite(url.hash) : undefined;
+}

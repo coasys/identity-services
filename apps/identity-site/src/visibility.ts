@@ -52,3 +52,16 @@ export function pageVisibility(
       observer.observe(probe);
     });
 }
+
+/** Waits until the person has this window in front of them again: they may be on another page, or in another app. */
+export function inFront(doc: Document = document): Promise<void> {
+  if (doc.visibilityState === 'visible') return Promise.resolve();
+  return new Promise((resolve) => {
+    const look = (): void => {
+      if (doc.visibilityState !== 'visible') return;
+      doc.removeEventListener('visibilitychange', look);
+      resolve();
+    };
+    doc.addEventListener('visibilitychange', look);
+  });
+}
