@@ -20,12 +20,13 @@ import { Stage } from '../look/parts.ts';
 import { sealMaster, sealNext, withMaster } from '../masterVault.ts';
 import type { PhoneRecord } from '../record.ts';
 import { finishChange, Words } from '../rotation.ts';
-import { StoreClient } from '../store.ts';
+import { StoreClient, StoreDown } from '../store.ts';
 import { VouchError, type VouchFailure } from '../vouch.ts';
 import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
 import { runMePage } from './me.ts';
+import { UNKNOWN_TITLE } from './remove.ts';
 import { type RestoreDeps, runRestore, wordsOf } from './restore.ts';
 import { resumeChange } from './resume.ts';
 
@@ -40,10 +41,12 @@ describe('the create page', () => {
   });
   const refuses = (failure: VouchFailure) => vouching(() => Promise.reject(new VouchError(failure)));
 
-  const start = async (over: Partial<CreateDeps> = {}) => {
+  /** `known`: the IDs that the store has a log of. */
+  const start = async (over: Partial<CreateDeps> = {}, known: string[] = []) => {
     const root = document.createElement('div');
     const kept = memoryMasterVault();
     const net = linkStore();
+    for (const scid of known) net.logs.set(scid, createLog(new Uint8Array(16).fill(5)).events as unknown[]);
     const vouch = vouching();
     const record = { begin: vi.fn(async () => ({})) as unknown as PhoneRecord['begin'] };
     let checks = 0;
@@ -291,7 +294,7 @@ describe('the create page', () => {
   });
 
   it('publishes no second ID when another tab got one while the person was writing', async () => {
-    const w = await start();
+    const w = await start({}, ['other']);
     await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
@@ -299,19 +302,41 @@ describe('the create page', () => {
     await sealMaster(w.kept.vault, 'other', { index: 0, secret: new Uint8Array(32).fill(7) });
     await w.tap(words);
     await w.page.sees('You already have an ID here');
-    expect(w.net.calls).toEqual([]);
+    // Only the read that asks whether the store knows the other ID; nothing is published.
+    expect(w.net.calls).toEqual(['GET /v1/logs/other']);
     expect(w.kept.saved()).toMatchObject({ scid: 'other' });
   });
 
   it('does not start in a linked browser, which has an ID too', async () => {
-    const w = await start({ linked: { load: async () => ({ scid: 'QmLinked' }) as LinkedKey } });
+    const w = await start({ linked: { load: async () => ({ scid: 'QmLinked' }) as LinkedKey } }, ['QmLinked']);
+    expect(w.page.text()).toContain('You already have an ID here');
+  });
+
+  it('sends an ID that the store does not know to /me, and offers no way into it', async () => {
+    const kept = memoryMasterVault();
+    await sealMaster(kept.vault, 'gone', { index: 0, secret: new Uint8Array(32).fill(7) });
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+    const w = await start({ vault: kept.vault });
+    expect(replace).toHaveBeenCalledWith('/me');
+    replace.mockRestore();
+    expect(w.page.text()).not.toContain('Open it');
+    expect(w.net.calls).toEqual(['GET /v1/logs/gone']);
+    expect(w.vouch.start).not.toHaveBeenCalled();
+  });
+
+  it('still offers to open the ID when the store cannot be reached', async () => {
+    const kept = memoryMasterVault();
+    await sealMaster(kept.vault, 'old', { index: 0, secret: new Uint8Array(32).fill(7) });
+    const net = linkStore();
+    net.fail('/v1/logs/old');
+    const w = await start({ vault: kept.vault, store: net.store });
     expect(w.page.text()).toContain('You already have an ID here');
   });
 
   it('does not start when this browser already holds an identity', async () => {
     const kept = memoryMasterVault();
     await sealMaster(kept.vault, 'old', { index: 0, secret: new Uint8Array(32).fill(7) });
-    const w = await start({ vault: kept.vault });
+    const w = await start({ vault: kept.vault }, ['old']);
     expect(w.page.text()).toContain('You already have an ID here');
     // Two ways on: to it, or away from it.
     expect([...w.root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
@@ -319,6 +344,59 @@ describe('the create page', () => {
       ['Use a different ID', '/me#remove'],
     ]);
     expect(w.vouch.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('the me page for an ID that the store does not know', () => {
+  const unknownPhone = async () => {
+    const net = linkStore();
+    const phone = await phoneWithIdentity(net);
+    net.logs.delete(phone.scid);
+    const root = document.createElement('div');
+    return { net, phone, root, page: person(root) };
+  };
+
+  it('says so and offers the removal, with no way to try again', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage(mePage(net, phone, new Stage(root)));
+    await page.sees(UNKNOWN_TITLE);
+    expect(root.textContent).toContain('It’s still on this device, but Coasys can’t find it.');
+    expect(root.textContent).not.toMatch(/store|\blog\b|Try again/);
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Remove it']);
+  });
+
+  it('removes the ID from this device at once and leads on to making a new one', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    const removed = vi.fn();
+    await runMePage({ ...mePage(net, phone, new Stage(root)), onRemoved: removed });
+    await page.press('Remove it');
+    await page.sees('Removed from this phone');
+    expect(removed).toHaveBeenCalledOnce();
+    expect(await withMaster(phone.vault, async () => true).catch(() => false)).toBe(false);
+    expect([...root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Create an ID', '/create'],
+      ['I already have one', '/restore'],
+    ]);
+    // Nothing was written to the store.
+    expect(net.calls.filter((call) => call.startsWith('POST') || call.startsWith('PUT'))).toEqual([]);
+  });
+
+  it('erases nothing when /me#remove is only opened: the erase waits for the press', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
+    await page.sees(UNKNOWN_TITLE);
+    expect(await withMaster(phone.vault, async () => true)).toBe(true);
+    await page.press('Remove it');
+    await page.sees('Removed from this phone');
+    expect(await withMaster(phone.vault, async () => true).catch(() => false)).toBe(false);
+  });
+
+  it('still asks about the words for an ID that the store knows', async () => {
+    const net = linkStore();
+    const phone = await phoneWithIdentity(net);
+    const root = document.createElement('div');
+    await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
+    await person(root).sees('Remove this ID from this phone?');
   });
 });
 
@@ -367,15 +445,25 @@ function restoreOn(
     const all = deps(over);
     await runRestore(all);
     const page = person(all.stage.root);
+    const inputs = () => [...all.stage.root.querySelectorAll<HTMLInputElement>('.word input')];
+    const held = () => inputs().map((input) => input.value);
+    /** Types `text` into field `at` (from 0), as one change. */
+    const type = (at: number, text: string, inputType = 'insertText') => {
+      inputs()[at].focus();
+      inputs()[at].value = text;
+      inputs()[at].dispatchEvent(new InputEvent('input', { inputType, bubbles: true }));
+    };
+    /** Pastes `words` into the first field and sends them. */
     const give = async (words: string[], submit = 'Restore my ID') => {
-      page.type(words.join(' '));
+      await page.sees('of 12 words');
+      type(0, words.join(' '));
       await page.press(submit);
     };
     const tick = (name: string) => {
       const line = [...all.stage.root.querySelectorAll('.choices label')].find((l) => l.textContent.includes(name))!;
       line.querySelector('input')!.checked = true;
     };
-    return { root: all.stage.root, page, give, tick };
+    return { root: all.stage.root, page, give, tick, inputs, held, type };
   };
   return { open, deps };
 }
@@ -391,9 +479,9 @@ describe('the restore page', () => {
     const { net, old, fresh, words } = await twoPhones();
     const r = await restoreOn(net, fresh).open();
     await r.give([`  ${words.join('  ').toUpperCase()}\n`]);
-    // The field is empty as soon as the words are read.
+    // No field is on the page while the person decides.
     await r.page.sees('Where is your old phone?');
-    expect(r.root.querySelector('textarea')).toBeNull();
+    expect(r.inputs()).toEqual([]);
     await r.page.press('I still have it');
     await r.page.sees('Welcome back');
     expect(fresh.saved()).toMatchObject({ scid: old.scid, index: 0 });
@@ -564,6 +652,22 @@ describe('the restore page', () => {
     expect(await finishChange(restoreOn(net, fresh).deps())).toBe('none');
   });
 
+  it('shows nothing of a refusal by the store that is not one of its codes', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const refusing = new StoreClient(
+      'https://store.test',
+      'did:key:z',
+      (async () => new Response('{"error":"abandon ability able"}', { status: 400 })) as typeof fetch,
+    );
+    vi.spyOn(net.store, 'appendEvents').mockImplementation((...args) => refusing.appendEvents(...args));
+    const r = await restoreOn(net, fresh).open();
+    await r.give(words);
+    await r.page.press('Lock it out');
+    await r.page.press('Lock out the rest');
+    await r.page.sees('Your master key wasn’t replaced (400). Nothing changed.');
+    expect(r.page.text()).not.toContain('abandon');
+  });
+
   it('changes the key on a phone that is still there, and keeps that phone without asking', async () => {
     const { net, old, words } = await twoPhones();
     const r = await restoreOn(net, old).open({ wants: 'change' });
@@ -621,26 +725,278 @@ describe('the restore page', () => {
     // The words are not kept for the retry.
     await vi.waitFor(() => expect(restore.mock.calls[0][0].every((b) => b === 0)).toBe(true));
     await r.page.press('Enter recovery phrase');
-    expect(r.root.querySelector('textarea')?.value).toBe('');
+    expect(r.held()).toEqual(Array(12).fill(''));
   });
 
-  it('refuses words that are not 12 of the list, and fetches nothing', async () => {
-    const { net, fresh } = await twoPhones();
-    const before = net.calls.length;
-    const r = await restoreOn(net, fresh).open();
-    await r.give(['one', 'two', 'three']);
-    await r.page.sees('That is 3 words. You need all 12.');
-    await r.give(Array.from({ length: 12 }, () => 'zebra'));
-    await r.page.sees('This recovery phrase doesn’t match');
-    expect(net.calls).toHaveLength(before);
+  describe('the twelve fields', () => {
+    const page = async () => {
+      const { net, fresh, words } = await twoPhones();
+      const r = await restoreOn(net, fresh).open();
+      return { net, fresh, words, ...r };
+    };
+    const offered = (root: HTMLElement) => [...root.querySelectorAll('.suggest button')].map((b) => b.textContent);
+    const press = (input: HTMLInputElement, key: string) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+    it('are numbered, named by their number, and keep the browser out of it', async () => {
+      const r = await page();
+      expect(r.inputs().map((i) => i.getAttribute('aria-label'))).toEqual(
+        Array.from({ length: 12 }, (_, i) => `Word ${i + 1}`),
+      );
+      for (const input of r.inputs()) {
+        expect(
+          ['autocomplete', 'autocapitalize', 'autocorrect', 'spellcheck'].map((name) => input.getAttribute(name)),
+        ).toEqual(['off', 'none', 'off', 'false']);
+        expect(input.name).toBe('');
+      }
+    });
+
+    it('offer at most four words, and take the one that four letters name', async () => {
+      const r = await page();
+      r.type(0, 'a');
+      expect(offered(r.root)).toEqual(['abandon', 'ability', 'able', 'about']);
+      expect(r.held()[0]).toBe('a');
+      r.type(0, 'aban');
+      expect(r.held()[0]).toBe('abandon');
+      expect(document.activeElement).toBe(r.inputs()[1]);
+      expect(r.root.querySelector('.suggest button')).toBeNull();
+    });
+
+    it('take the first word on space and on Enter, a short one before the longer ones', async () => {
+      const r = await page();
+      r.type(0, 'car');
+      expect(offered(r.root)).toEqual(['car', 'carbon', 'card', 'cargo']);
+      press(r.inputs()[0], ' ');
+      r.type(1, 'ab');
+      press(r.inputs()[1], 'Enter');
+      // A phone's keyboard that sends no key for a space puts it in the field.
+      r.type(2, 'zo ');
+      expect(r.held().slice(0, 4)).toEqual(['car', 'abandon', 'zone', '']);
+      expect(document.activeElement).toBe(r.inputs()[3]);
+    });
+
+    it('take a word that is tapped', async () => {
+      const r = await page();
+      r.type(0, 'ca');
+      await r.page.press('cable');
+      expect(r.held()[0]).toBe('cable');
+      expect(document.activeElement).toBe(r.inputs()[1]);
+    });
+
+    it('drop what is typed right after a word was taken at four letters, also a typo', async () => {
+      const r = await page();
+      r.type(0, 'cabi');
+      r.type(1, 'm');
+      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
+      expect(r.inputs()[1].hasAttribute('aria-invalid')).toBe(false);
+      expect(r.root.querySelector('.suggest button')).toBeNull();
+      // Letters that do start a word are dropped all the same.
+      for (const letter of 'zoo') r.type(1, letter);
+      expect(r.held()[1]).toBe('');
+    });
+
+    it.each([
+      ['a space', (input: HTMLInputElement) => press(input, ' ')],
+      ['the key for next', (input: HTMLInputElement) => press(input, 'Enter')],
+      ['a tap on the field', (input: HTMLInputElement) => input.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
+    ])('start the next word after %s', async (_, end) => {
+      const r = await page();
+      r.type(0, 'cabi');
+      r.type(1, 'n');
+      end(r.inputs()[1]);
+      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
+      expect(document.activeElement).toBe(r.inputs()[1]);
+      r.type(1, 'zo');
+      expect(r.held()[1]).toBe('zo');
+    });
+
+    it('start the next word after a space that a keyboard puts in the field', async () => {
+      const r = await page();
+      r.type(0, 'cabi');
+      r.type(1, 'n ');
+      r.type(1, 'zo');
+      expect(r.held().slice(0, 2)).toEqual(['cabin', 'zo']);
+    });
+
+    it('start the next word after a pause of 0.8 s, counted from the last letter', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const r = await page();
+        r.type(0, 'aban');
+        for (const letter of 'don') {
+          vi.advanceTimersByTime(700);
+          r.type(1, letter);
+        }
+        expect(r.held()[1]).toBe('');
+        vi.advanceTimersByTime(800);
+        r.type(1, 'z');
+        expect(r.held()[1]).toBe('z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('mark a word that the list lacks at once, say which one was meant, and send nothing', async () => {
+      const r = await page();
+      const before = r.net.calls.length;
+      r.type(0, r.words.map((w, i) => (i === 6 ? 'cabim' : w)).join(' '));
+      await r.page.sees('Word 7 isn’t in the list. Did you mean “cabin”?');
+      expect(r.inputs()[6].getAttribute('aria-invalid')).toBe('true');
+      expect(r.root.querySelector('.phrase [role="alert"]')!.textContent).toContain('Word 7');
+      await r.page.press('Restore my ID');
+      expect(r.net.calls).toHaveLength(before);
+      expect(document.activeElement).toBe(r.inputs()[6]);
+      await r.page.press('cabin');
+      expect(r.held()[6]).toBe('cabin');
+      expect(r.page.text()).not.toContain('isn’t in the list');
+      r.type(0, 'qx');
+      expect(r.inputs()[0].getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('fill from a paste into any field, numbers and line breaks and all', async () => {
+      const r = await page();
+      const paper = r.words.map((w, i) => `${i + 1}. ${w.toUpperCase()}`).join('\n');
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.assign(paste, { clipboardData: { getData: () => paper } });
+      r.inputs()[8].dispatchEvent(paste);
+      expect(r.held()).toEqual(r.words);
+    });
+
+    it('do not cut a paste of more than twelve words', async () => {
+      const r = await page();
+      r.type(3, [...r.words, 'zoo'].join(' '));
+      expect(r.page.text()).toContain('That is 13 words. Paste exactly 12.');
+      expect(r.held()).toEqual(Array(12).fill(''));
+    });
+
+    it('stay as they are while a word is mended, and do not fill a word again while it is deleted', async () => {
+      const r = await page();
+      r.type(0, r.words.join(' '));
+      r.type(4, 'abando', 'deleteContentBackward');
+      expect(r.held()[4]).toBe('abando');
+      r.type(4, 'zebr');
+      expect(r.held()).toEqual(r.words.map((w, i) => (i === 4 ? 'zebra' : w)));
+      expect(document.activeElement).not.toBe(r.inputs()[5]);
+    });
+
+    it('name the first field that is empty', async () => {
+      const r = await page();
+      await r.give(['abandon', 'ability', 'able']);
+      await r.page.sees('Word 4 is missing. You need all 12.');
+      expect(document.activeElement).toBe(r.inputs()[3]);
+    });
+
+    it('are emptied by Clear all', async () => {
+      const r = await page();
+      r.type(0, r.words.join(' '));
+      await r.page.press('Clear all');
+      expect(r.held()).toEqual(Array(12).fill(''));
+    });
   });
 
-  it('says so when no identity has the words, and seals nothing', async () => {
-    const { net, fresh } = await twoPhones();
-    const r = await restoreOn(net, fresh).open();
-    await r.give(masterWords(new Uint8Array(16).fill(77)));
-    await r.page.sees('No ID uses this recovery phrase.');
-    expect(fresh.saved()).toBeUndefined();
+  describe('why it did not work', () => {
+    const tried = async (over: Partial<RestoreDeps> = {}, words?: string[]) => {
+      const w = await twoPhones();
+      const r = await restoreOn(w.net, w.fresh).open(over);
+      await r.give(words ?? w.words);
+      return { ...w, ...r };
+    };
+    const stored = (r: { held: () => string[] }) => r.held().filter(Boolean).length;
+
+    it('twelve list words that do not belong together: says so, sends nothing, keeps them', async () => {
+      const w = await twoPhones();
+      const before = w.net.calls.length;
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(Array.from({ length: 12 }, () => 'zebra'));
+      await r.page.sees('One word is wrong or two are swapped.');
+      await r.page.sees('R-PHRASE');
+      expect(w.net.calls).toHaveLength(before);
+      expect(stored(r)).toBe(12);
+    });
+
+    it.each([
+      ['development', 'No ID on the development server uses this recovery phrase.', 'when the test server was cleaned', 'R-NONE-DEV'],
+      ['live', 'No ID on the live server uses this recovery phrase.', 'made on another one.', 'R-NONE-LIVE'],
+    ] as const)('no ID on the %s server', async (server, first, then, code) => {
+      const r = await tried({ server }, masterWords(new Uint8Array(16).fill(77)));
+      await r.page.sees(first);
+      expect(r.page.text()).toContain(then);
+      expect(r.page.text()).toContain('Your phrase looks right.');
+      expect(r.page.text()).toContain(code);
+      expect(r.fresh.saved()).toBeUndefined();
+      expect(stored(r)).toBe(12);
+    });
+
+    it.each([
+      ['no connection', () => new TypeError('Load failed'), 'R-NET'],
+      ['an error of its own', () => new StoreDown('store answered 503', 503), 'R-NET-503'],
+    ])('the server does not answer: %s', async (_, failure, code) => {
+      const w = await twoPhones();
+      vi.spyOn(w.net.store, 'keyOwner').mockRejectedValue(failure());
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(w.words);
+      await r.page.sees('Coasys didn’t answer.');
+      expect(r.page.text()).toContain(code);
+      expect(r.page.text()).not.toContain('Load failed');
+      expect(stored(r)).toBe(12);
+    });
+
+    it.each([
+      ['NotMaster', 'This ID was replaced.', 'R-REPLACED'],
+      ['Ended', 'This ID was closed for good', 'R-CLOSED'],
+    ])('the core says %s', async (reason, said, code) => {
+      const w = await twoPhones();
+      vi.spyOn(Words, 'open').mockRejectedValueOnce({ code: 'master', reason });
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(w.words);
+      await r.page.sees(said);
+      expect(r.page.text()).toContain(code);
+    });
+
+    it('this phone does not keep the key: says so, with the browser’s name for the fault and nothing else', async () => {
+      const w = await twoPhones();
+      const vault = {
+        ...w.fresh.vault,
+        exclusive: async () => {
+          throw new DOMException('private-detail', 'DataCloneError');
+        },
+      };
+      const r = await restoreOn(w.net, w.fresh).open({ vault });
+      await r.give(w.words);
+      await r.page.press('I still have it');
+      await r.page.sees('This phone couldn’t keep the key.');
+      expect(r.page.text()).toContain('R-SAVE-DataCloneError');
+      expect(r.page.text()).not.toContain('private-detail');
+      expect(stored(r)).toBe(12);
+    });
+
+    it.each([
+      ['an error nobody wrote for a person', (text: string) => new Error(text), 'R-OTHER'],
+      ['a thrown object', (text: string) => ({ message: text, reason: text }), 'R-OTHER'],
+      ['a failure of the core', (text: string) => ({ message: text, reason: 'BadSignature' }), 'R-BadSignature'],
+    ])('shows none of the text of %s', async (_, failure, code) => {
+      const w = await twoPhones();
+      vi.spyOn(Words, 'open').mockRejectedValueOnce(failure('abandon'));
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(w.words);
+      await r.page.sees('Restoring didn’t work. Try again.');
+      expect(r.page.text()).toContain(code);
+      expect(r.page.text()).not.toContain('abandon');
+    });
+
+    it('writes the words to no storage, address or console', async () => {
+      const said: unknown[] = [];
+      for (const name of ['log', 'info', 'warn', 'error', 'debug'] as const)
+        vi.spyOn(console, name).mockImplementation((...args) => void said.push(...args));
+      const written = vi.spyOn(Storage.prototype, 'setItem');
+      const r = await tried();
+      await r.page.press('I still have it');
+      await r.page.sees('Welcome back');
+      const trace = [window.location.href, document.cookie, JSON.stringify(written.mock.calls), said.join(' ')].join(' ');
+      expect(trace).not.toContain(r.words.join(' '));
+      expect(r.words.filter((word) => new RegExp(`\\b${word}\\b`).test(JSON.stringify(written.mock.calls)))).toEqual([]);
+      vi.restoreAllMocks();
+    });
   });
 
   describe('the time limit', () => {
@@ -678,7 +1034,7 @@ describe('the restore page', () => {
       await vi.advanceTimersByTimeAsync(MINUTE + 1000);
       await w.page.sees('Time ran out, so your recovery phrase was cleared.');
       expect(w.entropy.every((b) => b === 0)).toBe(true);
-      expect(w.root.querySelector('textarea')?.value).toBe('');
+      expect(w.held()).toEqual(Array(12).fill(''));
       expect(w.fresh.saved()).toBeUndefined();
       // The start works again, with a new limit.
       await w.give(w.words);
@@ -715,16 +1071,57 @@ describe('the restore page', () => {
       expect(w.entropy.every((b) => b === 0)).toBe(true);
     });
 
-    it('empties the field of words that were typed and not sent', async () => {
+    it('empties the fields of words that were typed and not sent', async () => {
       const w = await twoPhones();
       const r = await restoreOn(w.net, w.fresh).open();
-      const input = r.root.querySelector('textarea')!;
-      input.value = w.words.slice(0, 5).join(' ');
-      input.dispatchEvent(new Event('input'));
+      const inputs = r.inputs();
+      r.type(0, w.words.slice(0, 5).join(' '));
       await vi.advanceTimersByTimeAsync(10 * MINUTE + 1000);
-      expect(input.value).toBe('');
-      expect(r.root.querySelector('textarea')?.value).toBe('');
+      expect(inputs.map((input) => input.value)).toEqual(Array(12).fill(''));
       expect(r.page.text()).toContain('Time ran out');
+    });
+
+    it('empties words that stayed after a try, when the page is left', async () => {
+      const w = await twoPhones();
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(masterWords(new Uint8Array(16).fill(77)));
+      await r.page.sees('No ID on the');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(r.held()).toEqual(Array(12).fill(''));
+    });
+
+    it('keeps the first deadline however often the person tries again', async () => {
+      const w = await twoPhones();
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(masterWords(new Uint8Array(16).fill(77)));
+      await r.page.sees('No ID on the');
+      for (const wait of [8, 1]) {
+        await vi.advanceTimersByTimeAsync(wait * MINUTE);
+        await r.page.press('Restore my ID');
+        await r.page.sees('No ID on the');
+      }
+      expect(r.held().filter(Boolean)).toHaveLength(12);
+      await vi.advanceTimersByTimeAsync(MINUTE + 1000);
+      expect(r.held()).toEqual(Array(12).fill(''));
+      expect(r.page.text()).toContain('Time ran out');
+    });
+
+    it('counts the time out of sight from before a failed try ended', async () => {
+      const w = await twoPhones();
+      let fail = () => undefined as void;
+      vi.spyOn(w.net.store, 'keyOwner').mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = () => reject(new TypeError('Load failed')))),
+      );
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(w.words);
+      await r.page.sees('Looking for your ID');
+      await vi.waitFor(() => expect(w.net.store.keyOwner).toHaveBeenCalled());
+      hide(true);
+      await vi.advanceTimersByTimeAsync(1.5 * MINUTE);
+      fail();
+      await r.page.sees('Coasys didn’t answer.');
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(r.held()).toEqual(Array(12).fill(''));
     });
 
     it('does not cut a key change off: it ends, and then the words go', async () => {

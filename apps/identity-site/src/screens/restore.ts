@@ -7,7 +7,6 @@ import {
   button,
   caution,
   choices,
-  field,
   form,
   items,
   linkTo,
@@ -15,14 +14,15 @@ import {
   paragraph,
   problem,
   quiet,
-  reasonOf,
   type Stage,
   why,
 } from '../look/parts';
 import { RecordClosed, type RecordHost, shownName } from '../record';
-import { ChangeRefused, type KnownDevice, Words, type WordsDeps } from '../rotation';
+import { noId, type Problem, problemOf, type ServerName, storeSilent, WRONG_TOGETHER } from '../restoreProblem';
+import { ChangeRefused, type KnownDevice, NotKept, Words, type WordsDeps } from '../rotation';
 import { TimeLimit, TimeUp } from '../timeLimit';
 import { ready } from '../wasm';
+import { wordFields } from '../wordFields';
 import type { GoOn } from './create';
 
 /** Why the person gives their 12 words: `list` opens the list of devices, `change` changes the key. */
@@ -32,6 +32,8 @@ export interface RestoreDeps extends WordsDeps {
   stage: Stage;
   wants?: RestoreFor;
   goOn?: GoOn;
+  /** Which server this build looks on; the development one by default. */
+  server?: ServerName;
 }
 
 /** Reading and sealing the list again is a few calls to the store. */
@@ -57,7 +59,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
   const wants = deps.wants ?? 'restore';
   await ready();
 
-  /** Runs from the first letter of the words until they are wiped. */
+  /** Runs from the first letter of the words until they are wiped. A try that fails does not start it again. */
   let limit: TimeLimit | undefined;
 
   /**
@@ -70,62 +72,101 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       if (!limit?.over) screen(resolve);
     }).finally(() => limit?.then(() => undefined));
 
-  const askWords = (error?: string): void => {
-    limit?.stop();
-    limit = undefined;
-    const words = field('Recovery phrase', { multiline: true });
-    const count = node('p', '0 of 12 words', 'muted small');
-    count.setAttribute('aria-live', 'polite');
-    words.input.addEventListener('input', () => {
-      count.textContent = `${wordsOf(words.input.value).length} of 12 words`;
-      limit ??= new TimeLimit();
-      limit.then(() => {
-        words.input.value = '';
-        askWords(new TimeUp().message);
-      });
-    });
+  /** The time limit: the fields are emptied, and what they became is wiped. */
+  const expire = (): void => {
+    fields.clear();
+    askWords({ text: new TimeUp().message });
+  };
+  const arm = (): void => {
+    limit ??= new TimeLimit();
+    limit.then(expire);
+  };
+
+  /** Says why it did not work, above the button, where the person pressed it. */
+  const say = (why?: Problem): void => {
+    said.replaceChildren(...(why ? [problem(why.text), ...codeOf(why)] : []));
+    // Not while somebody types: then there is nothing to show, and the page must stay where it is.
+    if (why) said.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  const fields = wordFields({
+    onChange: () => {
+      say();
+      arm();
+    },
+    onSend: () => sheet.requestSubmit(),
+  });
+  const said = node('div');
+  const clear = button(
+    'Clear all',
+    () => {
+      fields.clear();
+      say();
+    },
+    'txt',
+  );
+  const sheet = form(wants === 'restore' ? 'Restore my ID' : 'Continue', () => take(), fields.element, said);
+  // Below the button that sends: a thumb on the way there must not empty the fields.
+  sheet.querySelector('.acts')!.append(clear);
+
+  /** The fields, with what they hold, and why the last try did not work. */
+  const askWords = (why?: Problem): void => {
+    if (fields.words().some(Boolean)) arm();
+    else {
+      limit?.stop();
+      limit = undefined;
+    }
     stage.show(
       TITLES[wants],
       paragraph('Enter the 12 words from your paper, in order.'),
-      ...(error ? [problem(error)] : []),
-      form(wants === 'restore' ? 'Restore my ID' : 'Continue', () => take(words.input), words.label, count),
+      sheet,
       caution('Enter it only on your own phone. We never ask for it in a message.'),
     );
-    if (error) words.input.focus();
+    say(why);
   };
 
-  const take = async (input: HTMLInputElement | HTMLTextAreaElement): Promise<void> => {
-    const typed = wordsOf(input.value);
-    // Every answer below shows a new field; the words do not stay in the old one.
-    input.value = '';
-    if (typed.length !== 12)
-      return askWords(`That is ${typed.length} ${typed.length === 1 ? 'word' : 'words'}. You need all 12.`);
+  /** Gives up: nothing of the phrase stays. */
+  const startAgain = (): void => {
+    fields.clear();
+    askWords();
+  };
+
+  const take = async (): Promise<void> => {
+    const unfinished = fields.unfinished();
+    if (unfinished) return say({ text: unfinished });
     let entropy: Uint8Array;
     try {
-      entropy = masterEntropyFromWords(typed);
+      // Every word is one of the list, so only the checksum can fail.
+      entropy = masterEntropyFromWords(fields.words());
     } catch {
-      return askWords('This recovery phrase doesn’t match. Check the spelling and the order of the words.');
+      return say(WRONG_TOGETHER);
     }
     // From here on the limit wipes what the words became.
     limit ??= new TimeLimit();
     limit.then(() => undefined);
     stage.wait('Looking for your ID');
     let words: Words | undefined;
+    let why: Problem | undefined;
     try {
       words = await Words.open(deps, entropy);
-      if (!words) return askWords('No ID uses this recovery phrase.');
-      await decide(words);
+      if (words) await decide(words);
+      else why = noId(deps.server ?? 'development');
     } catch (failure) {
-      askWords(reasonOf(failure));
+      why = failure instanceof TimeUp ? { text: failure.message } : problemOf(failure);
     } finally {
       words?.close();
-      limit?.stop();
     }
+    if (limit?.over) fields.clear();
+    // With a reason the words stay, and so does the time they have.
+    if (why) askWords(why);
+    else limit?.stop();
   };
 
   const decide = async (words: Words): Promise<void> => {
-    const here = await vault.load();
-    if (here && here.scid !== words.scid && !(await replaces())) return askWords();
+    const here = await vault.load().catch((failure: unknown) => {
+      throw new NotKept(failure);
+    });
+    if (here && here.scid !== words.scid && !(await replaces())) return startAgain();
     if (wants === 'change') return change(words, false);
     if (wants === 'list' && here?.scid === words.scid) return keep(words);
     if (await isLost()) return change(words, true);
@@ -161,7 +202,13 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
 
   const keep = async (words: Words): Promise<void> => {
     stage.wait('Restoring your ID');
-    await words.keep();
+    try {
+      await words.keep();
+    } catch (failure) {
+      // Keeping reads the log first: what the store or the core says is not about this browser.
+      if (storeSilent(failure) || (failure as { reason?: string } | null)?.reason) throw failure;
+      throw new NotKept(failure);
+    }
     await finish(words, 'Welcome back', []);
   };
 
@@ -194,7 +241,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
             await words.look();
             continue;
           }
-          return askWords();
+          return startAgain();
         }
         await words.look();
         kept = picked;
@@ -218,7 +265,8 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     ask<boolean>((answer) =>
       stage.show(
         'Master key not replaced yet',
-        problem(reasonOf(failure)),
+        problem(problemOf(failure).text),
+        ...codeOf(problemOf(failure)),
         ...(failure instanceof ChangeRefused ? [] : [caution(`Until this is done, ${who} can still do everything in your name.`)]),
         actions(
           button('Try again', () => answer(true), 'main'),
@@ -282,6 +330,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       }
       break;
     }
+    fields.clear();
     const hosts = check?.hosts ?? [];
     stage.show(
       title,
@@ -304,7 +353,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
         : []),
       ...(trouble ? [problem('Your list of devices didn’t open. Enter your recovery phrase again to retry.')] : []),
       actions(
-        ...(trouble ? [button('Enter recovery phrase', () => askWords())] : []),
+        ...(trouble ? [button('Enter recovery phrase', () => startAgain())] : []),
         deps.goOn ? button(deps.goOn.text, deps.goOn.go, 'main') : linkTo('See my ID', '/me', 'main'),
       ),
     );
@@ -325,6 +374,9 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
 
   askWords();
 }
+
+const codeOf = ({ code }: Problem): HTMLElement[] =>
+  code ? [quiet('If you ask for help, give this code: ', node('span', code, 'fault-code'))] : [];
 
 const KINDS: Record<KnownDevice['life'], string> = {
   device: 'An app or a host',

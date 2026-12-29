@@ -35,7 +35,7 @@ test('a listed app is shown by the build’s name; with no identity here the per
   await expect(connect.getByText('Page-chosen name')).toHaveCount(0);
   await expect(connect.getByRole('button', { name: 'Create my ID' })).toBeVisible();
   await connect.getByRole('button', { name: 'I already have one' }).click();
-  await expect(connect.getByLabel('Recovery phrase')).toBeVisible();
+  await expect(connect.getByLabel('Word 12')).toBeVisible();
   // The app is told nothing meanwhile, so it keeps the window open.
   expect((await log(page)).filter((m) => m.data.type !== 'ready')).toEqual([]);
 });

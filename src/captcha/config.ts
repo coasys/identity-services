@@ -1,4 +1,5 @@
 /** The captcha settings: which provider checks a token, and who may frame the widget page. */
+import { exactListedOrigin } from '../middleware/cors';
 import { CAPTCHA_ACTION, CaptchaConfigError, type CaptchaProvider, type CaptchaWidget } from './provider';
 import { LocalCaptcha, localSecret, localWidget } from './local';
 import { isTurnstileTestKey, Turnstile, turnstileWidget } from './turnstile';
@@ -77,6 +78,18 @@ function exactOrigin(name: string, value: string, env: CaptchaEnv): string {
   return url.origin;
 }
 
+/** The local development run (`development`) and the deployed dev Worker (`dev`). Never staging or production. */
+const isDevWorker = (env: CaptchaEnv) => env.ENVIRONMENT === 'development' || env.ENVIRONMENT === 'dev';
+
+/**
+ * An origin that may frame the page: as `exactOrigin`, or, on a dev Worker only, `capacitor://<host name>` of the
+ * Coasys ID iOS app (the page posts its result to it).
+ */
+function siteOrigin(value: string, env: CaptchaEnv): string {
+  if (isDevWorker(env) && exactListedOrigin(value)?.startsWith('capacitor://')) return value;
+  return exactOrigin('CAPTCHA_SITE_ORIGINS', value, env);
+}
+
 /** The widget page's configuration (public values only); null with `CAPTCHA=off`. */
 export function captchaPageFromEnv(env: CaptchaEnv): CaptchaPageConfig | null {
   if (env.CAPTCHA === 'off') return null;
@@ -88,7 +101,7 @@ export function captchaPageFromEnv(env: CaptchaEnv): CaptchaPageConfig | null {
   const siteOrigins = (env.CAPTCHA_SITE_ORIGINS ?? '')
     .split(/[\s,]+/)
     .filter((entry) => entry !== '')
-    .map((entry) => exactOrigin('CAPTCHA_SITE_ORIGINS', entry, env));
+    .map((entry) => siteOrigin(entry, env));
   if (siteOrigins.length === 0) throw new CaptchaConfigError('CAPTCHA_SITE_ORIGINS is not set');
   // The whole point of the page: the provider's script never runs where a key lives.
   if (siteOrigins.includes(origin)) {

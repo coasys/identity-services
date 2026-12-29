@@ -3,6 +3,7 @@ import { purgeCaptcha } from './captcha/check';
 import { captchaPageHost } from './captcha/page';
 import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
+import { corsForListedOrigins } from './middleware/cors';
 import { loggerMiddleware } from './middleware/logger';
 import { createOpenAPIApp } from './openapi';
 import { createVouchRoutes } from './vouch/routes';
@@ -64,6 +65,7 @@ app.openapi(healthRoute, async (c) => {
 
 // Every route sits under /api: the Worker serves only that path of coasys.id, so the
 // rest of the domain (the DID context under /ns, the offer page /o) stays free.
+app.use('/api/vouch/*', corsForListedOrigins());
 app.route('/api/vouch', createVouchRoutes());
 
 app.doc31('/api/openapi.json', {
