@@ -206,11 +206,7 @@ export class Words {
   /** Puts the current master key in this browser and changes nothing in the log. */
   async keep(): Promise<void> {
     const master = currentMaster(this.entropy, await logOf(this.deps.store, this.scid)) as MasterKey;
-    try {
-      await sealMaster(this.deps.vault, this.scid, master, { replace: true });
-    } catch {
-      throw new Error('Could not save your master key on this device.');
-    }
+    await sealMaster(this.deps.vault, this.scid, master, { replace: true });
   }
 
   /**

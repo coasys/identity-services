@@ -96,6 +96,13 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     },
     onSend: () => sheet.requestSubmit(),
   });
+  const back = linkTo('← Back', wants === 'restore' ? '/' : '/me', 'txt');
+  back.addEventListener('click', () => {
+    fields.clear();
+    limit?.stop();
+    limit = undefined;
+    say();
+  });
   const said = node('div');
   const clear = button(
     'Clear all',
@@ -118,6 +125,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     }
     stage.show(
       TITLES[wants],
+      ...(deps.goOn ? [] : [back]),
       paragraph('Enter the 12 words from your paper, in order.'),
       sheet,
       caution('Enter it only on your own phone. We never ask for it in a message.'),
