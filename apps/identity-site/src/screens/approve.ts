@@ -374,7 +374,9 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       app ? 'App added' : 'Browser added',
       ...(app ? [paragraph(bold('Now confirm on the computer too.'), ' The app joins only after that.')] : []),
       ...(here
-        ? [goBack(), quiet('It continues there by itself.')]
+        ? noHost
+          ? []
+          : [goBack(), quiet('It continues there by itself.')]
         : [paragraph(`If you lose that computer, remove the ${app ? 'app' : 'browser'} on this phone.`)]),
       ...(noHost ? [paragraph('You need a host to sign in, and you have none yet.')] : []),
       ...(shared ? [] : [problem('Your list of devices hasn’t reached it yet.')]),
