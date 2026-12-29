@@ -66,7 +66,7 @@ public class DirectoryIndexClient extends BridgeWebViewClient {
         return GATE_FILE;
     }
 
-    /** The same five routes as {@code isPhoneRoute} in {@code src/webViewGate.ts}. */
+    /** The same six routes as {@code isPhoneRoute} in {@code src/webViewGate.ts}. */
     static boolean isPhoneRoute(String path) {
         String bare = path;
         if (bare.endsWith("/index.html")) bare = bare.substring(0, bare.length() - "/index.html".length());
@@ -75,7 +75,8 @@ public class DirectoryIndexClient extends BridgeWebViewClient {
             || "/restore".equals(bare)
             || "/d".equals(bare)
             || "/connect".equals(bare)
-            || "/me".equals(bare);
+            || "/me".equals(bare)
+            || "/invite".equals(bare);
     }
 
     /**

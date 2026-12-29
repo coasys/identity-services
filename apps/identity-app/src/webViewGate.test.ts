@@ -9,6 +9,7 @@ import {
   WEBVIEW_TITLE,
   withAppPass,
 } from './webViewGate';
+import java from '../android/app/src/main/java/org/coasys/id/dev/DirectoryIndexClient.java?raw';
 
 const UA_124 =
   'Mozilla/5.0 (Linux; Android 15; sdk_gphone64_x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.219 Mobile Safari/537.36';
@@ -47,12 +48,19 @@ describe('oldWebViewPage', () => {
   });
 
   it('treats the phone routes as the ones that must stop', () => {
-    for (const path of ['/create', '/create/', '/restore', '/d', '/d/', '/connect', '/me', '/me/index.html']) {
+    for (const path of ['/create', '/create/', '/restore', '/d', '/d/', '/connect', '/me', '/me/index.html', '/invite', '/invite/']) {
       expect(isPhoneRoute(path), path).toBe(true);
     }
     for (const path of ['/', '/app', '/app/', '/link', '/how-it-works', '/native-selftest.html', '/webview-gate']) {
       expect(isPhoneRoute(path), path).toBe(false);
     }
+  });
+
+  it('names the same routes as the Android server, which holds the script back', () => {
+    const named = [...java.matchAll(/"(\/[a-z]+)"\.equals\(bare\)/g)].map(([, path]) => path);
+    expect(named.length).toBeGreaterThan(0);
+    for (const path of named) expect(isPhoneRoute(path), path).toBe(true);
+    for (const path of ['/create', '/restore', '/d', '/connect', '/me', '/invite']) expect(named).toContain(path);
   });
 
   it('adds the pass query without dropping the hash', () => {

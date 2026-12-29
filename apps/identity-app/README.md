@@ -91,16 +91,18 @@ Do not change a staging or production host for this. The dev hosts need the app 
 
 ## Deep links
 
-The QR code a desktop shows is `https://<site>/d#coasys:device:1:…`. This app claims only that path, on `dev.coasys.id`.
+The QR code a desktop shows is `https://<site>/d#coasys:device:1:…`. The code of a new host is `https://<site>/invite#host=…`: the camera on `/d` takes it too and goes to `/invite`, where the person confirms the address. This app claims only these two paths, on `dev.coasys.id`.
 
-The manifest has two intent filters, both `android:autoVerify="true"`, scheme `https`, host `dev.coasys.id`:
+The manifest has four intent filters, all `android:autoVerify="true"`, scheme `https`, host `dev.coasys.id`:
 
 - `android:path="/d"`
 - `android:pathPrefix="/d/"`
+- `android:path="/invite"`
+- `android:pathPrefix="/invite/"`
 
 `pathPrefix="/d"` is not used. It would also match `/downloads`. `/o` is not claimed. `/o` replaces the location with `coasys://link`.
 
-`routeDeepLink` (pure, unit-tested) returns `/d` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`). `appUrlOpen` routes every later open. The start page waits for that lookup. It skips its own redirect to `/me` only on the document that is opening the link. A later load of `/` in the same session runs the start page. The stored URL stays so the same link is not followed twice.
+`routeDeepLink` (pure, unit-tested) returns `/d` or `/invite` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`). `appUrlOpen` routes every later open. The start page waits for that lookup. It skips its own redirect to `/me` only on the document that is opening the link. A later load of `/` in the same session runs the start page. The stored URL stays so the same link is not followed twice.
 
 When the app is not installed, the `https` URL opens in the browser. App Links do that with no extra page.
 
