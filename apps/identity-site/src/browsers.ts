@@ -13,6 +13,8 @@ export interface ListedKey {
   addedAt?: number;
   /** The key log marks it as a sign-in key, which is what a linked browser gets. */
   browser: boolean;
+  /** The key log marks it as a bot's: it writes in its own name and is not the person. */
+  bot: boolean;
 }
 
 /** The fields this page reads of a device key in the folded key log. */
@@ -24,6 +26,8 @@ interface KeyRecord {
   unlinked: number | null;
   /** The log marks it `kind: "sign-in"`: the key of a linked browser. */
   signIn: boolean;
+  /** The log marks it `kind: "bot"`. */
+  bot: boolean;
 }
 
 /** The identity's live device keys, newest first. */
@@ -47,7 +51,7 @@ export async function liveKeysOf(
   const live = Object.values(keys)
     .filter((key) => key.revoked == null && key.unlinked == null)
     .sort((a, b) => b.added - a.added || b.id.localeCompare(a.id, undefined, { numeric: true }))
-    .map(({ id, sign, added, signIn }) => ({ id, sign, addedAt: appendedAt[added], browser: signIn }));
+    .map(({ id, sign, added, signIn, bot }) => ({ id, sign, addedAt: appendedAt[added], browser: signIn, bot }));
   return { keys: live, masters: masters.length };
 }
 
@@ -68,18 +72,20 @@ export interface Device extends ListedKey {
 export interface Devices {
   hosts: Device[];
   browsers: Device[];
+  /** The person's bots. They are no devices of the person: the key log marks them. */
+  bots: Device[];
   /** Keys that are neither, or that the list has no address for. */
   others: Device[];
 }
 
 /** The keys of the log with what the record says of them. Without a record they are listed all the same. */
 export function devicesOf(keys: ListedKey[], listed: Listed | undefined, ownSign: string | undefined): Devices {
-  const groups: Devices = { hosts: [], browsers: [], others: [] };
+  const groups: Devices = { hosts: [], browsers: [], bots: [], others: [] };
   for (const key of keys) {
     const host = listed?.hosts.find((h) => h.keyId === key.id);
     const name = shownName(host?.name ?? listed?.record.devices[key.id]?.name ?? '') || undefined;
     const needsAddress = !key.browser && !host && !!listed?.unlisted.includes(key.id);
-    const group = host ? groups.hosts : key.browser ? groups.browsers : groups.others;
+    const group = key.bot ? groups.bots : host ? groups.hosts : key.browser ? groups.browsers : groups.others;
     group.push({ ...key, name, url: host?.url, kind: host?.kind, needsAddress, own: key.sign === ownSign });
   }
   return groups;

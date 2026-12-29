@@ -684,3 +684,12 @@ summary {
     letter-spacing: 0.1em;
   }
 }
+
+/* The one-time link for a bot. A person can also select it by hand; Copy stays on a small screen. */
+.flow textarea.link {
+  height: 132px;
+  resize: none;
+  font-family: var(--mono);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}

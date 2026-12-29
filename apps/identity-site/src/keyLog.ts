@@ -19,8 +19,10 @@ interface LogEvent {
   unlink?: string | string[];
 }
 
+/** What sort of key the log says it is. */
+export type KeyMark = 'device' | 'browser' | 'bot';
 /** What a device is called here. */
-export type NameOf = (keyId: string, browser: boolean) => string;
+export type NameOf = (keyId: string, mark: KeyMark) => string;
 
 const day = (unixSeconds?: number): string =>
   unixSeconds ? new Date(unixSeconds * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
@@ -36,13 +38,20 @@ export function pictureOf(name: string, browser: boolean): IconName {
  * list), and a device that is gone from the list has none any more.
  */
 export function entriesOf(events: unknown[], appendedAt: number[], nameOf: NameOf): LogEntry[] {
-  const browsers = new Set<string>();
-  const called = (id: string) => nameOf(id, browsers.has(id));
-  const pictureFor = (ids: string[]) => (ids.length === 1 ? pictureOf(called(ids[0]), browsers.has(ids[0])) : 'server');
+  const marks = new Map<string, KeyMark>();
+  const markOf = (id: string) => marks.get(id) ?? 'device';
+  const called = (id: string) => nameOf(id, markOf(id));
+  const pictureFor = (ids: string[]): IconName => {
+    if (ids.length !== 1) return 'server';
+    const mark = markOf(ids[0]);
+    return mark === 'bot' ? 'bot' : pictureOf(called(ids[0]), mark === 'browser');
+  };
   const all = (ids: string[]) => (ids.length === 1 ? called(ids[0]) : `${ids.length} devices`);
   return (events as LogEvent[]).map((event, i) => {
     const date = day(appendedAt[i]);
-    for (const { id, kind } of event.add ?? []) if (kind === 'sign-in') browsers.add(id);
+    for (const { id, kind } of event.add ?? []) {
+      if (kind === 'sign-in' || kind === 'bot') marks.set(id, kind === 'bot' ? 'bot' : 'browser');
+    }
     const added = (event.add ?? []).map(({ id }) => id);
     const unlinked = event.unlink === undefined ? [] : [event.unlink].flat();
     switch (event.op) {
