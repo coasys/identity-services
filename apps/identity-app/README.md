@@ -119,15 +119,14 @@ Development build only, from `config/development.json` `identityApp`:
 
 The fingerprint is public. It is the debug key below. The Coasys app ids `org.coasys.app.dev` and `org.coasys.app.dev.debug` still have no fingerprint, so the build warns and omits those statements. Staging and production do not serve this file.
 
-`/.well-known/apple-app-site-association` is not served, because both `appleTeamId` values are null. Do not invent a Team ID. The Xcode project has none either: its owner gives it.
+The development build serves `/.well-known/apple-app-site-association` for `8R47Z975KF.org.coasys.id.dev` with `/d`, `/d/`, `/invite` and `/invite/`. The Team ID is `identityApp.appleTeamId` in `config/development.json`, read by its owner from the record of an uploaded build. The Coasys app (`nativeApp`) has none yet, so `/email/done` is not in the file. Never invent one. Staging and production serve no such file.
 
 What a human does for Universal Links:
 
-1. Put the Team ID that signs `org.coasys.id.dev` in `config/development.json`, `identityApp.appleTeamId`. The build then writes `/d`, `/d/`, `/invite` and `/invite/` for `<TeamID>.org.coasys.id.dev`.
-2. In the Apple developer account, turn on Associated Domains for the App ID. The entitlement `applinks:dev.coasys.id` is in the project already.
-3. Deploy the site to dev. No other step on the server: the header rules carry the type and there is no redirect. Check it: `curl -i https://dev.coasys.id/.well-known/apple-app-site-association` answers 200 and `application/json`.
-4. Install the app again. Apple's servers keep the old answer for up to a day; a development build can skip them with `applinks:dev.coasys.id?mode=developer` and the developer switch of the phone.
-5. Tap a link to `https://dev.coasys.id/invite#host=…` in Mail or Notes. A tap in Safari on a page of dev.coasys.id stays in Safari: that way is the scheme below.
+1. In the Apple developer account, turn on Associated Domains for the App ID. The entitlement `applinks:dev.coasys.id` is in the project already.
+2. Deploy the site to dev. No other step on the server: the header rules carry the type and there is no redirect. Check it: `curl -i https://dev.coasys.id/.well-known/apple-app-site-association` answers 200 and `application/json`.
+3. Install the app again. Apple's servers keep the old answer for up to a day; a development build can skip them with `applinks:dev.coasys.id?mode=developer` and the developer switch of the phone.
+4. Tap a link to `https://dev.coasys.id/invite#host=…` in Mail or Notes. A tap in Safari on a page of dev.coasys.id stays in Safari: that way is the scheme below.
 
 ### The app's own scheme
 

@@ -407,7 +407,6 @@ describe('the files that let a phone’s app take /email/done', () => {
       '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev',
       '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev.debug',
       '/.well-known/apple-app-site-association: no Apple Team ID',
-      '/.well-known/apple-app-site-association: no Apple Team ID for org.coasys.id.dev',
     ]);
     expect(JSON.parse(files['/.well-known/assetlinks.json'])).toEqual([
       {
@@ -423,6 +422,19 @@ describe('the files that let a phone’s app take /email/done', () => {
     expect(built).toEqual(JSON.parse(files['/.well-known/assetlinks.json']));
     const headers = rule(developmentDist, '/.well-known/assetlinks.json');
     expect(headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(readFileSync(path.join(developmentDist, '.well-known/apple-app-site-association'), 'utf8'))).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ['8R47Z975KF.org.coasys.id.dev'],
+            components: [{ '/': '/d' }, { '/': '/d/' }, { '/': '/invite' }, { '/': '/invite/' }],
+          },
+        ],
+      },
+    });
+    expect(rule(developmentDist, '/.well-known/apple-app-site-association')['Content-Type']).toBe('application/json');
+    for (const dist of [stagingDist, productionDist])
+      expect(filesUnder(dist)).not.toContain('.well-known/apple-app-site-association');
     expect(filesUnder(stagingDist)).not.toContain('.well-known/assetlinks.json');
     expect(filesUnder(productionDist)).not.toContain('.well-known/assetlinks.json');
   });
