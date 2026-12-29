@@ -20,6 +20,8 @@ export default defineConfig({
           EMAIL_SENDER: 'log',
           // Captcha tests build their own provider; the others run without one
           CAPTCHA: 'off',
+          // The origin the dev app reads the vouch routes from; https://localhost is not in it (src/middleware/cors.test.ts)
+          CORS_ORIGINS: 'https://coasys-id.invalid,capacitor://coasys-id.invalid',
         },
       },
     }),
