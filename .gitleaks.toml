@@ -19,3 +19,7 @@ regexes = ['''^983db3eb86f708cc0c497c47fefa7e12ff3b0a3cebb63cda9f732884e55ae095$
 [[allowlists]]
 description = "Generated, git-ignored output (only seen by local `gitleaks dir` scans)"
 paths = ['''(^|/)coverage/''', '''(^|/)node_modules/''', '''(^|/)\.wrangler/''', '''(^|/)dist/''']
+
+[[allowlists]]
+description = "Dev-flavor Android debug keystore only. The store password, key password and alias are the public Android debug pair. This is not a release key."
+paths = ['''(^|/)apps/identity-app/android/app/debug\.keystore$''']

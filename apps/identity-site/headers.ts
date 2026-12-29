@@ -11,7 +11,7 @@
  * popup: nothing may frame it, and its opener link is kept (`Cross-Origin-Opener-Policy: unsafe-none`).
  */
 
-import { appLinkFiles, DONE, type NativeApp } from './appLinks.ts';
+import { appLinkFiles, DONE, type IdentityAppLinks, type NativeApp } from './appLinks.ts';
 
 export interface SiteEndpoints {
   env: string;
@@ -22,6 +22,10 @@ export interface SiteEndpoints {
   captchaPage: string;
   /** The phone's Coasys app, for the files that let it take `/email/done`. */
   nativeApp: NativeApp;
+  /** The Coasys ID app, for `assetlinks.json` on `/d`. Absent until that environment has one. */
+  identityApp?: IdentityAppLinks;
+  /** Stable URL of the dev Android build. Present only in the development config, which serves `/app`. */
+  appDownload?: string;
   /**
    * Extra `connect-src` sources of `/connect`: a host on the person's own computer (`development`) and the programs of a
    * local test (`e2e`). Empty in production and staging.
@@ -133,11 +137,12 @@ function pageRules(e: SiteEndpoints): Rule[] {
     rule('/link', e, 'wasm'),
     rule('/d', e, 'wasm'),
     rule('/me', e, 'wasm'),
+    ...(e.appDownload ? [rule('/app', e, 'locked')] : []),
     rule('/invite', e, 'join'),
     rule(NOT_FOUND, e, 'locked'),
     rule('/assets/*', e, 'asset'),
     exact(rule('/.well-known/identity-site-build.json', e, 'locked')),
-    ...Object.keys(appLinkFiles(e.nativeApp).files).map((path) => exact(rule(path, e, 'locked'))),
+    ...Object.keys(appLinkFiles(e.nativeApp, e.identityApp).files).map((path) => exact(rule(path, e, 'locked'))),
   ];
 }
 

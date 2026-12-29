@@ -1,6 +1,6 @@
 # identity-services
 
-The public HTTP services of the Coasys identity stack: one Cloudflare Worker (Hono, D1, Drizzle) at the repository root, and the coasys.id static site in `apps/identity-site/` (a pnpm workspace, two packages). The site came from coasys/we `apps/identity-site` (WE PR #543, commit 1c43b7910).
+The public HTTP services of the Coasys identity stack: one Cloudflare Worker (Hono, D1, Drizzle) at the repository root, the coasys.id static site in `apps/identity-site/`, and the phone app in `apps/identity-app/` (a pnpm workspace, three packages). The site came from coasys/we `apps/identity-site` (WE PR #543, commit 1c43b7910).
 
 | Environment | URL |
 |---|---|
@@ -64,6 +64,7 @@ src/lib/email-sender.ts   mail senders (http, allowlist, log)
 src/middleware/           error handler, request logger, rate limiter
 src/test-setup.ts         applies migrations/ to the test D1
 apps/identity-site/       the coasys.id static site: its own package (Vite, happy-dom, Playwright), README.md inside
+apps/identity-app/        the Coasys ID phone app (Capacitor). Android is in the repo. iOS is added beside it. README.md inside
 scripts/ad4m-pin.mjs      moves the three ad4m snapshot pins together
 pnpm-workspace.yaml       packages: apps/*; the Worker is the root package
 migrations/               D1 SQL migrations (drizzle-kit output)

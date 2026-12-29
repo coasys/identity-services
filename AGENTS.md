@@ -1,12 +1,12 @@
 # AGENTS.md
 
 ## What this is
-A pnpm workspace of two packages: one Cloudflare Worker at the root serving the identity stack's public services (today the email check and vouching), and the coasys.id static site in `apps/identity-site/` (Cloudflare Pages), which has its own AGENTS.md and README.md. The Worker answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev), and serves the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.`, `dev-check.`); the rest of each host is the identity site (its pages, among them the offer page `/o`) and the DID context (`/ns`). The hosting index is a separate service.
+A pnpm workspace of three packages: one Cloudflare Worker at the root serving the identity stack's public services (today the email check and vouching), the coasys.id static site in `apps/identity-site/` (Cloudflare Pages), which has its own AGENTS.md and README.md, and the phone app in `apps/identity-app/`. The Worker answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev), and serves the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.`, `dev-check.`); the rest of each host is the identity site (its pages, among them the offer page `/o`) and the DID context (`/ns`). The hosting index is a separate service.
 
 It is not a user-account service for executors, not billing, and not executor provisioning.
 
 ## Commands
-`pnpm lint`, `pnpm typecheck`, `pnpm test` must all pass before a change is done; for a change in `apps/identity-site/` also `pnpm site:typecheck` and `pnpm site:test`. `pnpm test` runs only the Worker's tests (workerd); the site's run through `pnpm site:test`. Run `unset NODE_ENV` before `pnpm install`. See README.md for the rest.
+`pnpm lint`, `pnpm typecheck`, `pnpm test` must all pass before a change is done; for a change in `apps/identity-site/` also `pnpm site:typecheck` and `pnpm site:test`. For a change in `apps/identity-app/` also `pnpm --filter ./apps/identity-app test` and `pnpm --filter ./apps/identity-app typecheck`. `pnpm test` runs only the Worker's tests (workerd); the site's run through `pnpm site:test`. Run `unset NODE_ENV` before `pnpm install`. See README.md for the rest.
 
 ## Layout
 See README.md. A feature owns its own folder under `src/` (routes, service logic, tests) and mounts its routes in `src/index.ts`. Shared pieces stay small: `src/lib/errors.ts`, `src/openapi.ts`, `src/middleware/`.
@@ -40,5 +40,5 @@ Routes, tables, mail and config are in README.md ("Vouching"); operations in htt
 - Top-level `[vars]` in `wrangler.toml` are not inherited by `[env.*]`: set every var per env.
 - The rate limiter counts per isolate, not globally.
 - The D1 ids in `wrangler.toml` are placeholders until an operator creates the databases. Never put secrets in `wrangler.toml` or `[vars]`; use `wrangler secret put`.
-- Keep `.gitleaks.toml` allowlists narrow: public test values only, never whole files.
+- Keep `.gitleaks.toml` allowlists narrow: public test values only, never whole files. The one path exception is `apps/identity-app/android/app/debug.keystore`: the dev debug key, whose passwords are the public Android debug pair. A regex cannot name those bytes. It is not a release key.
 - No dependency may be added without a reason; this Worker stays small.

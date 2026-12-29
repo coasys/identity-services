@@ -7,7 +7,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { appLinkFiles, type NativeApp } from '../appLinks.ts';
-import { endpoints } from '../config/endpoints.mjs';
+import { endpoints, refuseDebugFingerprint } from '../config/endpoints.mjs';
 import { parseHeaders, renderHeaders, renderNginxHeaders } from '../headers.ts';
 import { checkLive, urlOf } from '../scripts/check-live.ts';
 
@@ -368,6 +368,96 @@ describe('the files that let a phone’s app take /email/done', () => {
     // A build without the values has no rule for them either.
     expect(rules(stagingDist).some((r) => /assetlinks|apple-app/.test(r.path))).toBe(false);
   });
+
+  it('serves assetlinks for the identity app in the development build', () => {
+    const print = '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+    const { files, missing } = appLinkFiles(development.nativeApp, development.identityApp);
+    expect(missing).toEqual([
+      '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev',
+      '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev.debug',
+      '/.well-known/apple-app-site-association: no Apple Team ID',
+    ]);
+    expect(JSON.parse(files['/.well-known/assetlinks.json'])).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'org.coasys.id.dev',
+          sha256_cert_fingerprints: [print],
+        },
+      },
+    ]);
+    const built = JSON.parse(readFileSync(path.join(developmentDist, '.well-known/assetlinks.json'), 'utf8'));
+    expect(built).toEqual(JSON.parse(files['/.well-known/assetlinks.json']));
+    const headers = rule(developmentDist, '/.well-known/assetlinks.json');
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(filesUnder(stagingDist)).not.toContain('.well-known/assetlinks.json');
+    expect(filesUnder(productionDist)).not.toContain('.well-known/assetlinks.json');
+  });
+
+  /**
+   * The committed debug keystore is public. Anybody can sign `org.coasys.id.dev`.
+   * That fingerprint is the development assetlinks entry and nothing else.
+   */
+  const DEBUG_PRINT =
+    '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+
+  it('lists exactly the debug fingerprint of org.coasys.id.dev in the development build', () => {
+    const built = JSON.parse(readFileSync(path.join(developmentDist, '.well-known/assetlinks.json'), 'utf8')) as {
+      target: { package_name: string; sha256_cert_fingerprints: string[] };
+    }[];
+    expect(built).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'org.coasys.id.dev',
+          sha256_cert_fingerprints: [DEBUG_PRINT],
+        },
+      },
+    ]);
+  });
+
+  it('keeps the debug fingerprint and every org.coasys.id package out of staging and production', () => {
+    const bare = DEBUG_PRINT.replace(/:/g, '');
+    const configDir = path.resolve(import.meta.dirname, '../config');
+    for (const name of ['staging.json', 'production.json']) {
+      const text = readFileSync(path.join(configDir, name), 'utf8').toUpperCase();
+      expect(text, name).not.toContain(DEBUG_PRINT);
+      expect(text, name).not.toContain(bare);
+      expect(text, name).not.toContain('ORG.COASYS.ID');
+    }
+    for (const [label, dist] of [
+      ['staging', stagingDist],
+      ['production', productionDist],
+    ] as const) {
+      for (const rel of filesUnder(dist)) {
+        const text = readFileSync(path.join(dist, rel)).toString('latin1').toUpperCase();
+        expect(text, `${label} ${rel}`).not.toContain(DEBUG_PRINT);
+        expect(text, `${label} ${rel}`).not.toContain(bare);
+        expect(text, `${label} ${rel}`).not.toMatch(/ORG\.COASYS\.ID/);
+      }
+    }
+  });
+});
+
+describe('the public debug signing key', () => {
+  const print =
+    '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
+
+  it('is refused in a staging or production config, including without colons', () => {
+    for (const env of ['staging', 'production'] as const) {
+      expect(() => refuseDebugFingerprint(env, { identityApp: { androidCertificates: { x: [print] } } })).toThrow(
+        /debug signing key/,
+      );
+      expect(() => refuseDebugFingerprint(env, { note: print.toLowerCase() })).toThrow(/debug signing key/);
+      expect(() => refuseDebugFingerprint(env, { note: print.replace(/:/g, '') })).toThrow(/debug signing key/);
+    }
+    expect(() => refuseDebugFingerprint('development', { note: print })).not.toThrow();
+    expect(() => refuseDebugFingerprint('e2e', { note: print })).not.toThrow();
+    expect(() => endpoints('staging', STORE_KEY)).not.toThrow();
+    expect(() => endpoints('production', STORE_KEY)).not.toThrow();
+  });
 });
 
 describe('the built site', () => {
@@ -623,6 +713,41 @@ describe('endpoints', () => {
     expect(() => endpoints('prod', STORE_KEY)).toThrow(/COASYS_ENV/);
     expect(() => endpoints('staging', undefined)).toThrow(/COASYS_STORE_KEY/);
     expect([development, staging, production].map((env) => env.unlistedApps)).toEqual([true, false, false]);
+  });
+
+  it('serves /app only in the development build, with the download link and the same policy', () => {
+    expect(filesUnder(developmentDist)).toContain('app/index.html');
+    for (const dist of [stagingDist, productionDist, e2eDist]) expect(filesUnder(dist)).not.toContain('app/index.html');
+    const html = readFileSync(path.join(developmentDist, 'app/index.html'), 'utf8');
+    expect(html).toContain('Get Coasys ID for Android (dev build)');
+    expect(html).toContain(`href="${development.appDownload}"`);
+    expect(development.appDownload).toBe(
+      'https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk',
+    );
+    expect(html).toContain('Test build. Use a throwaway ID only. Anybody can make an update for this app.');
+    expect(html).toContain(
+      'href="https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk.sha256"',
+    );
+    expect(html).toContain(
+      'href="https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.json"',
+    );
+    expect(html).not.toMatch(/fetch\(|connect-src github/);
+    expect(html).not.toContain('__APP_DOWNLOAD__');
+    const productionText = filesUnder(productionDist)
+      .filter((file) => /\.(html|js)$/.test(file))
+      .map((file) => readFileSync(path.join(productionDist, file), 'utf8'))
+      .join('\n');
+    expect(productionText).not.toContain('Test build');
+    expect(html).not.toMatch(/<style|\son[a-z]+=|style=|<script(?![^>]*\ssrc=)/);
+    for (const spelling of ['/app', '/app/', '/app/index.html']) {
+      const headers = rule(developmentDist, spelling);
+      expect(directive(headers['Content-Security-Policy'], 'frame-ancestors'), spelling).toBe("'none'");
+      expect(headers['X-Frame-Options'], spelling).toBe('DENY');
+      expect(directive(headers['Content-Security-Policy'], 'script-src'), spelling).toBe("'self'");
+      expect(headers['Content-Security-Policy'], spelling).not.toMatch(/unsafe-inline/);
+      expect(headers['Cache-Control'], spelling).toBe('no-store');
+    }
+    expect(rules(stagingDist).some((r) => pageOf(r.path) === '/app')).toBe(false);
   });
 
   it('names the phone’s app of each environment, and no value that nobody gave', () => {

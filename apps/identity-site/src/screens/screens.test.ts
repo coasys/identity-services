@@ -490,6 +490,29 @@ describe('the restore page', () => {
     expect((await fresh.record.sync()).hosts.map((h) => h.name)).toEqual(['Garden']);
   });
 
+  it('names the failed save step without showing the underlying error', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const vault = { ...fresh.vault, exclusive: async () => { throw new Error('private-detail'); } };
+    const r = await restoreOn(net, fresh).open({ vault });
+    await r.give(words);
+    await r.page.press('I still have it');
+    await r.page.sees('This phone couldn’t keep the key.');
+    expect(r.page.text()).not.toContain('private-detail');
+    expect(r.held().filter(Boolean)).toHaveLength(12);
+  });
+
+  it('clears entered words before returning home from recovery', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const r = await restoreOn(net, fresh).open();
+    r.type(0, words[0]);
+    expect(r.held()[0]).toBe(words[0]);
+    const back = r.root.querySelector<HTMLAnchorElement>('a[href="/"]')!;
+    expect(back.textContent).toContain('Back');
+    back.addEventListener('click', (event) => event.preventDefault());
+    back.click();
+    expect(r.held().every((value) => !value)).toBe(true);
+  });
+
   it('locks the lost phone out, keeps the host the person ticked, and shows its address', async () => {
     const { net, old, fresh, words, signIn } = await twoPhones();
     const r = await restoreOn(net, fresh).open();

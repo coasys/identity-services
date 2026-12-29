@@ -1,0 +1,24 @@
+{
+  "private": true,
+  "name": "@coasys/identity-app",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:web": "COASYS_ENV=development pnpm --filter @coasys/identity-site build && node scripts/copy-web.mjs",
+    "build:android": "pnpm build:web && pnpm exec cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "esbuild": "^0.27.2",
+    "happy-dom": "20.14.6",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  }
+}

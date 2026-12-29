@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Coasys ID</string>
+    <string name="title_activity_main">Coasys ID</string>
+    <string name="package_name">org.coasys.id.dev</string>
+    <string name="custom_url_scheme">org.coasys.id.dev</string>
+</resources>
