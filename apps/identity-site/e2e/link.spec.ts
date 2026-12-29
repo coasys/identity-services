@@ -35,6 +35,8 @@ let store: Awaited<ReturnType<typeof startStore>>;
 let host: Program;
 /** A host that nobody has used before the test of one phone. */
 let other: Program;
+/** The person's first host. */
+let third: Program;
 let servers: http.Server[] = [];
 let phoneBrowser: Browser;
 let phone: BrowserContext;
@@ -52,9 +54,10 @@ test.beforeAll(async ({ browser }, info) => {
   test.setTimeout(300_000);
   dir = mkdtempSync(path.join(tmpdir(), 'identity-site-link-'));
   store = await startStore(AD4M_IDENTITY_STORE!, 4402, SITE);
-  [host, other] = await Promise.all([
+  [host, other, third] = await Promise.all([
     startHost(AD4M_EXECUTOR!, 4403, store),
     startHost(AD4M_EXECUTOR!, 4405, store, 'Other Host'),
+    startHost(AD4M_EXECUTOR!, 4407, store, 'Third Host'),
   ]);
   const dist = path.join(dir, 'dist');
   buildSite(dist, store);
@@ -105,7 +108,7 @@ test.afterAll(async ({ browser }) => {
     server.closeAllConnections();
     server.close();
   }
-  await Promise.all([host?.stop(), other?.stop()]);
+  await Promise.all([host?.stop(), other?.stop(), third?.stop()]);
   await store?.stop();
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
@@ -205,6 +208,21 @@ test('an app on a computer that is not linked: the computer is linked in the app
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(mobile.getByText('Browser added')).toBeVisible();
   await expect(connect.popup.getByRole('heading', { name: 'Sign in to Coasys?' })).toBeVisible({ timeout: 20_000 });
+  await expect(connect.popup.getByText('You have no host yet')).toBeVisible();
+
+  // One scan was enough for both: the phone goes on to the person's first host, and the window shows it.
+  await expect(mobile.getByText('You need a host to sign in, and you have none yet.')).toBeVisible();
+  await shot(mobile, '35a-phone-no-host-yet');
+  await mobile.getByRole('link', { name: 'Add a host' }).click();
+  await mobile.getByLabel('Host address').fill(third.url);
+  await mobile.getByRole('button', { name: 'Continue' }).click();
+  await mobile.getByRole('checkbox', { name: 'I know this address' }).check();
+  await mobile.getByRole('button', { name: 'Add this host' }).click();
+  await expect(mobile.getByRole('heading', { name: 'Host added' })).toBeVisible({ timeout: 30_000 });
+  await expect(connect.popup.getByRole('radio', { name: 'Third Host' })).toBeChecked({ timeout: 30_000 });
+  expect((await connect.messages()).map((message) => message.type)).toEqual(['ready']);
+  const answer = await connect.connect();
+  expect(answer, answer.reason).toMatchObject({ type: 'connected', executor: third.url });
   await connect.close();
   await mobile.close();
 });
@@ -238,7 +256,6 @@ test('a new host: the computer shows its code, the phone scans it and adds the h
   await link();
   const before = (await log()).length;
   const early = await openConnect(computer);
-  await expect(early.popup.getByText('You have no host yet')).toBeVisible();
   await early.type(host.url);
   await early.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
   await early.popup.getByRole('checkbox', { name: 'I know this address' }).check();

@@ -1,4 +1,4 @@
-import type { HostList, HostOption, NoHosts } from '../hosts';
+import { type HostList, type HostOption, type NoHosts, shownAddress } from '../hosts';
 import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
@@ -132,26 +132,29 @@ export class Screen {
    * The person's go-ahead, with their own hosts to pick from; the first is picked already. One host is shown too, so
    * the person sees where they sign in. A typed address is the way out. `named` is the host an app's message
    * names: one of their own is picked already, and any other one is shown as what it is, and never picked for them. The
-   * answer is what `hostUrl` made of the address, which is also what the person read. `note` says
+   * answer is what `hostUrl` made of the address, which is also what the person read. `first` is the host
+   * this build offers to a person who has none. `note` says
    * why the picker comes where the person did not expect it (the silent sign-in at the app's host failed).
    */
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    { named, suggested = '', note }: { named?: string; suggested?: string; note?: string } = {},
+    { named, suggested = '', note, first: offered }: { named?: string; suggested?: string; note?: string; first?: string } = {},
   ): void {
     const typed = (text = '') => this.typed(onPick, suggested, text);
     const other = button('Use another address', () => typed(), 'txt');
     const own = list.options.map((option) => ({ ...option, url: hostUrl(option.url) }));
     const foreign = named !== undefined && !own.some(({ url }) => url === named) ? named : undefined;
-    if (!own.length && !foreign) {
+    // Only for a person with no host at all: the one host this build names. It is new to them, and takes the step for one.
+    const trial = offered && list.why === 'none' && !own.length ? hostUrl(offered) : undefined;
+    if (!own.length && !foreign && !trial) {
       const text = NO_HOSTS[list.why ?? 'none'][list.canAdd ? 'phone' : 'computer'];
       // On the phone, with no host at all, and where nothing better is known, the address is the next step.
       if (list.canAdd || list.why === 'failed' || list.why === 'none') typed(text);
       else this.ask(caution(text), actions(other));
       return;
     }
-    const first = own.some(({ url }) => url === named) ? named : own[0]?.url;
+    const first = own.some(({ url }) => url === named) ? named : (own[0]?.url ?? (foreign ? undefined : trial));
     const picker = choices('radio', own.length ? 'Your hosts' : 'Hosts', [
       ...own.map((option) => ({
         value: option.url,
@@ -159,6 +162,16 @@ export class Screen {
         details: detailsOf(option),
         chosen: option.url === first,
       })),
+      ...(trial && trial !== foreign
+        ? [
+            {
+              value: trial,
+              title: shownAddress(trial),
+              details: ['Coasys’ own host for trying'],
+              chosen: trial === first,
+            },
+          ]
+        : []),
       ...(foreign
         ? [{ value: foreign, title: foreign, details: ['Suggested by the app. It isn’t one of your hosts.'] }]
         : []),
@@ -175,7 +188,9 @@ export class Screen {
     );
     this.ask(
       ...(note ? [caution(note)] : []),
-      quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.'),
+      own.length || !trial
+        ? quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.')
+        : paragraph('You have no host yet. Choose one to sign in to.'),
       picker.element,
       actions(go, other),
     );

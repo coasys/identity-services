@@ -23,7 +23,7 @@ import { ad4mExecutor } from './session';
 import { approvedHosts, lastHost, rememberHost, usedHosts } from './usedHosts';
 import { masterSigner } from './webSigner';
 
-declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boolean };
+declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boolean; exampleHost?: string };
 
 const stage = Stage.ofPage();
 const screen = new Screen(stage);
@@ -43,10 +43,10 @@ const signer = pageSigner(
  * request stays in this page's memory, and its window stays the opener, so they go straight back to it. A phone
  * creates an ID or brings one back; a computer is linked from the phone.
  */
-async function onboard(app: RegisteredApp, again = false): Promise<void> {
+async function onboard(app: RegisteredApp, again = false): Promise<boolean> {
   await resumeChange(stage, words);
-  if (!again && (await holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault })) !== 'nothing') return;
-  if (!offersIdentityPages()) return new Promise((resolve) => void linkOn(stage, resolve));
+  if (!again && (await holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault })) !== 'nothing') return false;
+  if (!offersIdentityPages()) return new Promise((resolve) => void linkOn(stage, () => resolve(true)));
   await arrive({
     stage,
     title: 'Sign in with your Coasys ID',
@@ -56,6 +56,7 @@ async function onboard(app: RegisteredApp, again = false): Promise<void> {
     back: `Continue to ${app.name}`,
     app: phoneApp && ((ask, done) => button('Use the app', () => void linkOn(stage, done, ask))),
   });
+  return true;
 }
 
 /** Another tab removed the ID: nothing here can sign any more. The app hears it from its own closed window. */
@@ -94,8 +95,9 @@ const deps = {
     }
   },
   onboard: async (app: RegisteredApp, again?: boolean) => {
-    await onboard(app, again);
+    const now = await onboard(app, again);
     await followRemoval(removed);
+    return now;
   },
   phone: {
     link: (host: string) => inviteLink(`${window.location.origin}${INVITE_ROUTE}`, { host }),
@@ -103,6 +105,7 @@ const deps = {
     // The browser's own link says whose log it is.
     watch: () => watchKeys({ store, scid: async () => (await indexedDbBrowserKeyVault.load())?.scid }),
   },
+  firstHost: __ENDPOINTS__.exampleHost,
   lastHost: lastHost(window.localStorage),
   approved: approvedHosts(window.localStorage),
 };
