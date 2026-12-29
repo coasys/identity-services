@@ -1,4 +1,3 @@
-import { BrowserLink } from '@coasys/identity-wasm';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { base58, linkStore, mePage, phoneWithIdentity, unbase58 } from '../tests/linkStore.ts';
@@ -294,19 +293,6 @@ describe('a code or an offer that is for an app', () => {
     expect(await reason(asApp(w.codes[0]), 'sign-in')).toBe('NotASignIn');
     expect(await reason(w.codes[0], 'device')).toBe('NotAnApp');
     expect([...w.net.offers.values()].filter((o) => o.state !== 'spent')).toEqual([]);
-  });
-
-  it('on the phone: says that a web page cannot keep the master key', async () => {
-    const w = await world();
-    await w.computer();
-    await vi.waitFor(() => expect(w.codes).toHaveLength(1));
-    const open = vi.spyOn(BrowserLink, 'open').mockImplementation(() => {
-      throw { code: 'link', reason: 'MasterNotAllowed', detail: '' };
-    });
-    const mobile = await w.phonePage();
-    await mobile.press('Scan the code');
-    await mobile.sees('A web page can’t hold your master key');
-    open.mockRestore();
   });
 
   it('on the computer: ends the link, claims nothing and keeps no key', async () => {

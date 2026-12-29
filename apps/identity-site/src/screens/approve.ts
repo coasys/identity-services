@@ -54,7 +54,6 @@ const reasons: Record<string, string> = {
   Gone: 'Linking stopped on the computer.',
   NotAnApp: 'That code is for a browser. Scan the code the app shows.',
   AsksForMaster: 'That browser asked for more access than a link allows.',
-  MasterNotAllowed: 'A web page can’t hold your master key.',
   NotASignIn: 'That code is for an app. Scan the code in the computer’s browser.',
   NotMaster: 'This phone has an old master key. Restore your ID with your recovery phrase.',
 };
