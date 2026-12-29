@@ -361,9 +361,12 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
   const share = async (claimed: Claimed): Promise<void> => {
     const { deviceKey, name, app } = claimed;
     let shared = true;
+    /** The person has no host at all, by the list that was just read. */
+    let noHost = false;
     try {
       await record.note(deviceKey, { type: app ? 'app' : 'browser', name });
-      await within(LIST_WAIT_MS, record.sync());
+      const { hosts, unlisted } = await within(LIST_WAIT_MS, record.sync());
+      noHost = !app && !hosts.length && !unlisted.length;
     } catch {
       shared = false;
     }
@@ -373,10 +376,12 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       ...(here
         ? [goBack(), quiet('It continues there by itself.')]
         : [paragraph(`If you lose that computer, remove the ${app ? 'app' : 'browser'} on this phone.`)]),
+      ...(noHost ? [paragraph('You need a host to sign in, and you have none yet.')] : []),
       ...(shared ? [] : [problem('Your list of devices hasn’t reached it yet.')]),
       actions(
         ...(shared ? [] : [button('Send the list again', () => share(claimed), 'main')]),
-        linkTo('My ID', '/me', shared ? 'main' : 'plain'),
+        ...(noHost ? [linkTo('Add a host', '/me#add', 'main')] : []),
+        linkTo('My ID', '/me', shared && !noHost ? 'main' : 'plain'),
       ),
     );
   };

@@ -18,7 +18,10 @@ addEventListener('pageshow', (event) => event.persisted && location.reload());
 // `/me#remove` leads straight to the removal, also from this page, and past a key change that cannot be finished.
 const removing = window.location.hash === '#remove';
 if (removing) history.replaceState(null, '', window.location.pathname);
-window.addEventListener('hashchange', () => window.location.hash === '#remove' && window.location.reload());
+// `/me#add`, from the end of a link: the person has no host yet.
+const adding = window.location.hash === '#add';
+if (adding) history.replaceState(null, '', window.location.pathname);
+window.addEventListener('hashchange', () => ['#remove', '#add'].includes(window.location.hash) && window.location.reload());
 
 if ((await holds({ master: kept.vault, linked: kept.linked })) === 'nothing') location.replace('/');
 else {
@@ -31,6 +34,7 @@ else {
     store,
     record,
     removing,
+    adding,
     site: __ENDPOINTS__.site,
     exampleHost: __ENDPOINTS__.exampleHost,
     // A page that came straight to the removal has not looked for an unfinished key change yet.

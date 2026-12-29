@@ -10,7 +10,6 @@ import {
   node,
   paragraph,
   problem,
-  quiet,
   reasonOf,
   type Stage,
   status,
@@ -142,6 +141,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
     const showQr = (link: string): void =>
       stage.show(
         'Use your ID in this browser',
+        ...(deps.onLinked ? [paragraph('No ID yet? Scan the same code.')] : []),
         beside(
           qrImage(link, 'QR code to scan with your phone', 'L'),
           ...said,
@@ -151,7 +151,6 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
             ['Scan this code.'],
           ),
           safe,
-          ...(deps.onLinked ? [quiet('No ID yet? Scan the same code.')] : []),
           status('Waiting for your phone…'),
           actions(cancel, ...(deps.onBack ? [back] : [])),
         ),

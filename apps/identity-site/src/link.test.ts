@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { base58, linkStore, mePage, phoneWithIdentity, unbase58 } from '../tests/linkStore.ts';
+import { base58, hostOn, linkStore, mePage, phoneWithIdentity, unbase58 } from '../tests/linkStore.ts';
 import { person } from '../tests/page.ts';
 import { memoryBrowserKeyVault, memoryMasterVault } from '../tests/vault.ts';
 import { isDeviceLink, openDeviceLink } from './approveLink.ts';
@@ -10,6 +10,7 @@ import { liveKeys } from './browsers.ts';
 import { browserSigner, pageSigner } from './browserSigner.ts';
 import { CameraError } from './camera.ts';
 import { type LoginAsk, NeedsLink, type WebSigner } from './frame.ts';
+import { addHostedDevice } from './hostJoin.ts';
 import { browserName, runLink } from './link.ts';
 import { Stage } from './look/parts.ts';
 import { idGroups } from './look/parts.ts';
@@ -348,6 +349,56 @@ describe('a browser and the app on one phone', () => {
     expect(w.codes).toHaveLength(1);
     await pc.press('Back');
     expect(onBack).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the first host, right after the link', () => {
+  it('is offered on the phone to a person who has none, as a step of its own', async () => {
+    const w = await world();
+    const { mobile, code } = await w.toCode();
+    mobile.type(code);
+    await mobile.press('Add this browser');
+    await mobile.sees('Browser added');
+    expect(mobile.text()).toContain('You need a host to sign in, and you have none yet.');
+    expect([...mobile.root.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Add a host', '/me#add'],
+      ['My ID', '/me'],
+    ]);
+  });
+
+  it('is not offered to a person who has one', async () => {
+    const w = await world();
+    await addHostedDevice({
+      vault: w.phone.vault,
+      store: w.net.store,
+      host: hostOn(w.net).executor,
+      scid: w.phone.scid,
+      onAdded: ({ deviceKey }) =>
+        w.phone.record.note(deviceKey, { type: 'host', name: 'Garden', kind: 'server', address: 'https://garden.example' }),
+    });
+    const { mobile, code } = await w.toCode();
+    mobile.type(code);
+    await mobile.press('Add this browser');
+    await mobile.sees('Browser added');
+    expect(mobile.root.querySelector('a[href="/me#add"]')).toBeNull();
+  });
+
+  it('opens the page of the ID at the form', async () => {
+    const w = await world();
+    const root = document.createElement('div');
+    await runMePage({ ...mePage(w.net, w.phone, new Stage(root)), adding: true });
+    expect(root.querySelector('h1')?.textContent).toBe('Add a host');
+    const page = person(root);
+    await page.press('Back');
+    await page.sees('Your devices');
+  });
+
+  it('tells a person with no ID on a computer at once that the same code is for them', async () => {
+    const w = await world();
+    const pc = await w.computer({ onLinked: () => undefined });
+    await pc.sees('No ID yet? Scan the same code.');
+    expect(pc.root.querySelector('h1')?.nextElementSibling?.textContent).toBe('No ID yet? Scan the same code.');
+    await pc.press('Cancel');
   });
 });
 
