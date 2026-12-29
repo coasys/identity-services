@@ -27,6 +27,7 @@ import { paintStrand } from '../look/strand';
 import type { MasterVault } from '../masterVault';
 import { type Listed, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault, shownName } from '../record';
 import { heldId } from '../erase';
+import type { ServerName } from '../restoreProblem';
 import { type StoreClient, UnknownId } from '../store';
 import { LINK_ROUTE, USE_HERE } from './computer';
 import { runRemove, showUnknownId, storeKnows } from './remove';
@@ -40,6 +41,8 @@ export interface MePageDeps {
   record: Pick<PhoneRecord, 'sync' | 'note' | 'noteLog' | 'ownKey'>;
   /** The apps of this build, origin to name. */
   apps: Record<string, string>;
+  /** The server this build keeps IDs on, for the screen of an ID it does not know. */
+  server: ServerName;
   storage?: Storage;
   /** Told when the ID was removed from this browser. */
   onRemoved: () => void;
@@ -103,7 +106,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       );
     } catch (failure) {
       if (failure instanceof LockedOut) return lockedOut();
-      if (failure instanceof UnknownId) return showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
+      if (failure instanceof UnknownId) return showUnknownId(stage, deps.server, button('Remove it', removeUnknown, 'main'));
       stage.show(
         'Your Coasys ID',
         problem(reasonOf(failure)),
@@ -467,7 +470,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     const scid = await heldId(deps);
     if (!scid || (await storeKnows(store, scid))) remove();
     // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
-    else showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
+    else showUnknownId(stage, deps.server, button('Remove it', removeUnknown, 'main'));
   } else await look();
 }
 

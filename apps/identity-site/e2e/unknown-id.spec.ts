@@ -47,14 +47,14 @@ const held = (page: Page) =>
       }),
   );
 
-const title = 'This ID isn’t on Coasys anymore';
+const title = 'This ID isn’t on the development server';
 
 test('/me says the ID is only on this device and removes it, with no way to try again', async ({ page }) => {
   await page.goto(`${SITE}/how-it-works`);
   await holdAnId(page);
   await page.goto(`${SITE}/me`);
   await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText('It’s still on this device, but Coasys can’t find it.')).toBeVisible();
+  await expect(page.getByText('It’s still on this device. It may have been removed when the test server was cleaned.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await shot(page, '49d-me-unknown-id');
   await page.getByRole('button', { name: 'Remove it' }).click();

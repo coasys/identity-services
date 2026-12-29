@@ -26,7 +26,7 @@ import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
 import { runMePage } from './me.ts';
-import { UNKNOWN_TITLE } from './remove.ts';
+import { unknownTitle } from './remove.ts';
 import { type RestoreDeps, runRestore, wordsOf } from './restore.ts';
 import { resumeChange } from './resume.ts';
 
@@ -359,8 +359,8 @@ describe('the me page for an ID that the store does not know', () => {
   it('says so and offers the removal, with no way to try again', async () => {
     const { net, phone, root, page } = await unknownPhone();
     await runMePage(mePage(net, phone, new Stage(root)));
-    await page.sees(UNKNOWN_TITLE);
-    expect(root.textContent).toContain('It’s still on this device, but Coasys can’t find it.');
+    await page.sees(unknownTitle('development'));
+    expect(root.textContent).toContain('It’s still on this device. It may have been removed when the test server was cleaned.');
     expect(root.textContent).not.toMatch(/store|\blog\b|Try again/);
     expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Remove it']);
   });
@@ -381,10 +381,32 @@ describe('the me page for an ID that the store does not know', () => {
     expect(net.calls.filter((call) => call.startsWith('POST') || call.startsWith('PUT'))).toEqual([]);
   });
 
+  it('names the server as the restore screen does, which gives the same ID’s phrase its own message', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage(mePage(net, phone, new Stage(root)));
+    await page.sees('This ID isn’t on the development server');
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Remove it']);
+
+    const kept = memoryMasterVault();
+    const r = await restoreOn(net, { ...kept, ...recordOn(net, kept.vault) }).open({ server: 'development' });
+    await r.give(masterWords(phone.entropy));
+    await r.page.sees('No ID on the development server uses this recovery phrase.');
+    expect(r.page.text()).toContain('removed when the test server was cleaned');
+    expect(r.page.text()).not.toContain('Remove it');
+  });
+
+  it('says the live server does not have it, with no test-server reason', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage({ ...mePage(net, phone, new Stage(root)), server: 'live' });
+    await page.sees('This ID isn’t on the live server');
+    expect(root.textContent).toContain('It’s still on this device, but the live server doesn’t have it.');
+    expect(root.textContent).not.toContain('test server');
+  });
+
   it('erases nothing when /me#remove is only opened: the erase waits for the press', async () => {
     const { net, phone, root, page } = await unknownPhone();
     await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
-    await page.sees(UNKNOWN_TITLE);
+    await page.sees(unknownTitle('development'));
     expect(await withMaster(phone.vault, async () => true)).toBe(true);
     await page.press('Remove it');
     await page.sees('Removed from this phone');

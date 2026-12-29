@@ -14,6 +14,7 @@ import {
   type Stage,
 } from '../look/parts';
 import type { PhoneRecord } from '../record';
+import type { ServerName } from '../restoreProblem';
 import type { StoreClient } from '../store';
 import { showUnlinked } from './link';
 
@@ -29,7 +30,8 @@ export interface RemoveDeps extends Kept {
   unknown?: boolean;
 }
 
-export const UNKNOWN_TITLE = 'This ID isn’t on Coasys anymore';
+/** The title for an ID the store does not know, in the restore screen's words for the server (`noId`). */
+export const unknownTitle = (server: ServerName): string => `This ID isn’t on the ${server} server`;
 
 /** Whether the store knows `scid`. A store that can't be reached counts as knowing it: nothing is known against it. */
 export async function storeKnows(store: StoreClient, scid: string): Promise<boolean> {
@@ -37,13 +39,18 @@ export async function storeKnows(store: StoreClient, scid: string): Promise<bool
 }
 
 /**
- * The screen for an ID that this browser holds and the store does not know. `main` is the way out: it removes the
- * ID from this browser, which then leads on to making a new one.
+ * The screen for an ID that this browser holds and the store of `server` does not know. `main` is the way out: it
+ * removes the ID from this browser, which then leads on to making a new one. A test server that was cleaned is the
+ * usual cause, which the restore screen names the same way.
  */
-export function showUnknownId(stage: Stage, main: HTMLElement): void {
+export function showUnknownId(stage: Stage, server: ServerName, main: HTMLElement): void {
   stage.show(
-    UNKNOWN_TITLE,
-    paragraph('It’s still on this device, but Coasys can’t find it.'),
+    unknownTitle(server),
+    paragraph(
+      server === 'live'
+        ? 'It’s still on this device, but the live server doesn’t have it.'
+        : 'It’s still on this device. It may have been removed when the test server was cleaned.',
+    ),
     paragraph('Remove it here and make a new one.'),
     actions(main),
   );
