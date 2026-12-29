@@ -134,6 +134,8 @@ export interface FrameDeps {
 
 /** How long a host that the phone has just added may still say that it does not know the person: it finishes the join. */
 const SETTLE_MS = 30_000;
+/** The same where the wait only does not know better: the code is back soon. */
+const UNSURE_MS = 8000;
 const SETTLE_EVERY_MS = 1500;
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
@@ -254,14 +256,14 @@ export function startFrame(deps: FrameDeps): () => void {
 
   /**
    * The person adds the host on their phone, which holds the master key. This window shows the phone what to open, and
-   * waits. `added`: their log has a new key. `check`: they say so. `back`: they pick another host.
+   * waits. `added`: their log has a new key; `unsure`: it may have. `check`: they say so. `back`: they pick another host.
    */
-  async function onPhone(host: string, watch: KeyWatch): Promise<'added' | 'check' | 'back'> {
+  async function onPhone(host: string, watch: KeyWatch): Promise<'added' | 'unsure' | 'check' | 'back'> {
     const stop = new AbortController();
     const link = deps.phone!.link(host);
     try {
       return await Promise.race([
-        watch.next(stop.signal).then(() => 'added' as const),
+        watch.next(stop.signal),
         screen.addOnPhone(shownAddress(host), link, deps.phone!.app?.(link)),
       ]);
     } finally {
@@ -330,6 +332,7 @@ export function startFrame(deps: FrameDeps): () => void {
             const next = await onPhone(host, (watch ??= deps.phone.watch()));
             if (next === 'back') break;
             if (next === 'added') settledAt = now() + SETTLE_MS;
+            if (next === 'unsure') settledAt = now() + UNSURE_MS;
             continue;
           }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.

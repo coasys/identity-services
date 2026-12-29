@@ -536,7 +536,7 @@ describe('the Connect frame', () => {
 
     /** A linked browser at the QR code. `add` is the phone: it puts a new key in the log. */
     async function atCode(login: WebSigner['login'], opts: Parameters<typeof setup>[0] = {}) {
-      const adds: (() => void)[] = [];
+      const adds: ((what: 'added' | 'unsure') => void)[] = [];
       const signals: AbortSignal[] = [];
       const phone: FrameDeps['phone'] = {
         link: (host) => `https://coasys.id/invite#host=${encodeURIComponent(host)}`,
@@ -552,8 +552,8 @@ describe('the Connect frame', () => {
       f.send(request());
       await f.settle();
       await f.click();
-      const add = async () => {
-        adds.at(-1)!();
+      const add = async (what: 'added' | 'unsure' = 'added') => {
+        adds.at(-1)!(what);
         await f.settle();
       };
       return { ...f, s, add, signals };
@@ -615,6 +615,18 @@ describe('the Connect frame', () => {
       await f.add();
       expect(f.root.querySelector('img.qr')).not.toBeNull();
       expect(f.signals).toHaveLength(2);
+      expect(f.answers()).toEqual([]);
+    });
+
+    it('tries for a short time only when the wait is not sure that there is a new key', async () => {
+      let time = 1_700_000_000_000;
+      const f = await atCode(async () => Promise.reject(unknown()), { now: () => (time += 1000) });
+      await f.add('unsure');
+      const short = f.s.login.mock.calls.length - 1;
+      expect(short).toBeGreaterThan(1);
+      expect(f.root.querySelector('img.qr')).not.toBeNull();
+      await f.add('added');
+      expect(f.s.login.mock.calls.length - 1 - short).toBeGreaterThan(short);
       expect(f.answers()).toEqual([]);
     });
 
