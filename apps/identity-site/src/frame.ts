@@ -174,6 +174,9 @@ export function describeCapabilities(capabilities: CapabilityInput[]): string {
   return [...capabilities.filter(full), ...capabilities.filter((c) => !full(c))].map(describe).join('; ');
 }
 
+/** What the picker answers when the person wants another ID instead of a host. */
+const ANOTHER = Symbol('another-id');
+
 /** The parts of a request this page reads, or `undefined` when it is not one. Everything else in it is dropped here. */
 function readRequest(m: Record<string, unknown>): SiteRequest | undefined {
   const app = m.app as Record<string, unknown> | null | undefined;
@@ -186,6 +189,7 @@ function readRequest(m: Record<string, unknown>): SiteRequest | undefined {
     state: m.state,
     codeChallenge: m.codeChallenge,
     ...(isText(m.host) ? { host: m.host } : {}),
+    ...(m.chooseId === true ? { chooseId: true as const } : {}),
   };
 }
 
@@ -252,7 +256,8 @@ export function startFrame(deps: FrameDeps): () => void {
     // A redirect link is anybody's: a host it names that is not the person's own is never shown to them.
     const named = deps.redirect && !own ? undefined : asked;
     // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
-    let approved = own && !!deps.approved?.allows(ask.origin, asked!, ask.capabilities);
+    // An app that asks the person to choose the ID gets the picker always, so that they can pick another ID.
+    let approved = own && !ask.request.chooseId && !!deps.approved?.allows(ask.origin, asked!, ask.capabilities);
     let note: string | undefined;
     for (;;) {
       let host: string;
@@ -260,9 +265,21 @@ export function startFrame(deps: FrameDeps): () => void {
       else {
         const shown = note;
         note = undefined;
-        host = await new Promise<string>((resolve) =>
-          screen.pick(hosts, resolve, { named, suggested: deps.lastHost, note: shown }),
+        const chosen = await new Promise<string | typeof ANOTHER>((resolve) =>
+          screen.pick(hosts, resolve, {
+            named,
+            suggested: deps.lastHost,
+            note: shown,
+            ...(deps.onboard ? { another: { asked: !!ask.request.chooseId, run: () => resolve(ANOTHER) } } : {}),
+          }),
         );
+        if (chosen === ANOTHER) {
+          // Link this browser again, for the ID the person brings; the old key stays until they remove it. Then the
+          // hosts of that ID are read, and nothing is signed in silently.
+          await deps.onboard!(ask.app, true);
+          return signIn({ ...ask, request: { ...ask.request, chooseId: true } });
+        }
+        host = chosen;
       }
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
