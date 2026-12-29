@@ -30,6 +30,11 @@ const invite = readInvite(window.location.hash);
 const link = invite ? inviteLink(pageAddress(window.location), invite) : '';
 window.history.replaceState(null, '', window.location.pathname);
 
+// Another link can open in this same tab, or in the phone app, which only changes the fragment.
+window.addEventListener('hashchange', () => {
+  if (window.location.hash.length > 1) window.location.reload();
+});
+
 const stage = Stage.ofPage();
 const phoneHosts = new PhoneHosts(record, store, async () => (await indexedDbMasterVault.load())?.scid);
 const [back] = Object.entries(__ENDPOINTS__.apps).find(([, entry]) => nameOf(entry) === 'Coasys') ?? [];
