@@ -71,11 +71,34 @@ export type ChangeEnd =
 type Settled = { state: 'done' } | { state: 'send'; events: unknown[] } | { state: 'again' };
 type Sent = { path: string; body: string; header: string };
 
+/** A failure in words this site wrote for a person: a page can show its `message`. */
+export class Told extends Error {}
+
+/** The store's names for a change it refuses. What else it answers is text of a server, and is not shown. */
+const REFUSALS = new Set([
+  'log-full',
+  'log-too-large',
+  'malformed',
+  'pow',
+  'too-many-events',
+  'vouch-and-pow',
+  'vouch-unavailable',
+  'wrong-chain',
+]);
+
 /** The store took none of the change: `message` says why, and nothing waits any more. */
 export class ChangeRefused extends Error {
-  constructor(reason: string) {
-    super(`Your master key wasn’t replaced (${reason}). Nothing changed.`);
+  constructor(status: number, error?: string) {
+    super(`Your master key wasn’t replaced (${error && REFUSALS.has(error) ? error : status}). Nothing changed.`);
     this.name = 'ChangeRefused';
+  }
+}
+
+/** The key was right and this browser did not take it. */
+export class NotKept extends Error {
+  constructor(cause: unknown) {
+    super('This browser couldn’t save your ID.', { cause });
+    this.name = 'NotKept';
   }
 }
 
@@ -219,10 +242,12 @@ export class Words {
         await pause(this.deps, RETRY_MS * tries);
         continue;
       }
-      await sealNext(vault, this.scid, built.master, built.pending);
+      await sealNext(vault, this.scid, built.master, built.pending).catch((failure: unknown) => {
+        throw new NotKept(failure);
+      });
       if ((await finishChange(this.deps)) === 'done') return;
       this.refused = built.pending;
-      if (tries === TRIES) throw new Error('Your ID changes at the same time somewhere else. Try again.');
+      if (tries === TRIES) throw new Told('Your ID changes at the same time somewhere else. Try again.');
     }
   }
 
@@ -267,7 +292,7 @@ export async function finishChange(deps: Pick<WordsDeps, 'vault' | 'state' | 'st
     if (end.state === 'again') return 'again';
     await publish(deps, next, end.events);
   }
-  throw new Error('Coasys hasn’t confirmed the new master key yet. Try again in a moment.');
+  throw new Told('Coasys hasn’t confirmed the new master key yet. Try again in a moment.');
 }
 
 /** One try to publish. Only a refusal for good (400) is a failure here; the log says what became of the rest. */
@@ -279,7 +304,7 @@ async function publish(deps: Pick<WordsDeps, 'vault' | 'store'>, next: SealedNex
     // The change of the key alone still fits in a full log, and stops the devices without a `revoke`.
     if (failure.error === 'log-too-large' && events.length > 1) return publish(deps, next, events.slice(0, 1));
     await deps.vault.exclusive((tx) => tx.dropNext(next));
-    throw new ChangeRefused(failure.error || String(failure.status));
+    throw new ChangeRefused(failure.status, failure.error);
   }
 }
 
