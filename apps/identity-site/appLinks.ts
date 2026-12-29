@@ -26,7 +26,12 @@ export const APPLE_ASSOCIATION = '/.well-known/apple-app-site-association';
 export interface IdentityAppLinks {
   ids: string[];
   androidCertificates: Record<string, string[]>;
+  /** The Apple Developer Team ID that signs it, or null while nobody has given it. */
+  appleTeamId: string | null;
 }
+
+/** The pages that a phone hands to the Coasys ID app from a mail or another app, by whole path. */
+const IDENTITY_PAGES = ['/d', '/d/', '/invite', '/invite/'];
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2) + '\n';
 
@@ -72,11 +77,14 @@ export function appLinkFiles(
     rows.push(...statements(identityApp.ids, identityApp.androidCertificates, missing));
   }
   if (rows.length) files[ASSET_LINKS] = json(rows);
-  if (!appleTeamId) missing.push(`${APPLE_ASSOCIATION}: no Apple Team ID`);
-  else if (!/^[A-Z0-9]{10}$/.test(appleTeamId)) throw new Error(`nativeApp: "${appleTeamId}" is no Apple Team ID`);
-  else
-    files[APPLE_ASSOCIATION] = json({
-      applinks: { details: [{ appIDs: ids.map((id) => `${appleTeamId}.${id}`), components: [{ '/': DONE }] }] },
-    });
+  const details: { appIDs: string[]; components: { '/': string }[] }[] = [];
+  const apple = (label: string, team: string | null, apps: string[], pages: string[], whose = ''): void => {
+    if (!team) return void missing.push(`${APPLE_ASSOCIATION}: no Apple Team ID${whose}`);
+    if (!/^[A-Z0-9]{10}$/.test(team)) throw new Error(`${label}: "${team}" is no Apple Team ID`);
+    details.push({ appIDs: apps.map((id) => `${team}.${id}`), components: pages.map((page) => ({ '/': page })) });
+  };
+  apple('nativeApp', appleTeamId, ids, [DONE]);
+  if (identityApp) apple('identityApp', identityApp.appleTeamId, identityApp.ids, IDENTITY_PAGES, ` for ${identityApp.ids.join(', ')}`);
+  if (details.length) files[APPLE_ASSOCIATION] = json({ applinks: { details } });
   return { files, missing };
 }

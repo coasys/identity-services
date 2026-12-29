@@ -119,7 +119,21 @@ Development build only, from `config/development.json` `identityApp`:
 
 The fingerprint is public. It is the debug key below. The Coasys app ids `org.coasys.app.dev` and `org.coasys.app.dev.debug` still have no fingerprint, so the build warns and omits those statements. Staging and production do not serve this file.
 
-`/.well-known/apple-app-site-association` is not served. `nativeApp.appleTeamId` is null. Do not invent a Team ID. When the owner supplies one, Lal's Universal Links need a second detail: app id `<TeamID>.<bundle id>`, component `/d` (and `/d/` if the path form needs it), content type `application/json`, no redirect. The generator today writes only the Coasys app and the path `/email/done`.
+`/.well-known/apple-app-site-association` is not served, because both `appleTeamId` values are null. Do not invent a Team ID. The Xcode project has none either: its owner gives it.
+
+What a human does for Universal Links:
+
+1. Put the Team ID that signs `org.coasys.id.dev` in `config/development.json`, `identityApp.appleTeamId`. The build then writes `/d`, `/d/`, `/invite` and `/invite/` for `<TeamID>.org.coasys.id.dev`.
+2. In the Apple developer account, turn on Associated Domains for the App ID. The entitlement `applinks:dev.coasys.id` is in the project already.
+3. Deploy the site to dev. No other step on the server: the header rules carry the type and there is no redirect. Check it: `curl -i https://dev.coasys.id/.well-known/apple-app-site-association` answers 200 and `application/json`.
+4. Install the app again. Apple's servers keep the old answer for up to a day; a development build can skip them with `applinks:dev.coasys.id?mode=developer` and the developer switch of the phone.
+5. Tap a link to `https://dev.coasys.id/invite#host=…` in Mail or Notes. A tap in Safari on a page of dev.coasys.id stays in Safari: that way is the scheme below.
+
+### The app's own scheme
+
+A page in the phone's browser opens the app with `org.coasys.id.dev://d?here=1#…` or `org.coasys.id.dev://invite?here=1#…` (`apps/identity-site/README.md`, "The app and the browser on one phone"). `org.coasys.id.dev://` alone brings the app to the front as it was. The scheme is the app id (`appId`), so the release build gets its own. It is in `Info.plist` (`CFBundleURLTypes`), `strings.xml` (`custom_url_scheme`) and the site's `appScheme`; a test holds the four together.
+
+Another app can register the same scheme, and any web page can open this app with it. So `routeDeepLink` takes only the two pages, and each asks the person before it does anything.
 
 ## iOS development build
 

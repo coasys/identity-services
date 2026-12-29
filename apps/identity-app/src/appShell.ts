@@ -94,4 +94,8 @@ const launchReady = new Promise<void>((resolve) => {
 });
 (globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = launchReady;
 
-void App.addListener('appUrlOpen', (event) => follow(event.url));
+void App.addListener('appUrlOpen', ({ url }) => {
+  // iOS then gives the same address as the launch link of the next page: it is not followed twice.
+  if (routeDeepLink(url)) sessionStorage.setItem(SEEN, url);
+  follow(url);
+});

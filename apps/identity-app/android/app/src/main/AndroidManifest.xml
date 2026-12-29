@@ -50,6 +50,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="dev.coasys.id" android:pathPrefix="/invite/" />
             </intent-filter>
+            <!-- The app's own scheme, for the browser on the same phone. Any page can open it: src/deepLink.ts takes two pages. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="@string/custom_url_scheme" />
+            </intent-filter>
 
         </activity>
     </application>

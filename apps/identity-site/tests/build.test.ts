@@ -379,6 +379,27 @@ describe('the files that let a phone’s app take /email/done', () => {
     expect(rules(stagingDist).some((r) => /assetlinks|apple-app/.test(r.path))).toBe(false);
   });
 
+  it('gives the identity app its two pages on iOS, by whole path, once its own Team ID is there', () => {
+    const identityApp = { ids: ['org.test.id'], androidCertificates: {}, appleTeamId: 'TESTTEAM01' };
+    const only = appLinkFiles(APP, identityApp);
+    expect(JSON.parse(only.files['/.well-known/apple-app-site-association'])).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ['TESTTEAM01.org.test.id'],
+            components: [{ '/': '/d' }, { '/': '/d/' }, { '/': '/invite' }, { '/': '/invite/' }],
+          },
+        ],
+      },
+    });
+    const both = appLinkFiles({ ...APP, appleTeamId: 'TESTTEAM00' }, identityApp);
+    const { details } = (
+      JSON.parse(both.files['/.well-known/apple-app-site-association']) as { applinks: { details: { appIDs: string[] }[] } }
+    ).applinks;
+    expect(details.map(({ appIDs }) => appIDs[0])).toEqual(['TESTTEAM00.org.test.one', 'TESTTEAM01.org.test.id']);
+    expect(() => appLinkFiles(APP, { ...identityApp, appleTeamId: 'team' })).toThrow(/identityApp/);
+  });
+
   it('serves assetlinks for the identity app in the development build', () => {
     const print = '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
     const { files, missing } = appLinkFiles(development.nativeApp, development.identityApp);
@@ -386,6 +407,7 @@ describe('the files that let a phone’s app take /email/done', () => {
       '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev',
       '/.well-known/assetlinks.json: no Android certificate fingerprint for org.coasys.app.dev.debug',
       '/.well-known/apple-app-site-association: no Apple Team ID',
+      '/.well-known/apple-app-site-association: no Apple Team ID for org.coasys.id.dev',
     ]);
     expect(JSON.parse(files['/.well-known/assetlinks.json'])).toEqual([
       {
