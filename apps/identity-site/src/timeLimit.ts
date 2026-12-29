@@ -1,7 +1,7 @@
 /** The time ran out: a question to the person ends with this. */
 export class TimeUp extends Error {
   constructor() {
-    super('The time ran out, so your words were wiped. Type them again.');
+    super('Time ran out, so your recovery phrase was cleared. Enter it again.');
     this.name = 'TimeUp';
   }
 }

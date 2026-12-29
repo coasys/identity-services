@@ -61,7 +61,7 @@ async function sendCode(address: string) {
 test('the app gets the token of the check, and nobody else does', async () => {
   await page.goto(link());
   await expect(page.getByRole('heading', { name: 'Are you setting up your ID in the Coasys app?' })).toBeVisible();
-  await expect(page.getByText('Continue only if you are setting up your ID in the Coasys app now.')).toBeVisible();
+  await expect(page.getByText('Continue only if you’re setting up your ID in the Coasys app right now.')).toBeVisible();
   // Nothing of the link stays in the address, and nothing starts by itself.
   expect(new URL(page.url()).search).toBe('');
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -120,12 +120,12 @@ test('a link that would bring the token anywhere else does nothing', async () =>
     'coasys://email',
   ]) {
     await page.goto(link({ return: address }));
-    await expect(page.getByRole('heading', { name: 'This link does not work' }), address).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'This link doesn’t work' }), address).toBeVisible();
     await expect(page.getByRole('button')).toHaveCount(0);
   }
   await shot(page, '64-email-wrong-link');
   await page.goto(`${SITE}/email`);
-  await expect(page.getByRole('heading', { name: 'This link does not work' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This link doesn’t work' })).toBeVisible();
   expect(asked).toEqual([]);
   expect(answers).toEqual([]);
 });
@@ -138,7 +138,7 @@ test('a phone brings the token to the app’s address in the fragment, after a t
   await press('Continue');
   await sendCode('you@example.org');
   await press('Continue');
-  await expect(page.getByRole('heading', { name: 'Your email is checked' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Email checked' })).toBeVisible();
   const open = page.getByRole('link', { name: 'Open the Coasys app' });
   await expect(open).toHaveAttribute('href', `${done}#state=${STATE}&token=e2e`);
   await shot(page, '65-email-done');

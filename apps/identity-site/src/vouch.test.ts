@@ -84,8 +84,8 @@ describe('the email check', () => {
   it('tells the person what to do for each failure', () => {
     expect(vouchMessage({ kind: 'code', triesLeft: 1 })).toContain('1 try left');
     expect(vouchMessage({ kind: 'code', triesLeft: 3 })).toContain('3 tries left');
-    expect(vouchMessage({ kind: 'tries' })).toContain('new code');
-    expect(vouchMessage({ kind: 'expired' })).toContain('new code');
+    expect(vouchMessage({ kind: 'tries' })).toContain('new one');
+    expect(vouchMessage({ kind: 'expired' })).toContain('new one');
     expect(vouchMessage({ kind: 'already-vouched' })).toContain('another ID');
   });
 });

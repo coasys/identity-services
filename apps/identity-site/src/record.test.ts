@@ -299,7 +299,7 @@ describe('the devices on a person’s own page', () => {
     await w.signIn('two.example', { idle: async () => undefined, added: async () => undefined } as never);
     const page = await w.page();
     expect(page.text()).toContain('One');
-    await page.open('Its address is missing');
+    await page.open('Address missing');
     await page.press('Add its address');
     page.type('http://two.example');
     await page.press('Save');
@@ -307,7 +307,7 @@ describe('the devices on a person’s own page', () => {
     page.type('two.example');
     await page.press('Save');
     await page.sees('Your devices');
-    expect(page.text()).not.toContain('Its address is missing');
+    expect(page.text()).not.toContain('Address missing');
     await page.open('one.example');
     await page.press('Remove it');
     await page.sees('One was removed.');
