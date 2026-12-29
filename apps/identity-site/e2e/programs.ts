@@ -61,12 +61,14 @@ export async function startHost(
   port: number,
   store: { url: string; key: string },
   displayName = 'Test Host',
-): Promise<Program & { log(): string }> {
+  /** The person whose links this executor takes. It is then an executor of its own (a bot's) and no host. */
+  operator?: string,
+): Promise<Program & { admin: string; log(): string }> {
   const dir = mkdtempSync(path.join(tmpdir(), 'identity-site-host-'));
   const data = path.join(dir, 'data');
   const secret = path.join(dir, 'storage-secret');
   writeFileSync(secret, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
-  const init = spawnSync(binary, ['init', '--data-path', data], { encoding: 'utf8' });
+  const init = spawnSync(binary, ['init', '--data-path', data, ...(operator ? ['--universe', 'local', '--operator', operator] : [])], { encoding: 'utf8' });
   if (init.status !== 0) throw new Error(`ad4m-executor init failed: ${init.stderr}`);
   const url = `http://127.0.0.1:${port}`;
   const admin = randomUUID();
@@ -74,7 +76,7 @@ export async function startHost(
   const args = [
     'run', '--app-data-path', data, '--port', String(port), '--admin-credential', admin,
     '--run-holochain', 'false', '--run-dapp-server', 'false', '--public-origin', url,
-    '--enable-multi-user', 'true',
+    '--enable-multi-user', String(!operator), ...(operator ? ['--language-language-only', 'false'] : []),
   ];
   const output: string[] = [];
   const child = spawn(binary, args, {
@@ -86,6 +88,7 @@ export async function startHost(
       AD4M_IDENTITY_STORE_URL: store.url,
       AD4M_IDENTITY_STORE_KEYS: store.key,
       AD4M_EXIT_WITH_PARENT: 'true',
+      ...(operator ? { AD4M_UNIVERSE: 'local' } : {}),
     },
   });
   child.stdout.on('data', (chunk) => output.push(String(chunk)));
@@ -104,9 +107,9 @@ export async function startHost(
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no answer')), 3000)),
       ]);
       if (!status.isInitialized) await client.agent.generate('link-test');
-      await client.host.setPolicy({ signup: 'anyone', displayName } as never);
+      if (!operator) await client.host.setPolicy({ signup: 'anyone', displayName } as never);
       client.close();
-      return { url, stop, log: () => output.join('') };
+      return { url, admin, stop, log: () => output.join('') };
     } catch (failure) {
       client.close();
       if (child.exitCode !== null || Date.now() > until) {
