@@ -13,9 +13,9 @@ const LATE_MS = 2500;
  * The button that opens the app, and the line under it for a phone that has none: a page cannot ask whether an app is
  * there, it only sees that nothing took its place.
  */
-export function openApp(href: string): { link: HTMLElement; missing: HTMLElement } {
+export function openApp(href: string, kind: 'main' | 'plain' = 'main'): { link: HTMLElement; missing: HTMLElement } {
   const missing = status('');
-  const link = linkTo(OPEN_APP, href, 'main');
+  const link = linkTo(OPEN_APP, href, kind);
   link.addEventListener('click', () => {
     setTimeout(() => {
       if (document.visibilityState !== 'visible') return;

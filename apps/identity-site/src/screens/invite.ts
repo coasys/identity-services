@@ -5,7 +5,7 @@ import { actions, beside, bold, button, linkTo, node, paragraph, problem, quiet,
 import { type HostInfo, JOIN_REFUSED, refusalOf } from '../session';
 import { qrImage } from './computer';
 import { Screen } from './connect';
-import { goBack, OPEN_APP } from './openApp';
+import { goBack, openApp } from './openApp';
 
 /** What `/invite` needs from its page: the person's state, and the two calls to the host. */
 export interface InviteDeps {
@@ -77,22 +77,35 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       quiet('Create or restore your ID here, then open the invite link again.'),
       quiet(HAVE_ONE),
       actions(linkTo('Create my ID', CREATE_ROUTE, 'main'), linkTo('Restore my ID', RESTORE_ROUTE)),
-      ...(deps.app
-        ? [paragraph('Is your ID in the Coasys ID app on this phone?'), actions(linkTo(OPEN_APP, deps.app))]
-        : deps.hasApp
-          ? [
-              paragraph(
-                'Is your ID in the Coasys ID app? ',
-                bold('This invite is private.'),
-                ' This page doesn’t pass it to the app, because another app could take it.',
-              ),
-              paragraph('Open the invite link on another screen and scan the QR code with the app, or continue here.'),
-              actions(button('Show QR code', () => phoneGuidance(false))),
-            ]
-          : []),
+      ...(deps.hasApp ? [paragraph('Is your ID in the Coasys ID app on this phone?'), ...appWay('plain')] : []),
+    );
+  }
+  if (holds === 'linked' && deps.hasApp) {
+    return stage.show(
+      'Add this host in the app',
+      node('p', address, 'address host'),
+      paragraph('This browser can sign in with your ID, but it can’t add a host.'),
+      ...appWay('main'),
     );
   }
   return phoneGuidance(holds === 'linked');
+
+  /** From the browser of a phone to the app on it. An invite with a secret has no link: another app can take the scheme. */
+  function appWay(kind: 'main' | 'plain'): HTMLElement[] {
+    const qr = button('Show QR code', () => phoneGuidance(holds === 'linked'), deps.app ? 'txt' : 'plain');
+    if (deps.app) {
+      const { link, missing } = openApp(deps.app, kind);
+      return [actions(link), missing, actions(qr)];
+    }
+    return [
+      paragraph(
+        bold('This invite is private.'),
+        ' This page doesn’t pass it to the app, because another app could take it.',
+      ),
+      paragraph('Open the invite link on another screen and scan the QR code there with the app.'),
+      actions(qr),
+    ];
+  }
 
   /** A browser without the master key cannot add a host: the phone that holds it opens the link. */
   function phoneGuidance(linked: boolean): void {
