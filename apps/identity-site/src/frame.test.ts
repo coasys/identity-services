@@ -14,6 +14,7 @@ import type { HostList } from './hosts.ts';
 import { Stage } from './look/parts.ts';
 import { openRegistry, type RegisteredApp, staticRegistry } from './registry.ts';
 import { Screen } from './screens/connect.ts';
+import type { SignupPolicy } from './session.ts';
 import { approvedHosts } from './usedHosts.ts';
 
 const APP_ORIGIN = 'https://notes.example';
@@ -58,6 +59,7 @@ function setup(
     hosts?: () => Promise<HostList>;
     onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
     unlistedApps?: boolean;
+    signup?: (host: string) => Promise<SignupPolicy | undefined>;
   } = {},
 ) {
   let listener: ((event: MessageEvent) => void) | undefined;
@@ -77,6 +79,7 @@ function setup(
     registry: opts.unlistedApps ? openRegistry(listed, 'https://coasys.id') : listed,
     signer: opts.signer,
     hosts: opts.hosts ?? (async () => MINE),
+    signup: opts.signup,
     approved: approvedHosts(window.localStorage),
     onboard: opts.onboard,
     visible: opts.visible === undefined ? async () => true : opts.visible,
@@ -121,7 +124,7 @@ describe('the Connect frame', () => {
     send(request({ origin: 'https://evil.example' }), 'https://evil.example');
     await settle();
     expect(answers()).toEqual([]);
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(s.login).not.toHaveBeenCalled();
   });
 
@@ -131,7 +134,7 @@ describe('the Connect frame', () => {
     const claims = { origin: APP_ORIGIN, listed: true, app: { appId: 'notes', name: 'Notes', origin: APP_ORIGIN } };
     send(request(claims), 'https://evil.example');
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(root.textContent).not.toContain('Notes');
     expect(answers()).toEqual([]);
     expect(s.login).not.toHaveBeenCalled();
@@ -181,19 +184,20 @@ describe('the Connect frame', () => {
       f.send(request({ host: `${EVIL}:8443/path` }));
       await f.settle();
       // It is shown as what it is, and never picked for the person.
-      expect(f.root.textContent).toContain('The app suggests this node.');
+      expect(f.root.textContent).toContain('The app suggests this host.');
       expect(f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.checked).toBe(false);
       f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Continue');
       await f.press('Sign in');
       expect(s.login).not.toHaveBeenCalled();
-      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new node?');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new host?');
       expect(f.root.querySelector('.address')?.textContent).toBe(`${EVIL}:8443`);
       expect(f.root.textContent).toContain('It becomes one of your devices.');
       // Not by one more click at any place, either.
-      await f.press('Add this node');
+      await f.press('Add this host');
       expect(s.login).not.toHaveBeenCalled();
       f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
-      await f.press('Add this node');
+      await f.press('Add this host');
       expect(s.login.mock.calls[0][0]).toMatchObject({ host: `${EVIL}:8443`, mayAdd: true });
     });
 
@@ -202,13 +206,13 @@ describe('the Connect frame', () => {
       const f = setup({ signer: s });
       f.send(request({ host: undefined }));
       await f.settle();
-      await f.press('Add another node');
+      await f.press('Add another host');
       f.root.querySelector('input')!.value = 'user@typed.example/x?y';
       await f.press('Sign in');
       // What the person reads is what is dialled.
       expect(f.root.querySelector('.address')?.textContent).toBe('https://typed.example');
       await f.press('Stop');
-      expect(f.root.querySelector('h1')?.textContent).toBe('Where is your AD4M running?');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Where do you want to sign in?');
       expect(s.login).not.toHaveBeenCalled();
       await f.click();
       expect(s.login.mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false });
@@ -221,12 +225,81 @@ describe('the Connect frame', () => {
       f.send(request());
       await f.settle();
       await f.click();
-      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new node?');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new host?');
       expect(f.answers()).toEqual([]);
       f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
-      await f.press('Add this node');
+      await f.press('Add this host');
       expect(s.login.mock.calls.map(([ask]) => (ask as LoginAsk).mayAdd)).toEqual([false, true]);
       expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+    });
+
+    it('asks nothing of a new host until the person has said yes to it', async () => {
+      const s = signer();
+      const signup = vi.fn(async () => 'anyone' as const);
+      const f = setup({ signer: s, signup });
+      f.send(request({ host: `${EVIL}:8443` }));
+      await f.settle();
+      f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Continue');
+      await f.press('Sign in');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add a new host?');
+      await f.press('Stop');
+      expect(signup).not.toHaveBeenCalled();
+      expect(s.login).not.toHaveBeenCalled();
+    });
+
+    it('a new host that takes people only by invite says so after the yes, and no sign-in or join is tried', async () => {
+      const s = signer();
+      const signup = vi.fn(async () => 'by_invite' as const);
+      const f = setup({ signer: s, signup });
+      f.send(request({ host: `${EVIL}:8443` }));
+      await f.settle();
+      f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Continue');
+      await f.press('Sign in');
+      expect(signup).not.toHaveBeenCalled();
+      f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      await f.press('Add this host');
+      await f.settle();
+      expect(signup).toHaveBeenCalledWith(`${EVIL}:8443`);
+      expect(f.root.textContent).toContain('This host needs an invite link from its operator.');
+      expect(f.root.querySelector('input[type=checkbox]')).toBeNull();
+      await f.press('Back');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Where do you want to sign in?');
+      expect(s.login).not.toHaveBeenCalled();
+    });
+
+    it('says what it waits for while the host is asked how it takes people, and asks only after the yes', async () => {
+      let answer: (policy: SignupPolicy) => void = () => undefined;
+      const signup = vi.fn(() => new Promise<SignupPolicy>((resolve) => void (answer = resolve)));
+      const s = signer();
+      const f = setup({ signer: s, signup });
+      f.send(request({ host: `${EVIL}:8443` }));
+      await f.settle();
+      f.root.querySelector<HTMLInputElement>(`input[value="${EVIL}:8443"]`)!.click();
+      await f.press('Continue');
+      await f.press('Sign in');
+      expect(signup).not.toHaveBeenCalled();
+      f.root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      await f.press('Add this host');
+      expect(signup).toHaveBeenCalledTimes(1);
+      expect(f.root.querySelector('h1')?.textContent).toBe('One moment');
+      expect(f.root.textContent).toContain('Checking the host…');
+      answer('anyone');
+      await f.settle();
+      expect(s.login.mock.calls.map(([ask]) => (ask as LoginAsk).mayAdd)).toEqual([true]);
+    });
+
+    it('a host of the list that lost the person, and takes no one, says so instead of a step that would fail', async () => {
+      const s = signer();
+      s.login.mockRejectedValueOnce(new HostIsNew());
+      const f = setup({ signer: s, signup: async () => 'no_one' });
+      f.send(request());
+      await f.settle();
+      await f.click();
+      expect(f.root.textContent).toContain('This host isn’t taking new people.');
+      await f.press('Back');
+      expect(s.login).toHaveBeenCalledTimes(1);
     });
 
     it('a name that is no address counts as none', async () => {
@@ -467,21 +540,21 @@ describe('the Connect frame', () => {
     ] as const)('offers a safe way to add when empty: %s, master here: %s', async (why, canAdd) => {
       const f = await open({ options: [], why, canAdd });
       expect(f.root.querySelector('input')).toBeNull();
-      await f.press('Add another node');
+      await f.press('Add another host');
       if (canAdd) expect(f.root.querySelector('input')?.value).toBe('');
       else expect(f.root.querySelector('img')?.alt).toContain('/connect#add');
       expect(f.host()).toBeUndefined();
     });
 
-    it('reloads after the phone adds a node without signing in automatically', async () => {
+    it('reloads after the phone adds a host without signing in automatically', async () => {
       const s = signer();
       const hosts = vi.fn().mockResolvedValueOnce({ options: [], canAdd: false })
         .mockResolvedValue({ options: [option('home')], canAdd: false });
       const f = setup({ signer: s, hosts });
       f.send(request({ host: undefined }));
       await f.settle();
-      await f.press('Add another node');
-      await f.press('Check for new nodes');
+      await f.press('Add another host');
+      await f.press('Check for new hosts');
       expect(f.root.textContent).toContain('Added on your phone.');
       expect(f.root.textContent).toContain('home.example');
       expect(s.login).not.toHaveBeenCalled();
@@ -545,7 +618,7 @@ describe('the Connect frame', () => {
     send(request());
     await settle();
     expect(root.querySelector('.from')?.textContent).toBe(`Notes${APP_ORIGIN}`);
-    expect(root.querySelector('h1')?.textContent).toBe('Where is your AD4M running?');
+    expect(root.querySelector('h1')?.textContent).toBe('Where do you want to sign in?');
     await choose(root, settle);
     expect(root.textContent).toContain('It asks for READ on everything.');
     expect(s.login).not.toHaveBeenCalled();
@@ -748,10 +821,10 @@ describe('an app that this build does not list, where the build lets it ask', ()
     const { send, answers, settle, root } = setup({ signer: s, onboard, unlistedApps: true });
     send(ask(), LOCAL);
     await settle();
-    expect(root.textContent).toContain('Coasys does not know this app');
+    expect(root.textContent).toContain('Coasys doesn’t know this app');
     expect(root.textContent).toContain(LOCAL);
     expect(root.textContent).toContain('READ on everything');
-    expect(root.querySelector('.from div b')?.textContent).toBe('Not a listed app');
+    expect(root.querySelector('.from div b')?.textContent).toBe('Unknown app');
     expect(root.querySelector('.from svg')).toBeNull();
     expect(onboard).not.toHaveBeenCalled();
     expect(s.login).not.toHaveBeenCalled();
@@ -764,10 +837,10 @@ describe('an app that this build does not list, where the build lets it ask', ()
     send(ask(), LOCAL);
     await settle();
     await press('Continue');
-    expect(root.textContent).toContain('Coasys does not know this app');
+    expect(root.textContent).toContain('Coasys doesn’t know this app');
     tick(root);
     await press('Continue');
-    expect(root.textContent).toContain('Where is your AD4M running?');
+    expect(root.textContent).toContain('Where do you want to sign in?');
     expect(s.login).not.toHaveBeenCalled();
     await press('Sign in');
     expect(s.login).toHaveBeenCalledWith(expect.objectContaining({ origin: LOCAL }));
@@ -788,7 +861,7 @@ describe('an app that this build does not list, where the build lets it ask', ()
     const { send, answers, settle, root } = setup({ signer: signer(), unlistedApps: true });
     send(ask({ origin: APP_ORIGIN }), LOCAL);
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(answers()).toEqual([]);
   });
 
@@ -805,8 +878,8 @@ describe('an app that this build does not list, where the build lets it ask', ()
     const { send, settle, root } = setup({ signer: signer(), unlistedApps: true });
     send(request());
     await settle();
-    expect(root.textContent).toContain('Where is your AD4M running?');
-    expect(root.textContent).not.toContain('does not know');
+    expect(root.textContent).toContain('Where do you want to sign in?');
+    expect(root.textContent).not.toContain('doesn’t know');
   });
 });
 
@@ -867,7 +940,7 @@ describe('the redirect fallback', () => {
       redirect: { ...parsed, go },
     });
     await new Promise((r) => setTimeout(r, 10));
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(go).not.toHaveBeenCalled();
     expect(s.login).not.toHaveBeenCalled();
   });
@@ -957,7 +1030,7 @@ describe('the redirect fallback', () => {
     const s = signer();
     const { go, root, settle } = redirected(query({ return: 'https://evil.example/steal' }), s);
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(go).not.toHaveBeenCalled();
     expect(s.login).not.toHaveBeenCalled();
   });
@@ -966,7 +1039,7 @@ describe('the redirect fallback', () => {
     const s = signer();
     const { go, root, settle } = redirected(query({ origin: 'https://other.example' }), s);
     await settle();
-    expect(root.textContent).toContain('Request refused');
+    expect(root.textContent).toContain('Can’t sign in here');
     expect(go).not.toHaveBeenCalled();
   });
 });

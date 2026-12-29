@@ -187,7 +187,7 @@ async function fitsLongWords(page: Page): Promise<void> {
 
 /** Types the 12 words on `/restore` or in its place, up to the first question. */
 export async function typeWords(page: Page, words: string[], submit = 'Restore my ID'): Promise<void> {
-  await page.getByLabel('12 words').fill(words.join(' '));
+  await page.getByLabel('Recovery phrase').fill(words.join(' '));
   await page.getByRole('button', { name: submit }).click();
 }
 
@@ -249,7 +249,7 @@ export async function openConnect(context: BrowserContext, host?: string) {
           if (await add.isVisible()) {
             await add
               .check(soon)
-              .then(() => popup.getByRole('button', { name: /^(Add this node|Continue)$/ }).click(soon))
+              .then(() => popup.getByRole('button', { name: /^(Add this host|Continue)$/ }).click(soon))
               .catch(() => undefined);
           } else if (await back.isVisible()) {
             said = (await popup.locator('main').textContent())!;
@@ -264,8 +264,8 @@ export async function openConnect(context: BrowserContext, host?: string) {
   };
   /** The phone can enter an address from an empty list or a list of its own. */
   const type = async (address: string): Promise<void> => {
-    const field = popup.getByLabel('Address of the node');
-    const other = popup.getByRole('button', { name: 'Add another node' });
+    const field = popup.getByLabel('Address of the host');
+    const other = popup.getByRole('button', { name: 'Add another host' });
     await expect(field.or(other)).toBeVisible({ timeout: 20_000 });
     if (await other.isVisible()) await other.click();
     await field.fill(address);

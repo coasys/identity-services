@@ -124,7 +124,7 @@ async function linkComputer(): Promise<void> {
   const mobile = await phone.newPage();
   await mobile.goto(decodeQR({ width: size, height: size, data }));
   await mobile.getByRole('button', { name: 'Yes, it’s in front of me' }).click();
-  await pc.getByRole('button', { name: 'Yes, it is mine' }).click();
+  await pc.getByRole('button', { name: 'Yes, it’s mine' }).click();
   await mobile.getByLabel('Code on the computer').fill((await pc.locator('.match').textContent())!);
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(mobile.getByText('Browser added')).toBeVisible({ timeout: 20_000 });
@@ -150,7 +150,7 @@ test('a new identity stands when its list cannot be saved, and the next visit sa
       }[name]!,
     ),
   );
-  await expect(page.getByText('not saved yet')).toBeVisible();
+  await expect(page.getByText('isn’t saved yet')).toBeVisible();
   await page.close();
   await back();
 
@@ -164,7 +164,7 @@ test('a new identity stands when its list cannot be saved, and the next visit sa
 
 test('two hosts join the list by being used, one of them after its save failed', async () => {
   const first = await openConnect(phone);
-  await expect(first.popup.getByText('No nodes yet')).toBeVisible({ timeout: 20_000 });
+  await expect(first.popup.getByText('No hosts yet')).toBeVisible({ timeout: 20_000 });
   await shot(first.popup, '10-sign-in-no-host');
   await first.type(garden.url);
   const one = await first.connect();
@@ -226,7 +226,7 @@ test('no message of an app changes anything, or reaches a host, before the perso
   await shot(popup, '16-permissions-details');
   expect(writes).toEqual([]);
   expect(sockets).toEqual([]);
-  await popup.getByRole('button', { name: 'Back to nodes' }).click();
+  await popup.getByRole('button', { name: 'Back to hosts' }).click();
   await expect(radios(popup)).toHaveCount(2);
   // The person's own click does what the first request asked.
   expect((await connect()).type).toBe('connected');
@@ -239,7 +239,7 @@ test('a linked computer sees both hosts by name, signs in to one, and offers tha
   const first = await openConnect(computer);
   await expect(radios(first.popup)).toHaveCount(2, { timeout: 20_000 });
   await expect(first.popup.getByText('Garden')).toBeVisible();
-  await expect(first.popup.getByLabel('Address of the node')).toHaveCount(0);
+  await expect(first.popup.getByLabel('Address of the host')).toHaveCount(0);
   await shot(first.popup, '12-sign-in-pick-host');
   await first.popup.getByRole('radio', { name: 'Garden' }).check();
   const answer = await first.connect();
@@ -251,7 +251,7 @@ test('a linked computer sees both hosts by name, signs in to one, and offers tha
   await expect(radios(again.popup)).toHaveCount(2, { timeout: 20_000 });
   await expect(radios(again.popup).first()).toBeChecked();
   await expect(again.popup.locator('.choices label').first()).toContainText('Garden');
-  await again.popup.getByRole('button', { name: 'Add another node' }).click();
+  await again.popup.getByRole('button', { name: 'Add another host' }).click();
   await expect(again.popup.locator('img.qr')).toBeVisible();
   await expect(again.popup.getByRole('textbox')).toHaveCount(0);
   await shot(again.popup, '13-sign-in-add-on-phone');
@@ -280,7 +280,7 @@ test('a link with a real app’s origin and a thief’s host adds nothing: the p
     codeChallenge: createHash('sha256').update('thief').digest('base64url'),
   });
   await page.goto(`${SITE}/connect?${link}`);
-  await expect(page.getByRole('heading', { name: 'Where is your AD4M running?' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Where do you want to sign in?' })).toBeVisible({ timeout: 20_000 });
   await expect(radios(page)).toHaveCount(2);
   const text = await page.locator('body').textContent();
   for (const word of [thief, new URL(thief).host, 'new home']) expect(text).not.toContain(word);
@@ -307,23 +307,23 @@ test('an app’s message with a host that is not the person’s own takes a step
   const { popup, close } = await openConnect(phone, thief);
   const sockets: string[] = [];
   popup.on('websocket', (socket) => sockets.push(socket.url()));
-  await expect(popup.getByText('The app suggests this node.')).toBeVisible({ timeout: 20_000 });
+  await expect(popup.getByText('The app suggests this host.')).toBeVisible({ timeout: 20_000 });
   await shot(popup, '17-app-suggests-a-host');
-  await expect(popup.getByRole('radio', { name: 'The app suggests this node.' })).not.toBeChecked();
-  await popup.getByRole('radio', { name: 'The app suggests this node.' }).check();
+  await expect(popup.getByRole('radio', { name: 'The app suggests this host.' })).not.toBeChecked();
+  await popup.getByRole('radio', { name: 'The app suggests this host.' }).check();
   await popup.getByRole('button', { name: 'Continue', exact: true }).click();
   await popup.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(popup.getByRole('heading', { name: 'Add a new node?' })).toBeVisible();
+  await expect(popup.getByRole('heading', { name: 'Add a new host?' })).toBeVisible();
   await expect(popup.locator('.address')).toHaveText(thief);
   await shot(popup, '18-new-host');
   // Whoever clicks on and on at one place does not get through.
-  for (let i = 0; i < 3; i++) await popup.getByRole('button', { name: 'Add this node' }).click();
+  for (let i = 0; i < 3; i++) await popup.getByRole('button', { name: 'Add this host' }).click();
   await popup.waitForTimeout(500);
-  await expect(popup.getByRole('heading', { name: 'Add a new node?' })).toBeVisible();
+  await expect(popup.getByRole('heading', { name: 'Add a new host?' })).toBeVisible();
   expect(sockets).toEqual([]);
   expect((await log()).events).toHaveLength(before);
   await popup.getByRole('button', { name: 'Stop' }).click();
-  await expect(popup.getByRole('heading', { name: 'Where is your AD4M running?' })).toBeVisible();
+  await expect(popup.getByRole('heading', { name: 'Where do you want to sign in?' })).toBeVisible();
   await close();
 });
 
@@ -348,7 +348,7 @@ test('a store that is slow, or never answers, leaves nobody in front of a dead s
   await dead.popup.route('**/v1/logs/**', () => undefined);
   await dead.popup.getByRole('button', { name: 'Continue', exact: true }).click();
   await dead.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(dead.popup.getByRole('alert')).toHaveText('The identity store did not answer in time.', {
+  await expect(dead.popup.getByRole('alert')).toHaveText('Coasys didn’t answer in time. Check your connection and try again.', {
     timeout: 20_000,
   });
   await dead.popup.getByRole('button', { name: 'Back to the app' }).click();
@@ -371,7 +371,7 @@ test('a removed host is gone from the computer’s list', async () => {
   await expect(only.popup.getByRole('radio', { name: 'Garden' })).toBeChecked();
   await expect(only.popup.getByText('Attic')).toHaveCount(0);
   await shot(only.popup, '11-sign-in-one-host');
-  await only.popup.getByRole('button', { name: 'Add another node' }).click();
+  await only.popup.getByRole('button', { name: 'Add another host' }).click();
   await expect(only.popup.locator('img.qr')).toBeVisible();
   await expect(only.popup.getByRole('textbox')).toHaveCount(0);
   await only.close();
@@ -434,7 +434,7 @@ test('a new phone gets the list back with the words', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto(`${SITE}/restore`);
   await typeWords(page, words);
-  await page.getByRole('button', { name: 'I still have it: keep both' }).click();
+  await page.getByRole('button', { name: 'I still have it' }).click();
   await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.goto(`${SITE}/me`);
@@ -474,7 +474,7 @@ test('a removed computer cannot read the list, even when it is shown an old key 
   const answers: number[] = [];
   computer.on('response', (r) => void (r.url().includes('/v1/private/') && answers.push(r.status())));
   const fooled = await openConnect(computer);
-  await expect(fooled.popup.getByText('did not load')).toBeVisible({ timeout: 20_000 });
+  await expect(fooled.popup.getByText('didn’t load')).toBeVisible({ timeout: 20_000 });
   expect(answers).toEqual([403]);
   await expect(radios(fooled.popup)).toHaveCount(0);
   await fooled.close();

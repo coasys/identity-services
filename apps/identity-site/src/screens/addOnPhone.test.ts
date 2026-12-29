@@ -42,7 +42,7 @@ it('distinguishes a timeout, a refused write and a late failure without echoing 
     const unreachable = joinProblem('contact', new Error(sensitive));
     expect(unreachable).toContain('Couldn’t reach');
     expect(unreachable).not.toContain(sensitive);
-    expect(joinProblem('claim', new HostJoinError('The host did not answer in time.'))).toContain('answer in time');
+    expect(joinProblem('claim', new HostJoinError('The host didn’t answer in time. Try again.'))).toContain('answer in time');
     expect(joinProblem('save', new StoreRefused('log', 409, sensitive))).toContain('change was refused');
     expect(joinProblem('finish', new Error(sensitive))).toContain('change was saved');
     expect(warn).toHaveBeenCalledWith('Phone join failed', 'save', 'write refused');

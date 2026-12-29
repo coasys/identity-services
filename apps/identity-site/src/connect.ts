@@ -8,7 +8,8 @@ import { browserSigner, pageSigner } from './browserSigner';
 import { offersIdentityPages } from './device';
 import { type LoginAsk, requestFromQuery, startFrame } from './frame';
 import { holds } from './holder';
-import { linkedHosts, PhoneHosts } from './hosts';
+import { hostUrl } from './hostUrl';
+import { linkedHosts, PhoneHosts, within } from './hosts';
 import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
 import { createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
@@ -78,6 +79,17 @@ const deps = {
           { vault: indexedDbBrowserKeyVault, state: indexedDbRecordVault, store },
           usedHosts(window.localStorage),
         ),
+  // A host that takes no one, or only an operator's invite link, is told before the step for a new host, not after a join that fails.
+  signup: async (host: string) => {
+    const executor = ad4mExecutor(hostUrl(host));
+    try {
+      return (await within(8000, executor.hostInfo())).signup;
+    } catch {
+      return undefined;
+    } finally {
+      executor.close();
+    }
+  },
   onboard: async (app: RegisteredApp, again?: boolean) => {
     await onboard(app, again);
     await followRemoval(removed);
@@ -90,7 +102,7 @@ if (window.top !== window) nobody();
 else if (window.opener) startFrame({ ...deps, host: window.opener as Window });
 else if (redirect) startFrame({ ...deps, redirect: { ...redirect, go: (url) => window.location.assign(url) } });
 else if (location.hash === new URL(ADD_ROUTE, location.origin).hash && !location.search) {
-  // Only /connect can reach an executor. Never take a destination from the QR.
+  // Use the executor-enabled /connect page. Never take a destination from the QR.
   await followRemoval();
   await resumeChange(stage, words);
   const { addOnPhone } = await import('./screens/addOnPhone');

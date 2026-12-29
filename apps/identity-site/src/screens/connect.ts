@@ -1,5 +1,5 @@
 import type { HostList, NoHosts } from '../hosts';
-import { hostUrl } from '../hostUrl';
+import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
   appCard,
@@ -17,31 +17,31 @@ import {
   type Stage,
 } from '../look/parts';
 import { addCode, nodePicker } from '../nodePicker';
-import { NODE } from '../nodeTerm';
 import { permissionView } from '../permissionView';
+import { JOIN_REFUSED, type SignupPolicy } from '../session';
 import { LINK_ROUTE, USE_HERE } from './computer';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
 const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
   none: {
-    phone: `Add a ${NODE} on this phone to sign in.`,
-    computer: `Use your phone to add your first ${NODE}.`,
+    phone: `Add a host on this phone to sign in.`,
+    computer: `Use your phone to add your first host.`,
   },
   unnamed: {
-    phone: `Your list has no address for your ${NODE}. Enter it here.`,
-    computer: `Your list has no address for your ${NODE}. Add its address at coasys.id on your phone.`,
+    phone: 'Your host’s address is missing. Enter it here.',
+    computer: 'Your host’s address is missing. Add it at coasys.id on your phone.',
   },
   'not-shared': {
-    phone: `This phone cannot open your list of ${NODE}s. Enter your recovery phrase at coasys.id/restore to open it.`,
-    computer: `Your ${NODE}s are not in this browser yet. Open coasys.id on your phone, then try again.`,
+    phone: 'This phone can’t open your list of hosts. Enter your recovery phrase at coasys.id/restore to open it.',
+    computer: 'Your hosts aren’t in this browser yet. Open coasys.id on your phone, then try again.',
   },
   removed: {
-    phone: 'This phone was removed from your list. Restore your ID with your recovery phrase to see it.',
-    computer: 'This browser was removed from your list.',
+    phone: 'This phone was removed from your devices. Restore your ID with your recovery phrase to use it here.',
+    computer: 'This browser was removed from your devices.',
   },
   failed: {
-    phone: `Your ${NODE}s did not load. Enter the address of one.`,
-    computer: 'Your list did not load. Try again later.',
+    phone: 'Your hosts didn’t load. Enter the address of one.',
+    computer: 'Your hosts didn’t load. Enter the address of one, or try again later.',
   },
 };
 
@@ -62,7 +62,7 @@ export class Screen {
       onBack();
       this.message('You can close this window');
     };
-    this.stage.show('Could not sign in', problem(text), actions(button('Back to the app', back, 'main')));
+    this.stage.show('Couldn’t sign in', problem(text), actions(button('Back to the app', back, 'main')));
   }
 
   /** This browser cannot sign in any more. `onLink` links it in this window; without it the way is a link. */
@@ -82,7 +82,7 @@ export class Screen {
    */
   askedBy(appName: string, origin: string, asks: string, uncheckedCover = false, unlisted = false): void {
     this.app = appName;
-    this.stage.above = unlisted ? appCard('Not a listed app', origin, false) : appCard(appName, origin);
+    this.stage.above = unlisted ? appCard('Unknown app', origin, false) : appCard(appName, origin);
     this.asks = [
       permissionView(asks),
       ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
@@ -103,11 +103,11 @@ export class Screen {
         sure.element.querySelector('input')?.focus();
       };
       this.stage.show(
-        'Coasys does not know this app',
+        'Coasys doesn’t know this app',
         node('p', origin, 'address host'),
         caution(bold('Nobody at Coasys checked it.'), ' If you sign in, it can do what it asks for, in your name.'),
         ...this.asks,
-        paragraph('Did a message or a link send you here? Then stop, unless you know it.'),
+        paragraph('If a message or a link sent you here and you don’t know this app, stop.'),
         sure.element,
         actions(
           button('Continue', go, 'danger'),
@@ -120,7 +120,7 @@ export class Screen {
   /** The screen of a request that was refused: it names nobody, because nobody was verified. */
   refused(): void {
     this.stage.above = undefined;
-    this.message('Request refused', 'This page can’t ask you to sign in.');
+    this.message('Can’t sign in here', 'This page can’t ask you to sign in.');
   }
 
   /** Keep the request in this window. Only the final Sign in button settles the pick. */
@@ -144,9 +144,9 @@ export class Screen {
       this.stage.show(
         `What can ${this.app} do?`,
         address,
-        ...(host === named ? [quiet(`The app suggests this ${NODE}.`)] : []),
+        ...(host === named ? [quiet(`The app suggests this host.`)] : []),
         ...this.asks,
-        actions(sign, button(`Back to ${NODE}s`, back, 'txt')),
+        actions(sign, button(`Back to hosts`, back, 'txt')),
       );
     };
     const add = () => list.canAdd ? this.typed(consent, back) : this.onPhone(back, refresh);
@@ -155,10 +155,10 @@ export class Screen {
     if (!picker.own.length) {
       const why = list.why ?? 'none';
       const text = NO_HOSTS[why][list.canAdd ? 'phone' : 'computer'];
-      parts.push(why === 'none' ? paragraph(bold(`No ${NODE}s yet. `), text) : caution(text));
+      parts.push(why === 'none' ? paragraph(bold(`No hosts yet. `), text) : caution(text));
     }
     const hasChoices = !!picker.own.length || !!named;
-    const other = button(`Add another ${NODE}`, add, hasChoices ? 'txt' : 'main');
+    const other = button(`Add another host`, add, hasChoices ? 'txt' : 'main');
     let forward = other;
     if (hasChoices) {
       parts.push(picker.element, other);
@@ -169,10 +169,10 @@ export class Screen {
       }, 'main');
     }
     if (!picker.hasLocal) {
-      parts.push(node('p', `Want to run a ${NODE} on your computer? Get Coasys Browser.`, 'local-tip'));
+      parts.push(node('p', `Want to run a host on your computer? Get Coasys Browser.`, 'local-tip'));
     }
     this.stage.show(
-      'Where is your AD4M running?',
+      'Where do you want to sign in?',
       ...parts,
       actions(forward, ...(cancel ? [button('Back to the app', cancel, 'txt')] : [])),
     );
@@ -180,22 +180,36 @@ export class Screen {
 
   private onPhone(back: () => void, refresh?: () => void): void {
     this.stage.show(
-      `Add a ${NODE} on your phone`,
-      paragraph(`Scan this code with the phone that holds your master key. Enter the ${NODE}’s address there and confirm it.`),
+      `Add a host on your phone`,
+      paragraph(`Scan this code with the phone that holds your master key. Enter the host’s address there and confirm it.`),
       addCode(),
-      paragraph(`Then come back here to choose the ${NODE}. Scanning alone doesn’t add it.`),
+      paragraph(`Then come back here to choose the host. Scanning alone doesn’t add it.`),
       actions(
-        ...(refresh ? [button(`Check for new ${NODE}s`, refresh, 'main')] : []),
+        ...(refresh ? [button(`Check for new hosts`, refresh, 'main')] : []),
         button('Back', back, 'txt'),
       ),
     );
+  }
+
+  /** A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing. */
+  cannotJoin(host: string, signup: 'by_invite' | 'no_one'): Promise<void> {
+    return new Promise((resolve) => {
+      this.stage.show(
+        'Can’t join this host',
+        node('p', host, 'address host'),
+        problem(signup === 'by_invite' ? JOIN_REFUSED.needsInvite : JOIN_REFUSED.closed),
+        actions(button('Back', () => resolve(), 'main')),
+      );
+    });
   }
 
   /**
    * The step before a host that is not in the person's list: its whole address, what it means, and a tick, so that no
    * run of clicks at one place gets through. Answers whether the person goes on.
    */
-  newHost(host: string, canAdd: boolean, uncheckedCover = false): Promise<boolean> {
+  newHost(host: string, canAdd: boolean, signup?: SignupPolicy, uncheckedCover = false): Promise<boolean> {
+    // A host of the person's own list that lost them is asked before this step (`signup`); a new host is not (see `cannotJoin`).
+    if (signup === 'by_invite' || signup === 'no_one') return this.cannotJoin(host, signup).then(() => false);
     return new Promise((resolve) => {
       const sure = choices('checkbox', 'Before you continue', [
         { value: 'known', title: 'I know this address and who runs it' },
@@ -205,16 +219,17 @@ export class Screen {
         sure.element.querySelector('input')?.focus();
       };
       this.stage.show(
-        canAdd ? `Add a new ${NODE}?` : `This ${NODE} is not in your list`,
+        canAdd ? 'Add a new host?' : 'This isn’t one of your hosts',
         node('p', host, 'address host'),
+        ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
         canAdd
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
-          : caution(`Only your phone can add a ${NODE}. If you continue, this ${NODE} can see your ID.`),
-        paragraph('Did an app or a link send you to this address? Then stop, unless you know it.'),
+          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
+        paragraph('If an app or a link sent you here and you don’t know this address, stop.'),
         ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
         sure.element,
         actions(
-          button(canAdd ? `Add this ${NODE}` : 'Continue', go, 'danger'),
+          button(canAdd ? `Add this host` : 'Continue', go, 'danger'),
           button('Stop', () => resolve(false)),
         ),
       );
@@ -223,7 +238,7 @@ export class Screen {
 
   /** Never prefill an address. The frame still requires newHost for every unlisted destination. */
   private typed(consent: (host: string) => void, back: () => void, value = '', error = ''): void {
-    const where = field(`Address of the ${NODE}`, { inputMode: 'url', value });
+    const where = field(`Address of the host`, { inputMode: 'url', value });
     where.input.placeholder = 'home.example';
     const go = (): void => {
       if (!where.input.value.trim()) return where.input.focus();
@@ -236,8 +251,8 @@ export class Screen {
       consent(host);
     };
     this.stage.show(
-      `Add a ${NODE}`,
-      paragraph(`Enter the address of the ${NODE} you want to add.`),
+      `Add a host`,
+      paragraph(`Enter the address of the host you want to add.`),
       ...(error ? [problem(error)] : []),
       form('Continue', go, where.label),
       actions(button('Back', back, 'txt')),

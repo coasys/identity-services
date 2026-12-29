@@ -1,8 +1,8 @@
 import { checkClaim, openNodeOffer, signAdd, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
-import type { Executor } from './session';
-import { appendBody, appendPath, offersPath, type StoreClient, type StoreOffer } from './store';
+import { type Executor, JOIN_REFUSED, refusalCode, refusalOf } from './session';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer } from './store';
 import { ready } from './wasm';
 
 /**
@@ -58,6 +58,8 @@ export interface JoinDeps {
   host: Pick<Executor, 'hostInfo' | 'hostJoin' | 'hostJoinStatus'>;
   /** The identity this master key belongs to. */
   scid: string;
+  /** The secret of an operator's invite link (its fragment): the host takes people by invite with it. */
+  inviteSecret?: string;
   ops?: JoinOps;
   /** Told as soon as the log holds the host's key, also when the host then fails to finish. */
   onAdded?: (host: AddedHost) => Promise<void>;
@@ -93,21 +95,35 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
 
   deps.onStep?.('contact');
   const info = await host.hostInfo();
-  if (!info.multiUser) throw new HostJoinError('This host does not take other people.');
-  if (info.full) throw new HostJoinError('This host is full.');
+  const refused = refusalOf(info, deps.inviteSecret);
+  if (refused) throw new HostJoinError(refused);
 
   deps.onStep?.('prepare');
   const events = await store.events(scid);
-  if (!events) throw new HostJoinError('The identity store has no log for this identity.');
+  if (!events) throw new HostJoinError('Coasys can’t find this ID.');
   const { signedOffer, offerString } = await withMaster(vault, (master: MasterKey) =>
     ops.openNodeOffer(master, events, store.base, seconds()),
   );
   await store.openOffer(scid, signedOffer);
+  const offerId = (signedOffer as StoreOffer['offer']).offer.offerId;
   deps.onStep?.('request');
-  const { joinHandle } = await host.hostJoin(did, offerString);
+  let joinHandle: string;
+  try {
+    ({ joinHandle } = await host.hostJoin(did, offerString, deps.inviteSecret));
+  } catch (failure) {
+    // The offer would stay open at the store for nothing: take it back. The refusal is what the person needs to read.
+    await withMaster(vault, (master) =>
+      ops.signStoreRequest(master, events, store.storeKey, 'DELETE', offerPath(scid, offerId), new Uint8Array(), seconds()),
+    )
+      .then((header) => store.cancelOffer(scid, offerId, header))
+      .catch(() => undefined);
+    const code = refusalCode(failure);
+    if (deps.inviteSecret && code === 'invite-invalid') throw new HostJoinError(JOIN_REFUSED.badInvite);
+    if (code === 'already-a-tenant') throw new HostJoinError(JOIN_REFUSED.earlierEntry);
+    throw failure;
+  }
 
   // The host claims the offer with the device key it makes: wait for the claim at the store.
-  const offerId = (signedOffer as StoreOffer['offer']).offer.offerId;
   deps.onStep?.('claim');
   const claim = await waitForClaim();
   async function waitForClaim(): Promise<unknown> {
@@ -120,10 +136,10 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
       const listed = await store.offers(scid, header, wait);
       const mine = listed.find((entry) => entry.offer.offer.offerId === offerId);
       if (mine?.state.state === 'claimed') return mine.state.claim;
-      if (mine && mine.state.state !== 'open') throw new HostJoinError('The host did not take the offer.');
-      if (!mine) throw new HostJoinError('The offer is gone from the store.');
+      if (mine && mine.state.state !== 'open') throw new HostJoinError('The host didn’t accept the request. Try again.');
+      if (!mine) throw new HostJoinError('The request is no longer open. Try again.');
     }
-    throw new HostJoinError('The host did not answer in time.');
+    throw new HostJoinError('The host didn’t answer in time. Try again.');
   }
 
   // A claim whose device signature does not cover the offer throws here: nothing is added for it.
@@ -148,9 +164,9 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
     const status = await host.hostJoinStatus(joinHandle);
     if (status.state === 'active') return;
     if (status.state === 'failed' || status.state === 'expired') {
-      throw new HostJoinError(`The host could not finish joining${status.reason ? `: ${status.reason}` : '.'}`);
+      throw new HostJoinError(`The host couldn’t finish joining${status.reason ? `: ${status.reason}` : '.'}`);
     }
-    if (now() >= until) throw new HostJoinError('The host did not finish joining in time.');
+    if (now() >= until) throw new HostJoinError('The host didn’t finish joining in time. Try again.');
     await sleep(STATUS_INTERVAL_MS);
   }
 }

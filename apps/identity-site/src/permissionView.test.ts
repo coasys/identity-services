@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { cleanCapabilities, describeCapabilities } from './frame';
-import { NODE } from './nodeTerm';
 import { permissionView } from './permissionView';
 
 function inspect(asks: string) {
@@ -30,8 +29,8 @@ describe('permissionView', () => {
       'See your name and picture.',
       'Read and write in your spaces, follow changes, and create, edit or delete spaces.',
       'Join, share and update shared spaces.',
-      `See and create languages for sharing data, and see which ones your ${NODE} knows.`,
-      `Use the AI on your ${NODE}, create AI resources and transcribe calls.`,
+      `See and create languages for sharing data, and see which ones your host knows.`,
+      `Use the AI on your host, create AI resources and transcribe calls.`,
     ]);
     expect(view.querySelector('b')?.textContent).toBe('delete spaces');
   });
@@ -62,6 +61,6 @@ describe('permissionView', () => {
     const view = inspect('READ, CREATE on expression; READ on runtime.known_link_languages');
     expect(view.textContent).not.toMatch(/delete|create/i);
     expect(view.textContent).toContain('Read and write in your spaces.');
-    expect(view.textContent).toContain(`See which languages your ${NODE} knows.`);
+    expect(view.textContent).toContain(`See which languages your host knows.`);
   });
 });

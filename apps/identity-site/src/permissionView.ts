@@ -1,5 +1,4 @@
 import { bold, node, paragraph } from './look/parts';
-import { NODE } from './nodeTerm';
 import './permissionView.css';
 
 const writing = 'READ, CREATE on expression';
@@ -19,14 +18,14 @@ const sentences = new Map<string, () => HTMLElement>([
   ],
   ['READ, CREATE, UPDATE on neighbourhood', () => paragraph('Join, share and update shared spaces.')],
   [languages, () => paragraph('See and create languages for sharing data.')],
-  [known, () => paragraph(`See which languages your ${NODE} knows.`)],
+  [known, () => paragraph(`See which languages your host knows.`)],
   [
     languages + '; ' + known,
-    () => paragraph(`See and create languages for sharing data, and see which ones your ${NODE} knows.`),
+    () => paragraph(`See and create languages for sharing data, and see which ones your host knows.`),
   ],
   [
     'READ, CREATE, PROMPT, TRANSCRIBE on artificial intelligence',
-    () => paragraph(`Use the AI on your ${NODE}, create AI resources and transcribe calls.`),
+    () => paragraph(`Use the AI on your host, create AI resources and transcribe calls.`),
   ],
 ]);
 

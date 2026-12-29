@@ -3,7 +3,6 @@ import './nodePicker.css';
 import type { HostOption } from './hosts';
 import { hostUrl } from './hostUrl';
 import { choices, node, picture } from './look/parts';
-import { NODE } from './nodeTerm';
 import { qrDataUri } from './qr';
 
 function lastUse(ms?: number): string {
@@ -28,19 +27,19 @@ export function nodePicker(options: HostOption[], phone: boolean, named?: string
       option.onlyThere ? (phone ? 'On this phone' : 'On this computer') : 'On another machine',
       option.url,
       lastUse(option.lastUsed),
-      option.url === named ? `The app suggests this ${NODE}.` : '',
+      option.url === named ? `The app suggests this host.` : '',
     ],
     chosen: option === first,
   }));
   if (named && !own.some(({ url }) => url === named)) {
     cards.push({
       value: named,
-      title: `The app suggests this ${NODE}.`,
+      title: `The app suggests this host.`,
       details: ['It is not in your list.', named],
       chosen: false,
     });
   }
-  const picker = choices('radio', `Your ${NODE}s`, cards);
+  const picker = choices('radio', `Your hosts`, cards);
   picker.element.classList.add('node-picker');
   picker.element.querySelectorAll('label').forEach((label, index) => {
     const local = own[index]?.onlyThere;
