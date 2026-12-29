@@ -53,7 +53,7 @@ export interface Listed {
 export type HostKind = 'server' | 'community-host' | 'coasys-cloud' | 'desktop-app';
 /** What the record should say of a key. */
 export type DeviceName =
-  { type: 'host'; name: string; kind: HostKind; address: string } | { type: 'browser'; name: string } | { type: 'app'; name: string };
+  { type: 'host'; name: string; kind: HostKind; address: string } | { type: 'browser'; name: string } | { type: 'app'; name: string } | { type: 'bot'; name: string };
 
 /** What a page keeps between visits. */
 export interface RecordState {

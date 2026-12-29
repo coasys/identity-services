@@ -99,6 +99,27 @@ The phone also links a Coasys app with the code that the app shows under "Link t
 
 **What a forwarded code can do.** Somebody who sends the person a picture of their own app's code, and gets the person to scan it, to tick the box and to type the match code that they read out, has an app that can do everything in the person's name until the phone removes it. The same is true between two apps. The camera, the question and the code typed from the screen in front of the person are the protection. A swapped code alone gives nothing: the match code covers the key of the app that shows it.
 
+## A bot (`/me`, `src/botLink.ts`, `src/screens/addBot.ts`)
+
+"Add a bot" is on `/me` of the phone, which holds the master key. A bot writes in its own name, marked in the key log as the person's bot. It can't sign in as the person or change the ID. The steps are those of the desktop app:
+
+1. The page makes a `bot` offer (`openBotOffer`), puts it in the store and shows its one-time link with Copy and Share. The store takes one answer, within 5 minutes.
+2. The bot's executor claims the link. The page checks the claim (`checkBotClaim`) and shows the match code large. The person compares it with the code the bot shows, and gives the bot a name.
+3. After "Add" the page signs the `add` (`signBotAdd`) and publishes it. The key has the bot mark, whatever the claim says of itself. The name goes into the private record.
+
+| What happens | How it ends |
+| --- | --- |
+| The codes differ, or the person cancels | Nothing is added, the offer is deleted |
+| No answer in time | "The link has expired." An answer that came in time still counts after the phone slept |
+| A second claim | The store refuses it: one link, one answer |
+| "Add" too late (5 minutes after the end of the link) | The store refuses it: "That took too long." |
+| No connection | The page says so and goes on by itself. After a lost "Add" it reads the log before it says what became of it |
+| The page is closed | The link is of no use to anybody: only that page could add what answers it |
+
+"Remove it" revokes the key. The bot's executor destroys it when it reads the log again and takes a new one, so the bot starts over as somebody new. What it wrote before stays marked as the person's bot's. Another executor takes the removed key's writing until it has read the log again.
+
+The page uses the master key for each look at the store (about every 8 seconds while it waits), for the offer, the `add` and the list. Neither the browser nor the phone app asks the person anything for that today.
+
 ## The person's hosts (the private record)
 
 The key log says which keys an identity has, but not what they are called or where they are. That is in the private record: a list sealed to the identity's device keys, which the store keeps and cannot open (`SiteRecord` of `@coasys/identity-wasm`).
@@ -209,6 +230,7 @@ There is no sign-out message: the page keeps no session.
 | `src/webSigner.ts`, `src/hostJoin.ts`                                                                                                                       | The master-key signer, and the first-time device add on a host.                                                      |
 | `src/browserKey.ts`, `src/browserSigner.ts`                                                                                                                 | A linked browser's key and its state, and the signer that uses it.                                                   |
 | `src/link.ts`, `src/approveLink.ts`, `src/browsers.ts`                                                                                                      | The computer's side of a link, the phone's side, and the list with Remove.                                           |
+| `src/botLink.ts`                                                                                                                                            | "Add a bot": the offer, the wait, the `add` and the cancel.                                                          |
 | `src/record.ts`, `src/slot.ts`                                                                                                                              | The private record: the phone's reads and writes, a linked browser's read, and what is kept in between.              |
 | `src/hosts.ts`, `src/usedHosts.ts`                                                                                                                          | The list the sign-in window offers, saving a host after a sign-in, and the order of use.                             |
 | `src/linkCode.ts`                                                                                                                                           | The device string and the match code of one QR code.                                                                 |
