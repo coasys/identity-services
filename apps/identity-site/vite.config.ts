@@ -53,6 +53,7 @@ export default defineConfig({
         d: path.resolve('d/index.html'),
         me: path.resolve('me/index.html'),
         o: path.resolve('o/index.html'),
+        invite: path.resolve('invite/index.html'),
       },
     },
   },

@@ -82,7 +82,7 @@ async function me(): Promise<Page> {
 async function remove(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Remove this ID from this phone?' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('checkbox', { name: 'I have them' }).check();
+  await page.getByRole('checkbox', { name: 'I have my recovery phrase' }).check();
   await page.getByRole('button', { name: 'Remove this ID' }).click();
   await expect(page.getByRole('heading', { name: 'Removed from this phone' })).toBeVisible({ timeout: 30_000 });
 }
@@ -128,14 +128,14 @@ test('removing it offline erases this browser’s copy, and every open tab react
   await shot(page, '49a-remove-this-id');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Remove this ID' }).click();
-  await expect(page.getByRole('alert')).toContainText('Tick the first line');
+  await expect(page.getByRole('alert')).toContainText('Tick the first box');
   expect(await leftovers(page)).toHaveLength(3);
   await shot(page, '49b-remove-have-words');
   await phone.route(`${store.url}/**`, (route) => route.abort('connectionfailed'));
-  await page.getByRole('checkbox', { name: 'I have them' }).check();
+  await page.getByRole('checkbox', { name: 'I have my recovery phrase' }).check();
   await page.getByRole('button', { name: 'Remove this ID' }).click();
   await expect(page.getByRole('heading', { name: 'Removed from this phone' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('This phone stays in your list')).toBeVisible();
+  await expect(page.getByText('This phone stays in your devices')).toBeVisible();
   await shot(page, '49c-removed');
 
   await other.waitForURL(`${SITE}/`);
@@ -160,12 +160,12 @@ test('the same browser takes the ID back with its words, and lets go of its entr
   const page = await phone.newPage();
   await page.goto(`${SITE}/restore`);
   await typeWords(page, words);
-  await page.getByRole('button', { name: 'I still have it: keep both' }).click();
+  await page.getByRole('button', { name: 'I still have it' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.goto(`${SITE}/me#remove`);
   await remove(page);
-  await expect(page.getByText('stays in your list')).toHaveCount(0);
+  await expect(page.getByText('stays in your devices')).toHaveCount(0);
   expect((await ops()).at(-1)).toBe('revoke');
   expect(await leftovers(page)).toEqual([]);
   await expect(maker.getByRole('heading', { name: 'What’s your email?' })).toBeVisible();

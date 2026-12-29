@@ -124,11 +124,11 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     const list = node('ol', '', 'words');
     list.append(...words.map((word) => node('li', word)));
     stage.show(
-      'Write these 12 words on paper',
-      step(2, 3, 'your 12 words'),
-      paragraph('You need them to restore your ID if you lose this phone. They are shown once.'),
+      'Write down your recovery phrase',
+      step(2, 3, 'your recovery phrase'),
+      paragraph('Write these words on paper, in order. You need them to restore your ID if you lose this phone. They’re shown only once.'),
       list,
-      quiet('Keep them secret. Don’t photograph or send them.'),
+      quiet('Keep them secret. Don’t take a screenshot or send them to anyone.'),
       actions(button('I wrote them down', () => showCheck(token), 'main')),
     );
   };
@@ -157,7 +157,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     });
     const check = async (): Promise<void> => {
       if (!paper.right(picked)) {
-        return showCheck(token, 'Not quite. Look at your paper again.');
+        return showCheck(token, 'Some words don’t match. Check your paper and try again.');
       }
       written = true;
       made.entropy.fill(0);
@@ -165,14 +165,14 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
       await publish(token);
     };
     stage.show(
-      'Look at your paper',
-      step(2, 3, 'your 12 words'),
-      paragraph('Tap the right word for each number.'),
+      'Confirm your recovery phrase',
+      step(2, 3, 'your recovery phrase'),
+      paragraph('Choose the right word for each number.'),
       ...(error ? [problem(error)] : []),
       ...groups,
       actions(
         button('Done', check, 'main'),
-        button('Show the words again', () => showWords(token), 'txt'),
+        button('Show the phrase again', () => showWords(token), 'txt'),
       ),
     );
   };
@@ -186,10 +186,10 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     } catch (failure) {
       if (failure instanceof StoreRefused && failure.error === 'vouch') {
         // The email check is good for a short time only, and writing on paper takes as long as it takes.
-        return showEmail('The email check ran out. Do it once more. Your words stay the same.');
+        return showEmail('The email check expired. Check your email again. Your recovery phrase stays the same.');
       }
       stage.show(
-        'Could not create your ID',
+        'Couldn’t create your ID',
         problem(reasonOf(failure)),
         actions(button('Try again', () => publish(token), 'main')),
       );
@@ -201,7 +201,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     } catch {
       stage.show(
         'Your ID exists, but not here',
-        problem('This browser could not keep its key.'),
+        problem('This browser couldn’t save your ID.'),
         actions(linkTo('Restore my ID', '/restore', 'main')),
       );
       return;
@@ -217,8 +217,8 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
       'Your ID is ready',
       step(3, 3, 'done'),
       first,
-      quiet('If this browser is cleared, restore your ID with your 12 words.'),
-      ...(listed ? [] : [paragraph('Your list of devices is not saved yet. That happens on your next visit.')]),
+      quiet('If this browser’s data is cleared, restore your ID with your recovery phrase.'),
+      ...(listed ? [] : [paragraph('Your list of devices isn’t saved yet. It’s saved on your next visit.')]),
       actions(deps.goOn ? button(deps.goOn.text, deps.goOn.go, 'main') : linkTo('See my ID', '/me', 'main')),
     );
     paintStrand(first, [{ kind: 'start' }]);

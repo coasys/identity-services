@@ -80,7 +80,7 @@ export type NoList =
 
 export class RecordClosed extends Error {
   constructor(readonly why: NoList) {
-    super(why === 'removed' ? 'This browser was removed from your list.' : 'This browser cannot open your list yet.');
+    super(why === 'removed' ? 'This browser was removed from your devices.' : 'This browser can’t open your list of devices yet.');
     this.name = 'RecordClosed';
   }
 }

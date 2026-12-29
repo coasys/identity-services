@@ -55,7 +55,7 @@ export function browserSigner(deps: BrowserSignerDeps): WebSigner {
         if (!isNotKnown(failure)) throw failure;
         throw new Refused(
           'host-unknown',
-          'This host does not know you yet. Sign in to it once on your phone, then try again here.',
+          'This host doesn’t know you yet. Sign in to it once on your phone, then try again here.',
         );
       }
     },
