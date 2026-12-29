@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">
+<rect width="390" height="844" fill="#0d0f26"/>
+<g font-family="Arial,sans-serif" fill="white">
+<text x="24" y="46" font-size="16" fill="#4fd6a0">COASYS ID</text>
+<text x="24" y="108" font-size="27">Your master key</text>
+<text x="24" y="143" font-size="27">lives in this app.</text>
+<text x="24" y="198" font-size="16" fill="#c7c9dc">Use this phone to sign other</text>
+<text x="24" y="224" font-size="16" fill="#c7c9dc">devices in and out.</text>
+<text x="24" y="250" font-size="16" fill="#c7c9dc">Your recovery phrase stays on paper.</text>
+
+<rect x="24" y="620" width="342" height="54" rx="27" fill="#4fd6a0"/>
+<text x="195" y="653" text-anchor="middle" fill="#131533" font-size="16">Create a new ID</text>
+<rect x="24" y="690" width="342" height="54" rx="27" fill="#4fd6a0"/>
+<text x="195" y="723" text-anchor="middle" fill="#131533" font-size="16">Restore with your recovery phrase</text>
+<text x="24" y="818" font-size="12" fill="#c7c9dc">PROPOSED • static wireframe</text>
+</g></svg>
