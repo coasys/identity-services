@@ -2,7 +2,7 @@ import { KelChain, signRevoke, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterVault, withMaster } from './masterVault';
 import { type HostKind, type Listed, shownName } from './record';
-import { appendBody, appendPath, type StoreClient } from './store';
+import { appendBody, appendPath, type StoreClient, UnknownId } from './store';
 import { ready } from './wasm';
 
 /** One live device key of the identity, as the key log lists it. */
@@ -94,7 +94,7 @@ export async function removeKey(
   await ready();
   const { vault, store } = deps;
   const events = await store.events(scid);
-  if (!events) throw new Error('The identity store has no log for this identity.');
+  if (!events) throw new UnknownId();
   const { revoke, header } = await withMaster(vault, (master) => {
     const revoke: unknown = signRevoke(master, events, [keyId]);
     const header = signStoreRequest(
