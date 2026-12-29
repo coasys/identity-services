@@ -337,6 +337,66 @@ describe('the Connect frame', () => {
       expect(f.host()).toBe(HOST);
     });
 
+    describe('another ID in the same browser', () => {
+      const list: HostList = { options: [option('garden'), option('host')], canAdd: false };
+      const later: HostList = { options: [option('orchard')], canAdd: false };
+      const withOnboard = (over: { approved?: boolean; ask?: Record<string, unknown> } = {}) => {
+        if (over.approved) approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
+        let linked = false;
+        const steps: string[] = [];
+        const s = signer();
+        const f = setup({
+          signer: s,
+          hosts: async () => (linked ? later : list),
+          onboard: async (_app, again) => {
+            steps.push(String(again ?? false));
+            if (again) linked = true;
+          },
+        });
+        f.send(request(over.ask ?? {}));
+        return { f, s, steps };
+      };
+
+      it('shows the picker, not a silent sign-in, when the app asks to choose the ID', async () => {
+        const { f, s } = withOnboard({ approved: true, ask: { chooseId: true } });
+        await f.settle();
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+        expect([...f.root.querySelectorAll('button')].map((b) => b.textContent)).toContain('Use another ID');
+      });
+
+      it('still signs in silently for a host approved before, when the app does not ask to choose', async () => {
+        const { f, s } = withOnboard({ approved: true });
+        await f.settle();
+        expect(s.login).toHaveBeenCalledOnce();
+      });
+
+      it('offers “Not you? Use another ID” in the picker also when the app did not ask', async () => {
+        const { f } = withOnboard();
+        await f.settle();
+        expect([...f.root.querySelectorAll('button')].map((b) => b.textContent)).toContain('Not you? Use another ID');
+      });
+
+      it('links this browser again, reads the hosts of the other ID and signs in there', async () => {
+        const { f, s, steps } = withOnboard({ approved: true, ask: { chooseId: true } });
+        await f.settle();
+        await f.press('Use another ID');
+        expect(steps).toEqual(['false', 'true']);
+        expect(s.login).not.toHaveBeenCalled();
+        expect(f.root.textContent).toContain('orchard');
+        await f.press('Sign in');
+        expect(s.login).toHaveBeenCalledOnce();
+        expect(s.login.mock.calls[0][0]).toMatchObject({ host: 'https://orchard.example' });
+        expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+      });
+
+      it('takes nothing but a yes from the request: a message that says chooseId some other way is not a wish', async () => {
+        const { f, s } = withOnboard({ approved: true, ask: { chooseId: 'yes' } });
+        await f.settle();
+        expect(s.login).toHaveBeenCalledOnce();
+      });
+    });
+
     describe('a host the app names and the person approved for it before', () => {
       const list: HostList = { options: [option('garden'), option('host')], canAdd: false };
       const named = async (
