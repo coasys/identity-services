@@ -4,6 +4,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { nativeBridgePage, readBridgeFacts } from '../../identity-site/src/bridgeGuard';
 import config from '../capacitor.config';
 import { routeDeepLink } from './deepLink';
+import { isNewLink, markLink, settle, starting } from './launchLink';
 import { showTestBuild, testBuildNotice } from './testBuild';
 import { hasAppPass, isPhoneRoute, oldWebViewPage, showOldWebView, withAppPass } from './webViewGate';
 
@@ -54,8 +55,6 @@ if (Capacitor.isNativePlatform() && isPhoneRoute(location.pathname) && document.
   await new Promise<void>(() => {});
 }
 
-const SEEN = 'coasys-app-launch';
-
 function follow(url: string | undefined): boolean {
   if (!url) return false;
   const path = routeDeepLink(url);
@@ -72,30 +71,33 @@ function follow(url: string | undefined): boolean {
   return true;
 }
 
+function open(url: string): void {
+  if (follow(url)) (globalThis as { __coasysOpeningLink?: boolean }).__coasysOpeningLink = true;
+}
+
 /**
  * The start page sends an existing identity to /me. That runs in the same turn as this
  * lookup. `pending` is set before the site's module awaits, and `__coasysLaunchReady`
  * resolves after the link has been applied, so /me does not replace /d.
  */
-const launchReady = new Promise<void>((resolve) => {
-  if (!sessionStorage.getItem(SEEN)) sessionStorage.setItem(SEEN, 'pending');
-  const finish = (): void => {
-    if (sessionStorage.getItem(SEEN) === 'pending') sessionStorage.removeItem(SEEN);
-    resolve();
-  };
-  void App.getLaunchUrl().then((launch) => {
-    const url = launch?.url;
-    if (url && sessionStorage.getItem(SEEN) !== url && routeDeepLink(url)) {
-      sessionStorage.setItem(SEEN, url);
-      if (follow(url)) (globalThis as { __coasysOpeningLink?: boolean }).__coasysOpeningLink = true;
-    }
-    finish();
-  }, finish);
-});
+async function openLaunchLink(): Promise<void> {
+  starting();
+  try {
+    const url = (await App.getLaunchUrl())?.url;
+    if (!url || !routeDeepLink(url) || !(await isNewLink(url))) return;
+    await markLink(url);
+    open(url);
+  } catch {
+    // No launch link to be had: the start page goes on.
+  } finally {
+    settle();
+  }
+}
+const launchReady = openLaunchLink();
 (globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = launchReady;
 
-void App.addListener('appUrlOpen', ({ url }) => {
+void App.addListener('appUrlOpen', async ({ url }) => {
   // iOS then gives the same address as the launch link of the next page: it is not followed twice.
-  if (routeDeepLink(url)) sessionStorage.setItem(SEEN, url);
-  follow(url);
+  if (routeDeepLink(url)) await markLink(url);
+  open(url);
 });
