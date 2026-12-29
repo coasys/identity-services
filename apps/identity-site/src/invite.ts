@@ -58,7 +58,9 @@ await runInvite({
     });
   },
   link,
+  // None for an invite with a secret: another app can take the scheme.
   app: invite && app?.link(link, false),
+  hasApp: !!app,
   here,
   holds: () => holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault }),
   makesIds: offersIdentityPages(),

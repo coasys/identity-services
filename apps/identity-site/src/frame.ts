@@ -114,7 +114,7 @@ export interface FrameDeps {
    * How the person adds a host with their phone while this window waits: `link` is what the phone opens for it, and
    * `watch` sees the new key in their log. `app` makes the link for the app on this very phone. Absent: a host that does not know them ends the request (`host-unknown`).
    */
-  phone?: { link(host: string): string; watch(): KeyWatch; app?: (link: string) => string };
+  phone?: { link(host: string): string; watch(): KeyWatch; app?: (link: string) => string | undefined };
   /** The host this build offers to a person who has none yet: its own word, never an app's. */
   firstHost?: string;
   /** The host to fill in where the person types an address. */
