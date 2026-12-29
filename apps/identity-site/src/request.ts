@@ -12,6 +12,8 @@ export interface SiteRequest {
   state: string;
   codeChallenge: string;
   host?: string;
+  /** The app asks the person to choose the ID: no silent sign-in. It tells the app nothing of which IDs a browser holds. */
+  chooseId?: true;
 }
 
 /** Why a request got no: the only words about it that an app gets. The person reads the reason on the page. */

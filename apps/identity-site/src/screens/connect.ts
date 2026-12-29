@@ -135,7 +135,12 @@ export class Screen {
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    { named, suggested = '', note }: { named?: string; suggested?: string; note?: string } = {},
+    {
+      named,
+      suggested = '',
+      note,
+      another,
+    }: { named?: string; suggested?: string; note?: string; another?: { asked: boolean; run: () => void } } = {},
   ): void {
     const typed = (text = '') => this.typed(onPick, suggested, text);
     const other = button('Use another address', () => typed(), 'txt');
@@ -174,7 +179,11 @@ export class Screen {
       ...(note ? [caution(note)] : []),
       quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.'),
       picker.element,
-      actions(go, other),
+      actions(
+        go,
+        other,
+        ...(another ? [button(another.asked ? 'Use another ID' : 'Not you? Use another ID', another.run, 'txt')] : []),
+      ),
     );
   }
 
