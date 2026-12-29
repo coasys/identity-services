@@ -17,6 +17,26 @@ describe('the way to the app on the same phone', () => {
     expect(app.open).toBe('org.test.id://');
   });
 
+  it.each([
+    ['the secret of an operator’s invite', '/invite#host=https%3A%2F%2Fgarden.example&secret=s3cret'],
+    ['an empty secret', '/invite#host=garden.example&secret='],
+    ['a field nobody has said is public', '/invite#host=garden.example&token=t0ken'],
+    ['a second host', '/invite#host=garden.example&host=other.example'],
+    ['an invite with no host', '/invite#secret=s3cret'],
+    ['a bot’s one-time offer', '/d#coasys:offer:1:abc'],
+    ['any other text at the scan page', '/d#secret=s3cret'],
+    ['a device code with something after it', '/d#coasys:device:1:abc&secret=s3cret'],
+    ['another page', '/restore#change'],
+    ['a page below one of them', '/invite/x#host=garden.example'],
+  ])('is never made for %s: another app can take the scheme', (_, path) => {
+    for (const here of [true, false]) expect(app.link(`${SITE}${path}`, here)).toBeUndefined();
+  });
+
+  it('carries only what was read as public, not the text of the link', () => {
+    const link = app.link(`${SITE}/invite?q=s3cret#host=https%3A%2F%2Fme%3As3cret%40garden.example%2Fs3cret%3Fs3cret`, false);
+    expect(link).toBe('org.test.id://invite#host=https%3A%2F%2Fgarden.example');
+  });
+
   it('is there only on a phone, on the site itself and where the build has an app', () => {
     expect(phoneApp({ site: SITE }, windowAt(SITE))).toBeUndefined();
     expect(phoneApp({ site: SITE, appScheme: 'org.test.id' }, windowAt(SITE, false))).toBeUndefined();

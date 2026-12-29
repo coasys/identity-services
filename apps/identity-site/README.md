@@ -38,7 +38,7 @@ The person's ID is in the Coasys ID app, and an app's page in the phone's browse
 3. The person goes back to the browser, which asks "Is this your ID?", then shows the code.
 4. The person types the code in the app, which adds the key, and goes back to the browser. It goes on by itself.
 
-A host that does not know the person takes the same way, with `<appScheme>://invite?here=1#host=…` and no code. A phone's browser with no ID that opens a computer's code or an invite link has the button too, without `here`.
+A host that does not know the person takes the same way, with `<appScheme>://invite?here=1#host=…` and no code. A phone's browser with no ID that opens a computer's code or an invite link has the button too, without `here`. **An invite with a secret has no button:** another app could take the secret and use the invite. The page says so, and has the QR code for the app on another screen, or the way in the browser. What may go through the scheme is a list (`publicPart` in `src/appLink.ts`): a browser's code, or `host` alone.
 
 **Why a scheme.** iOS keeps a link to the page's own domain in the browser, so a universal link does not open the app from here. A second domain would, but it needs a host, a certificate and the Apple Team ID. Universal links are for a mail or another app.
 

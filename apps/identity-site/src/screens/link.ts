@@ -121,8 +121,8 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
     const safe = why(
       'This browser can sign in as you. Your master key stays on your phone, and you can remove this browser there at any time.',
     );
-    const showApp = (link: string, { link: linkOf }: PhoneApp): void => {
-      const { link: open, missing } = openApp(linkOf(link, true));
+    const showApp = (link: string, href: string): void => {
+      const { link: open, missing } = openApp(href);
       const qr = (): void => {
         app = undefined;
         showQr(link);
@@ -164,8 +164,12 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
         signal: stop.signal,
         onCode: (link) => {
           if (stop.signal.aborted) return;
-          if (app) showApp(link, app);
-          else showQr(link);
+          const href = app?.link(link, true);
+          if (href) showApp(link, href);
+          else {
+            app = undefined;
+            showQr(link);
+          }
         },
         onIdentity: (scid) =>
           new Promise((resolve) => {

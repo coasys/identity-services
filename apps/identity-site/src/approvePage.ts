@@ -36,7 +36,7 @@ if (!(await vault.load()) && offersIdentityPages()) {
     create: (goOn, onRestore) => void createOn(stage, goOn, onRestore),
     restore: (goOn) => void restoreOn(stage, goOn),
     back: 'Continue',
-    app: phoneApp && (() => linkTo(OPEN_APP, opened ? phoneApp.link(opened, false) : phoneApp.open)),
+    app: phoneApp && (() => linkTo(OPEN_APP, (opened && phoneApp.link(opened, false)) || phoneApp.open)),
   });
 }
 await followRemoval();
