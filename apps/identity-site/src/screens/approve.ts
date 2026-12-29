@@ -24,6 +24,7 @@ import { INVITE_ROUTE, inviteLink, ownInvite } from '../inviteLink';
 import type { MasterVault } from '../masterVault';
 import { type PhoneRecord, shownName } from '../record';
 import type { StoreClient } from '../store';
+import { goBack } from './openApp';
 
 export interface ApprovePageDeps {
   stage: Stage;
@@ -37,6 +38,8 @@ export interface ApprovePageDeps {
   scan?: typeof scanCamera;
   /** The origin of this site, whose links a scanned code may name. */
   site: string;
+  /** `opened` came from a browser on this very phone, by its own word: any page can say so. It changes words only. */
+  here?: boolean;
   /** Opens another page of the site. */
   go?: (path: string) => void;
 }
@@ -63,9 +66,16 @@ const reasons: Record<string, string> = {
   NotMaster: 'This phone has an old master key. Restore your ID with your recovery phrase.',
 };
 
-const why = (failure: unknown): string => {
+/** What is said otherwise when the browser is on this very phone. */
+const reasonsHere: Record<string, string> = {
+  WrongCode: 'That code doesn’t match the one in your browser.',
+  TooLong: 'That code doesn’t work. Check this phone’s clock.',
+  Gone: 'Linking stopped in your browser.',
+};
+
+const why = (failure: unknown, here = false): string => {
   const { reason, code } = (failure ?? {}) as { reason?: string; code?: string };
-  return reasons[reason ?? ''] ?? reasons[code ?? ''] ?? reasonOf(failure);
+  return (here ? reasonsHere[reason ?? ''] : undefined) ?? reasons[reason ?? ''] ?? reasons[code ?? ''] ?? reasonOf(failure);
 };
 
 /**
@@ -80,6 +90,9 @@ const why = (failure: unknown): string => {
  */
 export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
   const { stage, vault, store, record } = deps;
+  /** The link in progress is of a browser on this phone. A scan is of another screen. */
+  let here = !!deps.here;
+  const site = new URL(deps.site).host;
 
   if (!(await vault.load())) {
     stage.show(
@@ -113,7 +126,23 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       ),
     );
 
+  /**
+   * A browser on this phone opened the app. Nothing proves which page did: the person says that they pressed the button,
+   * and the code they type later is on the page of that browser only.
+   */
+  const fromBrowserHere = (link: string): void =>
+    stage.show(
+      'Sign in with your browser?',
+      paragraph('Continue only if you just opened this app from ', bold(site), ' in this phone’s browser.'),
+      warning(),
+      actions(
+        button('Continue', () => void open(link), 'main'),
+        linkTo('Stop', '/me'),
+      ),
+    );
+
   const camera = async (): Promise<void> => {
+    here = false;
     const video = node('video', '', 'camera');
     video.setAttribute('aria-label', 'Camera');
     const hint = status('Point the camera at the code on the computer.');
@@ -235,13 +264,24 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       },
       'txt',
     );
-    stage.show(
-      'Look at the computer',
-      paragraph('If it shows the same ID, approve it there.'),
-      identity(link.scid),
-      status('Waiting for the computer…'),
-      actions(cancel),
-    );
+    if (here) {
+      stage.show(
+        'Your browser is next',
+        goBack(),
+        paragraph('If it shows this same ID, approve it there. Then come back here with the code.'),
+        identity(link.scid),
+        status('Waiting for your browser…'),
+        actions(cancel),
+      );
+    } else {
+      stage.show(
+        'Look at the computer',
+        paragraph('If it shows the same ID, approve it there.'),
+        identity(link.scid),
+        status('Waiting for the computer…'),
+        actions(cancel),
+      );
+    }
     try {
       const { hint, deviceKey } = await link.claimed(stop.signal);
       const name = shownName(hint ?? '') || (app ? 'My computer' : 'A browser');
@@ -263,7 +303,7 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
 
   const askCode = (claimed: Claimed, cancel: HTMLElement): void => {
     const { name, app } = claimed;
-    const code = field('Code on the computer', { code: true });
+    const code = field(here ? 'Code in your browser' : 'Code on the computer', { code: true });
     code.input.setAttribute('autocapitalize', 'characters');
     code.input.classList.add('upper');
     code.input.maxLength = 12;
@@ -277,8 +317,9 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
       await finish(app ? { ...claimed, name: shownName(called.input.value) || name } : claimed, typed);
     };
     stage.show(
-      'Type the code from the computer',
-      ...(app ? [] : [items({ icon: 'laptop', title: name, details: ['The name the browser gave itself'] })]),
+      here ? 'Type the code from your browser' : 'Type the code from the computer',
+      ...(here ? [paragraph('It’s on the page ', bold(site), '. Is there no code? Then stop.')] : []),
+      ...(app ? [] : [items({ icon: here ? 'phone' : 'laptop', title: name, details: ['The name the browser gave itself'] })]),
       app
         ? form(
             'Add this app',
@@ -329,7 +370,9 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     stage.show(
       app ? 'App added' : 'Browser added',
       ...(app ? [paragraph(bold('Now confirm on the computer too.'), ' The app joins only after that.')] : []),
-      paragraph(`If you lose that computer, remove the ${app ? 'app' : 'browser'} on this phone.`),
+      ...(here
+        ? [goBack(), quiet('It continues there by itself.')]
+        : [paragraph(`If you lose that computer, remove the ${app ? 'app' : 'browser'} on this phone.`)]),
       ...(shared ? [] : [problem('Your list of devices hasn’t reached it yet.')]),
       actions(
         ...(shared ? [] : [button('Send the list again', () => share(claimed), 'main')]),
@@ -342,16 +385,25 @@ export async function runApprovePage(deps: ApprovePageDeps): Promise<void> {
     stage.show(
       'Linking cancelled',
       paragraph('Nothing was linked.'),
-      actions(button('Scan again', () => void camera(), 'main')),
+      actions(again()),
     );
     await link.cancel().catch(() => undefined);
   };
 
   const failed = (failure: unknown): void =>
-    stage.show('Not linked', problem(why(failure)), actions(button('Scan again', () => void camera(), 'main')));
+    stage.show(
+      'Not linked',
+      problem(why(failure, here)),
+      ...(here ? [paragraph('Go back to your browser and start again there.')] : []),
+      actions(again()),
+    );
+
+  /** The way on after an end. A browser on this phone starts a link itself. */
+  const again = (): HTMLElement =>
+    here ? linkTo('My ID', '/me', 'main') : button('Scan again', () => void camera(), 'main');
 
   if (deps.opened !== undefined) {
-    if (isDeviceLink(deps.opened)) fromPhoneCamera(deps.opened);
+    if (isDeviceLink(deps.opened)) (here ? fromBrowserHere : fromPhoneCamera)(deps.opened);
     else failed({ reason: 'Malformed' });
   } else intro();
 }

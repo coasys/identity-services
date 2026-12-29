@@ -96,6 +96,18 @@ describe('the invite page', () => {
     expect(w.hostInfo).not.toHaveBeenCalled();
   });
 
+  it('leads to the app from the browser of a phone that holds no ID, and back to the browser after the join', async () => {
+    const app = 'org.test.id://invite#host=x';
+    const none = await open('nothing', { app });
+    expect(links(none.root)).toContainEqual(['Open the Coasys ID app', app]);
+    expect(links((await open('nothing')).root).map(([text]) => text)).not.toContain('Open the Coasys ID app');
+    const w = await open('phone', { here: true });
+    await w.page.sees('Add a new host?');
+    w.tick();
+    await w.page.press('Add this host');
+    await w.page.sees('Go back to your browser.');
+  });
+
   it('finishes an open key change before it looks at what the browser holds', async () => {
     let finish: () => void = () => undefined;
     const order: string[] = [];

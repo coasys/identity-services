@@ -591,6 +591,24 @@ describe('the Connect frame', () => {
       expect(f.answers()).toMatchObject([{ type: 'denied', reason: 'covered' }]);
     });
 
+    it('is added in the app on the same phone where there is one, with the QR code a press away', async () => {
+      const f = await atCode(async () => Promise.reject(unknown()), {
+        phone: {
+          link: () => LINK,
+          watch: () => ({ next: () => new Promise(() => undefined) }),
+          app: (link) => `org.test.id://${link}`,
+        },
+      });
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add this host in the app');
+      expect(f.root.querySelector('.address')?.textContent).toBe('host.example');
+      expect(f.root.querySelector('a')?.getAttribute('href')).toBe(`org.test.id://${LINK}`);
+      expect(f.root.querySelector('img')).toBeNull();
+      await f.press('Show a QR code');
+      expect(f.root.querySelector<HTMLImageElement>('img.qr')!.src).toBe(qrDataUri(LINK, 'L'));
+      await f.press('Check now');
+      expect(f.s.login).toHaveBeenCalledTimes(2);
+    });
+
     it('waits on when the new key was another device’s', async () => {
       let time = 1_700_000_000_000;
       const f = await atCode(async () => Promise.reject(unknown()), { now: () => (time += 10_000) });

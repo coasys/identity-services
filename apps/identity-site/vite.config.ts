@@ -25,6 +25,7 @@ export default defineConfig({
     __ENDPOINTS__: JSON.stringify({
       site: site.authDomain,
       exampleHost: site.exampleHost,
+      appScheme: site.appScheme,
       store: site.store,
       storeKey: site.storeKey,
       identityServices: site.identityServices,

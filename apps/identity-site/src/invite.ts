@@ -2,6 +2,7 @@ import './look/tokens.css';
 import './look/base.css';
 import './look/flow.css';
 
+import { isHere } from './appLink';
 import { indexedDbBrowserKeyVault } from './browserKey';
 import { offersIdentityPages } from './device';
 import { pageAddress } from './gate';
@@ -12,7 +13,7 @@ import { PhoneHosts, within } from './hosts';
 import { inviteLink, readInvite } from './inviteLink';
 import { Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
-import { followRemoval, record, store, words } from './page';
+import { app, followRemoval, record, store, words } from './page';
 import { type AppEntry, nameOf } from './registry';
 import { runInvite } from './screens/invite';
 import { resumeChange } from './screens/resume';
@@ -28,6 +29,7 @@ declare const __ENDPOINTS__: { apps: Record<string, AppEntry> };
 
 const invite = readInvite(window.location.hash);
 const link = invite ? inviteLink(pageAddress(window.location), invite) : '';
+const here = isHere(window.location.search);
 window.history.replaceState(null, '', window.location.pathname);
 
 // Another link can open in this same tab, or in the phone app, which only changes the fragment.
@@ -56,6 +58,8 @@ await runInvite({
     });
   },
   link,
+  app: invite && app?.link(link, false),
+  here,
   holds: () => holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault }),
   makesIds: offersIdentityPages(),
   hostInfo: async (host) => {

@@ -29,6 +29,31 @@ The check is guidance only (`src/device.ts`, `looksLikePhone`): the browser's ow
 
 The site has no backend. It talks to the identity store, the identity services (the email check) and the executor, all over HTTP or WebSocket from the browser.
 
+## The app and the browser on one phone
+
+The person's ID is in the Coasys ID app, and an app's page in the phone's browser wants a sign-in. The browser gets a key of its own, as a computer does; no key passes between the two.
+
+1. The browser shows "Open the Coasys ID app" in place of the QR code: `<appScheme>://d?here=1#coasys:device:1:…`, the link of the QR code. `appScheme` is in `config/<env>.json` and is the id of the app. Without it, on a computer, and inside the app there is no such button (`phoneApp` in `src/appLink.ts`).
+2. The app asks "Sign in with your browser?", with the site's name and the warning. After the yes it sends the offer and shows the ID.
+3. The person goes back to the browser, which asks "Is this your ID?", then shows the code.
+4. The person types the code in the app, which adds the key, and goes back to the browser. It goes on by itself.
+
+A host that does not know the person takes the same way, with `<appScheme>://invite?here=1#host=…` and no code. A phone's browser with no ID that opens a computer's code or an invite link has the button too, without `here`.
+
+**Why a scheme.** iOS keeps a link to the page's own domain in the browser, so a universal link does not open the app from here. A second domain would, but it needs a host, a certificate and the Apple Team ID. Universal links are for a mail or another app.
+
+**What another app can do that registers the same scheme.** It can take the link. In it are the browser's public keys, a nonce, a commitment and an end time; for a host, its address.
+
+| It tries to | What stops it |
+| --- | --- |
+| sign in as the person | It has no key: the browser's private key stays there and cannot be exported, the master key is in the app |
+| link the browser to an ID of its own | "Is this your ID?" shows another ID than the person's app |
+| open the real app with a link of its own (any web page can do that, too) | The person typed no code yet: the code belongs to the link, and the person's browser shows none for a link that is not its own |
+
+**The code** protects the same as between two devices: it ties the identity, the offer and the key of this very browser together, and only the browser that made the link can show it. A page that shows the person a code of its own remains the limit, as with a QR code. So the app says on which page the code is.
+
+**Limits.** A page cannot ask whether an app is there: 2.5 s after the press, with the page still in front, it says "Nothing opened?". The QR code and "Back" (create, restore) are on the same screen. iOS has no way for the app to send the person back; the app says where to tap. Both systems stop a page that is not in front, so both sides make a failed call to the store again.
+
 ## The visitor pages and the look
 
 `index.html` and `how-it-works/index.html` hold all their text, so they can be read without a script. `/` asks the browser for a key first and stays blank until it knows (`src/holder.ts`, `data-who` in `src/site/home.css`); without a script, or after 2 s, the visitor's page shows.

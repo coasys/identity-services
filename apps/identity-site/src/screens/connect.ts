@@ -13,7 +13,6 @@ import {
   linkTo,
   node,
   paragraph,
-  type Piece,
   problem,
   quiet,
   type Stage,
@@ -21,6 +20,7 @@ import {
 } from '../look/parts';
 import { JOIN_REFUSED, type SignupPolicy } from '../session';
 import { LINK_ROUTE, qrImage, USE_HERE } from './computer';
+import { openApp, steps } from './openApp';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
 const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
@@ -214,7 +214,7 @@ export class Screen {
         ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
         canAdd
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
-          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
+          : caution('This browser can’t add a host by itself. If you continue, this host can see your ID.'),
         paragraph('If an app or a link sent you here and you don’t know this address, stop.'),
         sure.element,
         actions(
@@ -226,29 +226,44 @@ export class Screen {
   }
 
   /**
-   * A host that does not know the person, in a browser that cannot add it: its invite link as a QR code for the phone.
-   * Answers only what the person presses here; the window goes on by itself when the phone is done.
+   * A host that does not know the person, in a browser that cannot add it: its invite link as a QR code for the phone, or
+   * as a button where the app is on this very phone (`app`, the link that opens it).
+   * Answers only what the person presses here; the window goes on by itself when the host is added.
    */
-  addOnPhone(address: string, link: string): Promise<'check' | 'back'> {
+  addOnPhone(address: string, link: string, app?: string): Promise<'check' | 'back'> {
     return new Promise((resolve) => {
-      const ways = node('ol');
-      ways.append(
-        step('Open the Coasys ID app, or ', bold('coasys.id'), ' in your phone’s browser.'),
-        step('Tap ', bold('Add a device'), ' and scan this code.'),
-        step('Check the address and add the host.'),
-      );
+      const check = button('Check now', () => resolve('check'));
+      const back = button('Back', () => resolve('back'), 'txt');
+      const host = [node('p', address, 'address host'), paragraph('It doesn’t know you yet.')];
+      if (app) {
+        const { link: open, missing } = openApp(app);
+        this.stage.show(
+          'Add this host in the app',
+          ...host,
+          steps(['Open the app, check the address and add the host.'], ['Come back to this browser.']),
+          actions(open),
+          missing,
+          status('Waiting for the app…'),
+          actions(
+            check,
+            button('Show a QR code', () => void this.addOnPhone(address, link).then(resolve), 'txt'),
+            back,
+          ),
+        );
+        return;
+      }
       this.stage.show(
         'Add this host on your phone',
         beside(
           qrImage(link, 'QR code to add this host with your phone', 'L'),
-          node('p', address, 'address host'),
-          paragraph('It doesn’t know you yet.'),
-          ways,
-          status('Waiting for your phone…'),
-          actions(
-            button('Check now', () => resolve('check')),
-            button('Back', () => resolve('back'), 'txt'),
+          ...host,
+          steps(
+            ['Open the Coasys ID app, or ', bold('coasys.id'), ' in your phone’s browser.'],
+            ['Tap ', bold('Add a device'), ' and scan this code.'],
+            ['Check the address and add the host.'],
           ),
+          status('Waiting for your phone…'),
+          actions(check, back),
         ),
       );
     });
@@ -279,9 +294,3 @@ const detailsOf = ({ address, onlyThere }: HostOption): string[] => [
   address,
   onlyThere ? 'Works only on the computer that runs it.' : '',
 ];
-
-const step = (...pieces: Piece[]): HTMLLIElement => {
-  const element = node('li');
-  element.append(...pieces);
-  return element;
-};

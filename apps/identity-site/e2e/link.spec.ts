@@ -15,7 +15,7 @@ import { type Browser, type BrowserContext, expect, type Page, test } from '@pla
 import decodeQR from 'qr/decode.js';
 
 import { loadWasm } from '../tests/wasm.ts';
-import { buildSite, DESKTOP, openConnect, phoneOptions, picture, redeem, shot, typeWords } from './pages.ts';
+import { buildSite, DESKTOP, newPhone, openConnect, phoneOptions, picture, redeem, shot, typeWords } from './pages.ts';
 import { type Program, startHost, startStore } from './programs.ts';
 import { APP_ORIGIN, embedder, listen, PORTS, SITE, siteListener } from './servers.ts';
 
@@ -33,6 +33,8 @@ let dir = '';
 let camera = '';
 let store: Awaited<ReturnType<typeof startStore>>;
 let host: Program;
+/** A host that nobody has used before the test of one phone. */
+let other: Program;
 let servers: http.Server[] = [];
 let phoneBrowser: Browser;
 let phone: BrowserContext;
@@ -50,7 +52,10 @@ test.beforeAll(async ({ browser }, info) => {
   test.setTimeout(300_000);
   dir = mkdtempSync(path.join(tmpdir(), 'identity-site-link-'));
   store = await startStore(AD4M_IDENTITY_STORE!, 4402, SITE);
-  host = await startHost(AD4M_EXECUTOR!, 4403, store);
+  [host, other] = await Promise.all([
+    startHost(AD4M_EXECUTOR!, 4403, store),
+    startHost(AD4M_EXECUTOR!, 4405, store, 'Other Host'),
+  ]);
   const dist = path.join(dir, 'dist');
   buildSite(dist, store);
   servers = [
@@ -100,7 +105,7 @@ test.afterAll(async ({ browser }) => {
     server.closeAllConnections();
     server.close();
   }
-  await host?.stop();
+  await Promise.all([host?.stop(), other?.stop()]);
   await store?.stop();
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
@@ -473,4 +478,84 @@ test('a linked browser can unlink itself, and a page with the master key needs n
   await expect(page.getByText('Your ID is already here')).toBeVisible();
   await shot(page, '39-link-page-on-the-phone');
   await page.close();
+});
+
+test('the app and the browser on one phone: the link, a new host, and the sign-in, with a button for each code', async ({
+  browser,
+}) => {
+  // The app is this page on the phone that holds the ID; the test stands for the system, which opens it by its scheme.
+  const own = await newPhone(browser);
+  const inApp = (href: string) => {
+    expect(href).toMatch(/^org\.coasys\.id\.e2e:\/\/(d|invite)\?here=1#/);
+    return href.replace('org.coasys.id.e2e://', `${SITE}/`);
+  };
+  const button = (page: Page) => page.getByRole('link', { name: 'Open the Coasys ID app' });
+
+  const connect = await openConnect(own);
+  await expect(connect.popup.getByText('Is your ID in the Coasys ID app on this phone?')).toBeVisible();
+  await shot(connect.popup, '50-browser-no-id');
+  await connect.popup.getByRole('button', { name: 'Use the app' }).click();
+  await expect(button(connect.popup)).toBeVisible();
+  await shot(connect.popup, '51-browser-open-the-app');
+  const app = await phone.newPage();
+  await app.goto(inApp((await button(connect.popup).getAttribute('href'))!));
+  await expect(app.getByRole('heading', { name: 'Sign in with your browser?' })).toBeVisible();
+  expect(app.url()).toBe(`${SITE}/d/`);
+  await shot(app, '52-app-asks');
+  await app.getByRole('button', { name: 'Continue' }).click();
+  await expect(app.getByRole('heading', { name: 'Your browser is next' })).toBeVisible();
+  await shot(app, '53-app-go-back');
+  await expect(connect.popup.getByText('Is this your ID?')).toBeVisible();
+  await shot(connect.popup, '54-browser-is-this-your-id');
+  await connect.popup.getByRole('button', { name: 'Yes, it’s mine' }).click();
+  await expect(connect.popup.locator('.match')).toBeVisible();
+  await shot(connect.popup, '55-browser-code');
+  await expect(app.getByLabel('Code in your browser')).toBeVisible();
+  await shot(app, '56-app-type-code');
+  await app.getByLabel('Code in your browser').fill(await codeOn(connect.popup));
+  await app.getByRole('button', { name: 'Add this browser' }).click();
+  await expect(app.getByRole('heading', { name: 'Browser added' })).toBeVisible();
+  await shot(app, '57-app-browser-added');
+
+  // The window of the app that asked goes on: a host that is new.
+  const hosts = connect.popup.getByRole('heading', { name: 'Sign in to Coasys?' });
+  await expect(hosts).toBeVisible({ timeout: 20_000 });
+  await connect.type(other.url);
+  await connect.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await connect.popup.getByRole('checkbox', { name: 'I know this address' }).check();
+  await connect.popup.getByRole('button', { name: 'Continue' }).click();
+  await expect(connect.popup.getByRole('heading', { name: 'Add this host in the app' })).toBeVisible();
+  await shot(connect.popup, '58-browser-add-host-in-the-app');
+  await app.goto(inApp((await button(connect.popup).getAttribute('href'))!));
+  await expect(app.locator('.address')).toHaveText(other.url, { timeout: 20_000 });
+  await app.getByRole('checkbox', { name: 'I know this address' }).check();
+  await app.getByRole('button', { name: 'Add this host' }).click();
+  await expect(app.getByRole('heading', { name: 'Host added' })).toBeVisible({ timeout: 30_000 });
+  await shot(app, '59-app-host-added');
+  await expect.poll(async () => (await connect.messages()).at(-1)?.type, { timeout: 30_000 }).toBe('connected');
+  const answer = (await connect.messages()).at(-1)!;
+  expect(answer).toMatchObject({ executor: other.url, did: `did:scid:coasys:1:${scid}` });
+  expect((await redeem(answer, connect.verifier)).session.role).toBe('tenant');
+
+  // No key passed between them: the browser has one of its own, marked as a browser's, and holds no master key.
+  expect((await log()).filter((event) => event.op === 'add').at(-2)).toMatchObject({ add: [{ kind: 'sign-in' }] });
+  await connect.app.goto(`${SITE}/me`);
+  await expect(connect.app.getByText('To add or remove a device, use your phone.')).toBeVisible({ timeout: 20_000 });
+  await connect.close();
+  await app.close();
+  await own.close();
+  await removeComputers();
+});
+
+test('a phone without the app: the button says so, and the ways of before are there', async ({ browser }) => {
+  const own = await newPhone(browser);
+  const connect = await openConnect(own);
+  await connect.popup.getByRole('button', { name: 'Use the app' }).click();
+  await connect.popup.getByRole('link', { name: 'Open the Coasys ID app' }).click();
+  await expect(connect.popup.getByText('Nothing opened?')).toBeVisible();
+  await shot(connect.popup, '60-browser-no-app');
+  await connect.popup.getByRole('button', { name: 'Back' }).click();
+  await expect(connect.popup.getByRole('button', { name: 'Create my ID' })).toBeVisible();
+  await connect.close();
+  await own.close();
 });
