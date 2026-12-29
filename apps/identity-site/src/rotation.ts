@@ -79,6 +79,14 @@ export class ChangeRefused extends Error {
   }
 }
 
+/** The key was right and this browser did not take it. */
+export class NotKept extends Error {
+  constructor(cause: unknown) {
+    super('This browser couldn’t save your ID.', { cause });
+    this.name = 'NotKept';
+  }
+}
+
 const reason = (failure: unknown): string | undefined => (failure as { reason?: string } | null)?.reason;
 const pause = (deps: Pick<WordsDeps, 'sleep'>, ms: number) =>
   (deps.sleep ?? ((wait) => new Promise<void>((r) => setTimeout(r, wait))))(ms);
@@ -219,7 +227,9 @@ export class Words {
         await pause(this.deps, RETRY_MS * tries);
         continue;
       }
-      await sealNext(vault, this.scid, built.master, built.pending);
+      await sealNext(vault, this.scid, built.master, built.pending).catch((failure: unknown) => {
+        throw new NotKept(failure);
+      });
       if ((await finishChange(this.deps)) === 'done') return;
       this.refused = built.pending;
       if (tries === TRIES) throw new Error('Your ID changes at the same time somewhere else. Try again.');

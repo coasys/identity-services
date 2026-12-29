@@ -40,9 +40,21 @@ export interface LogPage {
   head?: { seq: number };
 }
 
+/** The store gave no answer this page can use: none in time, or with `status` an error of its own. */
+export class StoreDown extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'StoreDown';
+  }
+}
+
 async function json<T>(response: Response): Promise<T | undefined> {
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error(`store answered ${response.status}`);
+  if (!response.ok) throw new StoreDown(`store answered ${response.status}`, response.status);
   return (await response.json()) as T;
 }
 
@@ -66,7 +78,9 @@ export class StoreClient {
         return await http(input, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS), ...init });
       } catch (failure) {
         if ((failure as Error | undefined)?.name !== 'TimeoutError') throw failure;
-        throw new Error('Coasys didn’t answer in time. Check your connection and try again.', { cause: failure });
+        throw new StoreDown('Coasys didn’t answer in time. Check your connection and try again.', undefined, {
+          cause: failure,
+        });
       }
     };
   }
