@@ -361,12 +361,30 @@ test('a removed host is gone from the computer’s list', async () => {
   await only.close();
 });
 
+/** The phone adds a host on the person's own page, by its address. */
+async function addCellar(): Promise<void> {
+  const page = await me();
+  await page.getByRole('button', { name: 'Add a host' }).click();
+  await shot(page, '48-add-a-host');
+  await page.getByLabel('Host address').fill(cellar.url);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Add a new host?' })).toBeVisible({ timeout: 20_000 });
+  expect(page.url()).toBe(`${SITE}/invite/`);
+  await page.getByRole('checkbox', { name: 'I know this address' }).check();
+  await page.getByRole('button', { name: 'Add this host' }).click();
+  await expect(page.getByRole('heading', { name: 'Host added' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('link', { name: 'My ID' }).click();
+  await expect(page.getByText(cellar.url)).toBeVisible({ timeout: 20_000 });
+
+  // A second time it says so, and has a way for a host that lost the person.
+  await page.goto(`${SITE}/invite#host=${encodeURIComponent(cellar.url)}`);
+  await expect(page.getByRole('heading', { name: 'Host already added' })).toBeVisible({ timeout: 20_000 });
+  await shot(page, '49-host-already-added');
+  await page.close();
+}
+
 test('a host’s name is only text, on the phone and on the computer', async () => {
-  const join = await openConnect(phone);
-  await join.type(cellar.url);
-  const answer = await join.connect();
-  expect(answer.type, answer.reason).toBe('connected');
-  await join.close();
+  await addCellar();
 
   const list = await me();
   const window = await openConnect(computer);

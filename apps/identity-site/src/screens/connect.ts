@@ -3,6 +3,7 @@ import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
   appCard,
+  beside,
   bold,
   button,
   caution,
@@ -12,18 +13,20 @@ import {
   linkTo,
   node,
   paragraph,
+  type Piece,
   problem,
   quiet,
   type Stage,
+  status,
 } from '../look/parts';
 import { JOIN_REFUSED, type SignupPolicy } from '../session';
-import { LINK_ROUTE, USE_HERE } from './computer';
+import { LINK_ROUTE, qrImage, USE_HERE } from './computer';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
 const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
   none: {
     phone: 'You have no host yet. Enter the address of one.',
-    computer: 'You have no host yet. Sign in to a host on your phone once. Then you can pick it here.',
+    computer: 'You have no host yet. Enter the address of one. You add it on your phone.',
   },
   unnamed: {
     phone: 'Your host’s address is missing. Enter it here.',
@@ -143,8 +146,8 @@ export class Screen {
     const foreign = named !== undefined && !own.some(({ url }) => url === named) ? named : undefined;
     if (!own.length && !foreign) {
       const text = NO_HOSTS[list.why ?? 'none'][list.canAdd ? 'phone' : 'computer'];
-      // On the phone, and where nothing better is known, the address is the next step.
-      if (list.canAdd || list.why === 'failed') typed(text);
+      // On the phone, with no host at all, and where nothing better is known, the address is the next step.
+      if (list.canAdd || list.why === 'failed' || list.why === 'none') typed(text);
       else this.ask(caution(text), actions(other));
       return;
     }
@@ -222,6 +225,35 @@ export class Screen {
     });
   }
 
+  /**
+   * A host that does not know the person, in a browser that cannot add it: its invite link as a QR code for the phone.
+   * Answers only what the person presses here; the window goes on by itself when the phone is done.
+   */
+  addOnPhone(address: string, link: string): Promise<'check' | 'back'> {
+    return new Promise((resolve) => {
+      const ways = node('ol');
+      ways.append(
+        step('Open the Coasys ID app, or ', bold('coasys.id'), ' in your phone’s browser.'),
+        step('Tap ', bold('Add a device'), ' and scan this code.'),
+        step('Check the address and add the host.'),
+      );
+      this.stage.show(
+        'Add this host on your phone',
+        beside(
+          qrImage(link, 'QR code to add this host with your phone', 'L'),
+          node('p', address, 'address host'),
+          paragraph('It doesn’t know you yet.'),
+          ways,
+          status('Waiting for your phone…'),
+          actions(
+            button('Check now', () => resolve('check')),
+            button('Back', () => resolve('back'), 'txt'),
+          ),
+        ),
+      );
+    });
+  }
+
   /** The go-ahead with a field for the host's address. */
   private typed(onPick: (host: string) => void, suggested: string, text = '', error = ''): void {
     const where = field('Host address', { inputMode: 'url', value: suggested });
@@ -247,3 +279,9 @@ const detailsOf = ({ address, onlyThere }: HostOption): string[] => [
   address,
   onlyThere ? 'Works only on the computer that runs it.' : '',
 ];
+
+const step = (...pieces: Piece[]): HTMLLIElement => {
+  const element = node('li');
+  element.append(...pieces);
+  return element;
+};
