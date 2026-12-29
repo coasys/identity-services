@@ -119,6 +119,34 @@ describe('the invite page', () => {
     expect(w.root.querySelector('a')).toBeNull();
   });
 
+  it('leads a linked browser on a phone to the app, for the same step with the address, and keeps the QR code near', async () => {
+    const app = 'org.test.id://invite#host=x';
+    const w = await open('linked', { app, hasApp: true });
+    expect(w.page.text()).toContain('garden.example');
+    expect(links(w.root)).toEqual([['Open the Coasys ID app', app]]);
+    expect(w.root.querySelector('img')).toBeNull();
+    await w.page.press('Show QR code');
+    expect(w.root.querySelector('img.qr')).not.toBeNull();
+    expect(w.join).not.toHaveBeenCalled();
+    expect(w.hostInfo).not.toHaveBeenCalled();
+  });
+
+  it('gives a linked browser on a phone no way to the app for an invite with a secret, and says why', async () => {
+    const w = await open('linked', { hasApp: true });
+    expect(links(w.root)).toEqual([]);
+    expect(w.page.text()).toContain('This invite is private.');
+    await w.page.press('Show QR code');
+    expect(w.root.querySelector('img.qr')).not.toBeNull();
+  });
+
+  it('shows a computer the QR code at once, linked or not', async () => {
+    for (const holds of ['linked', 'nothing'] as const) {
+      const w = await open(holds, { makesIds: false });
+      expect(w.root.querySelector('img.qr'), holds).not.toBeNull();
+      expect(w.root.querySelector('button'), holds).toBeNull();
+    }
+  });
+
   it('finishes an open key change before it looks at what the browser holds', async () => {
     let finish: () => void = () => undefined;
     const order: string[] = [];

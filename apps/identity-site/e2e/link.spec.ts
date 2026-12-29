@@ -558,6 +558,19 @@ test('the app and the browser on one phone: the link, a new host, and the sign-i
   expect((await log()).filter((event) => event.op === 'add').at(-2)).toMatchObject({ add: [{ kind: 'sign-in' }] });
   await connect.app.goto(`${SITE}/me`);
   await expect(connect.app.getByText('To add or remove a device, use your phone.')).toBeVisible({ timeout: 20_000 });
+  // The linked browser opens an invite link itself: a host's address goes to the app, an operator's secret never.
+  const invite = await own.newPage();
+  await invite.goto(`${SITE}/invite#host=garden.example`);
+  await expect(button(invite)).toHaveAttribute(
+    'href',
+    'org.coasys.id.e2e://invite#host=https%3A%2F%2Fgarden.example',
+  );
+  await shot(invite, '61-linked-browser-invite');
+  await invite.goto(`${SITE}/invite?private#host=garden.example&secret=s3cret-test-value`);
+  await expect(invite.getByText('This invite is private.')).toBeVisible();
+  await expect(button(invite)).toHaveCount(0);
+  await shot(invite, '62-linked-browser-private-invite');
+  await invite.close();
   await connect.close();
   await app.close();
   await own.close();
