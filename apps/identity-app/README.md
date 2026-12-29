@@ -102,7 +102,7 @@ The manifest has four intent filters, all `android:autoVerify="true"`, scheme `h
 
 `pathPrefix="/d"` is not used. It would also match `/downloads`. `/o` is not claimed. `/o` replaces the location with `coasys://link`.
 
-`routeDeepLink` (pure, unit-tested) returns `/d` or `/invite` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`, which holds a SHA-256 of the link and never the link: an invite's secret is in its fragment). `appUrlOpen` routes every later open. The start page waits for that lookup. It skips its own redirect to `/me` only on the document that is opening the link. A later load of `/` in the same session runs the start page. The stored mark stays so the same link is not followed twice.
+`routeDeepLink` (pure, unit-tested) returns `/d` or `/invite` plus the fragment, or nothing. A link comes in one of two ways, or in both: as an event (`appUrlOpen`), or as the launch link (`App.getLaunchUrl`), which the system names again on every page. `openLinks.ts` takes both. An event takes the page in the turn it comes, before any wait. A launch link is followed once per WebView session: `sessionStorage` key `coasys-app-launch` holds a SHA-256 of each followed link, never a link, because an invite's secret is in its fragment. The start page waits for the launch link, looks for the ID, and looks again whether a link came (`whoseStart` in `homeLaunch.ts`), so `/me` never replaces the page of a link.
 
 When the app is not installed, the `https` URL opens in the browser. App Links do that with no extra page.
 

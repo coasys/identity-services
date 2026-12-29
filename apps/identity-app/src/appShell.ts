@@ -4,7 +4,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { nativeBridgePage, readBridgeFacts } from '../../identity-site/src/bridgeGuard';
 import config from '../capacitor.config';
 import { routeDeepLink } from './deepLink';
-import { isNewLink, markLink, settle, starting } from './launchLink';
+import { openLinks } from './openLinks';
 import { showTestBuild, testBuildNotice } from './testBuild';
 import { hasAppPass, isPhoneRoute, oldWebViewPage, showOldWebView, withAppPass } from './webViewGate';
 
@@ -71,33 +71,11 @@ function follow(url: string | undefined): boolean {
   return true;
 }
 
-function open(url: string): void {
-  if (follow(url)) (globalThis as { __coasysOpeningLink?: boolean }).__coasysOpeningLink = true;
-}
-
-/**
- * The start page sends an existing identity to /me. That runs in the same turn as this
- * lookup. `pending` is set before the site's module awaits, and `__coasysLaunchReady`
- * resolves after the link has been applied, so /me does not replace /d.
- */
-async function openLaunchLink(): Promise<void> {
-  starting();
-  try {
-    const url = (await App.getLaunchUrl())?.url;
-    if (!url || !routeDeepLink(url) || !(await isNewLink(url))) return;
-    await markLink(url);
-    open(url);
-  } catch {
-    // No launch link to be had: the start page goes on.
-  } finally {
-    settle();
-  }
-}
-const launchReady = openLaunchLink();
-(globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = launchReady;
-
-void App.addListener('appUrlOpen', async ({ url }) => {
-  // iOS then gives the same address as the launch link of the next page: it is not followed twice.
-  if (routeDeepLink(url)) await markLink(url);
-  open(url);
+/** The start page waits for this before it sends a person to `/me`: see `openLinks.ts`. */
+(globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = openLinks({
+  launchLink: async () => (await App.getLaunchUrl())?.url,
+  onLink: (listener) => void App.addListener('appUrlOpen', ({ url }) => listener(url)),
+  takes: (url) => routeDeepLink(url) !== undefined,
+  follow,
+  storage: sessionStorage,
 });

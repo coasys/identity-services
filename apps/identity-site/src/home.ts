@@ -6,7 +6,7 @@ import './site/home.css';
 import { indexedDbBrowserKeyVault } from './browserKey';
 import { nativeBridgePage, readBridgeFacts } from './bridgeGuard';
 import { holds } from './holder';
-import { shouldSkipHome } from './homeLaunch';
+import { whoseStart } from './homeLaunch';
 import { button, node, paragraph } from './look/parts';
 import { indexedDbMasterVault, keepStash } from './masterVault';
 import { pendingStash, STASH_QUESTION } from './nativeWrap';
@@ -21,33 +21,32 @@ const bridgeBlocked = nativeBridgePage(readBridgeFacts());
 // The start page hides its body until `data-who` is set. The shell already drew the message.
 if (bridgeBlocked) document.documentElement.dataset.who = 'visitor';
 
-// In the phone app the shell may be opening a link. Wait, and skip only that one document.
-const launchReady = (globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady;
-if (!bridgeBlocked && launchReady) await launchReady;
-const openingThisDocument = (globalThis as { __coasysOpeningLink?: boolean }).__coasysOpeningLink === true;
-if (!bridgeBlocked && !shouldSkipHome(openingThisDocument)) {
-  const visits = (await holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault })) === 'nothing';
-  const stash = visits ? await pendingStash() : undefined;
-  document.documentElement.dataset.who = visits ? 'visitor' : 'own';
-  if (!visits) location.replace('/me');
-  else {
-    if (stash) {
-      const ask = node('section');
-      ask.append(
-        node('h1', STASH_QUESTION),
-        paragraph('Say yes only if this is your ID.'),
-        button(
-          'Use it',
-          async () => {
-            await keepStash(indexedDbMasterVault, stash);
-            location.replace('/me');
-          },
-          'main',
-        ),
-        button('Not now', () => ask.remove()),
-      );
-      document.getElementById('main')?.prepend(ask);
-    }
-    startLanding();
+// In the phone app a link may be on its way to another page: then this one does nothing.
+const whose = bridgeBlocked
+  ? undefined
+  : await whoseStart(() => holds({ master: indexedDbMasterVault, linked: indexedDbBrowserKeyVault }));
+if (whose === 'own') {
+  document.documentElement.dataset.who = 'own';
+  location.replace('/me');
+} else if (whose === 'visitor') {
+  const stash = await pendingStash();
+  document.documentElement.dataset.who = 'visitor';
+  if (stash) {
+    const ask = node('section');
+    ask.append(
+      node('h1', STASH_QUESTION),
+      paragraph('Say yes only if this is your ID.'),
+      button(
+        'Use it',
+        async () => {
+          await keepStash(indexedDbMasterVault, stash);
+          location.replace('/me');
+        },
+        'main',
+      ),
+      button('Not now', () => ask.remove()),
+    );
+    document.getElementById('main')?.prepend(ask);
   }
+  startLanding();
 }
