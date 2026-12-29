@@ -54,6 +54,7 @@ export default defineConfig({
         me: path.resolve('me/index.html'),
         o: path.resolve('o/index.html'),
         ...(site.appDownload ? { app: path.resolve('app/index.html') } : {}),
+        invite: path.resolve('invite/index.html'),
       },
     },
   },

@@ -13,6 +13,7 @@ import { hostUrl } from './hostUrl';
 import type { RegisteredApp, Registry } from './registry';
 import { type DeniedCode, Refused, type SiteRequest } from './request';
 import type { Screen } from './screens/connect';
+import type { SignupPolicy } from './session';
 import { pageVisibility } from './visibility';
 
 /** This browser holds no key that can sign: the person links it from the phone that holds their identity. */
@@ -26,7 +27,7 @@ export class NeedsLink extends Error {
 /** The host does not know the person: it would become one of their devices, which takes a yes of its own. */
 export class HostIsNew extends Error {
   constructor() {
-    super('This host does not know you yet.');
+    super('This host doesn’t know you yet.');
     this.name = 'HostIsNew';
   }
 }
@@ -103,6 +104,11 @@ export interface FrameDeps {
    * when the browser holds a key. `again`: the key that is here no longer counts. Absent: the signer says so.
    */
   onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+  /**
+   * Who may join this host (`host.info`), asked before the step for a new host. `undefined`: it did not say, and the
+   * step goes on as if the host takes people. Never throws.
+   */
+  signup?: (host: string) => Promise<SignupPolicy | undefined>;
   /** The host to fill in where the person types an address. */
   lastHost?: string;
   /** The hosts this browser approved for an app, with the capabilities signed for: `has` is for renewals, `allows` for a sign-in without the picker. */
@@ -211,7 +217,7 @@ export function startFrame(deps: FrameDeps): () => void {
   const hostsOf = async (app: RegisteredApp): Promise<HostList | undefined> => {
     if (!deps.hosts) return { options: [], why: 'failed', canAdd: true };
     for (;;) {
-      screen.message('One moment', 'Looking for your hosts…');
+      screen.message('One moment', 'Finding your hosts…');
       try {
         return await deps.hosts();
       } catch (failure) {
@@ -226,6 +232,13 @@ export function startFrame(deps: FrameDeps): () => void {
       }
     }
   };
+
+  /** What the host says about taking new people; it may take up to 8 seconds, so the screen says what it waits for. */
+  async function signupOf(host: string): Promise<SignupPolicy | undefined> {
+    if (!deps.signup) return undefined;
+    screen.message('One moment', 'Checking the host…');
+    return deps.signup(host);
+  }
 
   /**
    * Signs in at the host the person picks. Only a host of their own list needs one press. Any other one, typed or
@@ -254,7 +267,14 @@ export function startFrame(deps: FrameDeps): () => void {
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
+        // No connection to a host that is new to the person before their yes: the host is asked what it says about
+        // new people only after "Add this host", and its answer is the screen after that.
         if (!(await screen.newHost(host, hosts.canAdd))) continue;
+        const policy = await signupOf(host);
+        if (policy === 'by_invite' || policy === 'no_one') {
+          await screen.cannotJoin(host, policy);
+          continue;
+        }
         mayAdd = true;
       }
       for (;;) {
@@ -268,12 +288,12 @@ export function startFrame(deps: FrameDeps): () => void {
           // A silent try that fails (the host lost the key, or is offline): the person picks, and the app would name the same host at the next try.
           if (approved && !(failure instanceof NeedsLink)) {
             approved = false;
-            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}.`;
+            if (!(failure instanceof HostIsNew)) note = `Couldn’t sign in at ${shownAddress(host)}. Try again.`;
             break;
           }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
           if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
-          if (!(await screen.newHost(host, hosts.canAdd))) break;
+          if (!(await screen.newHost(host, hosts.canAdd, await signupOf(host)))) break;
           mayAdd = true;
         }
       }
@@ -287,7 +307,7 @@ export function startFrame(deps: FrameDeps): () => void {
     capabilities: CapabilityInput[],
     reply: Reply,
   ): Promise<void> {
-    if (!deps.signer) throw new Refused('no-signer', 'This page cannot sign you in.');
+    if (!deps.signer) throw new Refused('no-signer', 'This page can’t sign you in.');
     await deps.onboard?.(app);
     const answer = await signIn({ request, app, origin, capabilities, screen });
     if (!answer) return;
@@ -314,7 +334,7 @@ export function startFrame(deps: FrameDeps): () => void {
     screen.askedBy(app.name, origin, asks, !visible, app.unlisted);
     if (app.unlisted && !(await screen.unlistedApp(origin))) {
       reply({ type: 'denied', state: request.state, reason: 'declined' });
-      return screen.message('You did not sign in', 'You can close this window.');
+      return screen.message('You didn’t sign in', 'You can close this window.');
     }
     try {
       await connect(request, app, origin, capabilities, reply);
@@ -397,7 +417,7 @@ const codeOf = (failure: unknown): DeniedCode =>
   failure instanceof Refused ? failure.code : failure instanceof NeedsLink ? 'no-identity' : 'failed';
 /** Why a call failed, for the person: an `Error`, or the `{code, reason}` the WASM throws. */
 const messageOf = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'It did not work.');
+  failure instanceof Error ? failure.message : ((failure as { reason?: string } | null)?.reason ?? 'Something went wrong.');
 
 /** How one answer leaves the page: a message to the opener, or a redirect back to the app. */
 type Reply = (message: ConnectAnswer | ConnectDenied) => void;

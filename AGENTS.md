@@ -15,6 +15,7 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 `apps/identity-site/` is standalone: it imports nothing from WE and nothing from the Worker. Its look is its own CSS (`src/look/`, `src/site/`). Keep that path (changes from the site's former home are ported by path). The Worker and the site split each host by route: `/api/*` and the captcha hosts are the Worker's, everything else the site's; do not serve a site page from the Worker or an `/api` page from the site. The three ad4m packages (`@coasys/ad4m`, `connect`, `identity-wasm`) are one pin in the root `pnpm.overrides`: move them only with `pnpm ad4m:pin <commit>`, never one at a time. The site deploys with the Worker in `.github/workflows/deploy.yml`, from the same commit: staging from `staging`, production from `main`. Do not add a second path to production (a tag or a manual run from another ref).
 
 ## Conventions
+- UI strings of the site follow docs/ui-copy.md; `pnpm copy:check` enforces the term list.
 - Create routers with `createOpenAPIApp()` and `createRoute`, so every route is in `/api/openapi.json`.
 - Throw `AppError` subclasses; `errorHandler` turns them into `{ error: { code, message }, correlationId }`.
 - Rate limiters are built with `rateLimit({ max, windowSeconds, keyFn })` and live next to the route that uses them. Use `getClientIp` for IP keys.

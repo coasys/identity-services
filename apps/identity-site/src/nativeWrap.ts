@@ -19,8 +19,8 @@ export interface NativeWrap {
   unstash?(options: { slot: string }): Promise<Partial<NativeSealed>>;
 }
 
-/** Shown when the native key cannot be opened. The 12 words are the way back. No secret in the text. */
-export const UNREADABLE = 'The key on this phone cannot be opened. Restore your ID with the 12 words.';
+/** Shown when the native key cannot be opened. The recovery phrase is the way back. No secret in the text. */
+export const UNREADABLE = 'The key on this phone cannot be opened. Restore your ID with your recovery phrase.';
 
 /** The app is running and the native plugin is not there. A web key must not stand in for it. */
 export const NATIVE_MISSING = 'This phone has no key store. Coasys ID will not keep a key here.';

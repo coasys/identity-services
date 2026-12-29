@@ -56,7 +56,7 @@ These sentences are the threat this storage answers, and the limits it does not 
 - The open secret exists as bytes in JavaScript for the length of `withMaster`. The same is true of the web path today.
 - This build must not promise "your master key lives in this app" as survival across a data clear. The native plugin is in the APK. On WebView 124 the master wrap key does not leave IndexedDB, because the compare needs Ed25519.
 
-When the native key cannot be opened, the page says: `The key on this phone cannot be opened. Restore your ID with the 12 words.`
+When the native key cannot be opened, the page says: `The key on this phone cannot be opened. Restore your ID with your recovery phrase.`
 
 ## WebView facts (emulator)
 
