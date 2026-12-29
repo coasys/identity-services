@@ -27,6 +27,7 @@ import { paintStrand } from '../look/strand';
 import type { MasterVault } from '../masterVault';
 import { type Listed, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault, shownName } from '../record';
 import { heldId } from '../erase';
+import { INVITE_ROUTE, inviteLink, ownInvite } from '../inviteLink';
 import { type StoreClient, UnknownId } from '../store';
 import { type AddBotOver, runAddBot } from './addBot';
 import { LINK_ROUTE, USE_HERE } from './computer';
@@ -41,6 +42,12 @@ export interface MePageDeps {
   record: Pick<PhoneRecord, 'sync' | 'note' | 'noteLog' | 'ownKey'>;
   /** The apps of this build, origin to name. */
   apps: Record<string, string>;
+  /** The origin of this site, whose invite links "Add a host" takes. */
+  site: string;
+  /** A host to offer as an example, where the build names one. */
+  exampleHost?: string;
+  /** Opens another page of the site. */
+  go?: (path: string) => void;
   storage?: Storage;
   /** Told when the ID was removed from this browser. */
   onRemoved: () => void;
@@ -225,7 +232,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       node('h2', 'Your devices'),
       items(...lines),
       phone
-        ? actions(linkTo('Add a device', '/d', 'main'), button('Add a bot', addBot))
+        ? actions(linkTo('Add a device', '/d', 'main'), button('Add a host', () => addHost()), button('Add a bot', addBot))
         : quiet('To add or remove a device, use your phone.'),
       node('h2', 'Keep it safe'),
       items(
@@ -326,6 +333,48 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
         linkTo('Replace master key', '/restore#change', 'txt'),
       ),
     );
+
+  // ---- Another host.
+
+  /** Takes an address, or an invite link of this site, to `/invite`: only that page dials a host, and it asks first. */
+  const addHost = (error?: string, typed = ''): void => {
+    const where = field('Host address', { inputMode: 'url', value: typed });
+    where.input.placeholder = 'host.example';
+    const { exampleHost } = deps;
+    const next = (): void => {
+      const text = where.input.value;
+      if (!text.trim()) return where.input.focus();
+      let invite = ownInvite(text, deps.site);
+      try {
+        invite ??= { host: hostUrl(text) };
+      } catch {
+        return addHost('Enter a host address, like host.example.', text);
+      }
+      (deps.go ?? ((path) => window.location.assign(path)))(inviteLink(INVITE_ROUTE, invite));
+    };
+    stage.show(
+      'Add a host',
+      paragraph('Enter its address or paste an invite link. You confirm the host on the next page.'),
+      ...(error ? [problem(error)] : []),
+      form('Continue', next, where.label),
+      actions(
+        ...(exampleHost
+          ? [
+              button(
+                `Use ${exampleHost}`,
+                () => {
+                  where.input.value = exampleHost;
+                  where.input.focus();
+                },
+                'txt',
+              ),
+            ]
+          : []),
+        linkTo('Scan a code', '/d', 'txt'),
+        button('Back', () => look(), 'txt'),
+      ),
+    );
+  };
 
   // ---- One device.
 

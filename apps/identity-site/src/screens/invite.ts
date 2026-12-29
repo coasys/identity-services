@@ -33,6 +33,7 @@ export interface InviteDeps {
 /** Where a person with no ID makes or restores one. */
 const CREATE_ROUTE = '/create';
 const RESTORE_ROUTE = '/restore';
+const ME_ROUTE = '/me';
 
 /** The refusals that a retry would not change. An earlier entry clears in a few minutes. */
 const refusals: string[] = Object.values(JOIN_REFUSED).filter((text) => text !== JOIN_REFUSED.earlierEntry);
@@ -92,20 +93,26 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
     );
   }
 
-  async function addHost(): Promise<void> {
+  /** The ways on from the end of a join, on a phone that also runs this page as an app, with nothing to close. */
+  function waysOn(): HTMLElement {
+    return actions(linkTo('My ID', ME_ROUTE, 'main'), ...(deps.back ? [linkTo('Back to Coasys', deps.back)] : []));
+  }
+
+  /** `again`: the person knows that the host is on their list, and wants a new entry at it. */
+  async function addHost(again = false): Promise<void> {
     screen.message('One moment', 'Checking the host…');
-    if (await deps.listed(invite!.host).catch(() => false)) return alreadyJoined();
+    if (!again && (await deps.listed(invite!.host).catch(() => false))) return alreadyJoined();
     let info: HostInfo;
     try {
       info = await deps.hostInfo(invite!.host);
     } catch {
-      return failed('Can’t reach this host', 'Check the link, or try again later.', true);
+      return failed('Can’t reach this host', 'Check the address, or try again later.', true, again);
     }
     const refused = refusalOf(info, invite!.secret);
     if (refused) return failed('Can’t join this host', refused, false);
 
     if (!(await screen.newHost(address, true))) {
-      return screen.message('Nothing was added', 'You can close this page.');
+      return stage.show('Nothing was added', paragraph('The host isn’t one of your devices.'), waysOn());
     }
     screen.message('Setting up', 'This host becomes one of your devices. This takes a moment.');
     try {
@@ -116,33 +123,40 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
         'Couldn’t add this host',
         known ? failure.message : 'Something went wrong. Try again.',
         !known || !refusals.includes(failure.message),
+        again,
       );
     }
     stage.show(
       'Host added',
       node('p', address, 'address host'),
       paragraph('It is now one of your devices.'),
-      ...(deps.back ? [actions(linkTo('Back to Coasys', deps.back, 'main'))] : []),
+      quiet('Are you signing in on another screen? Then it continues there by itself.'),
+      waysOn(),
     );
   }
 
-  /** A host of the person's list: nothing to add, and trying again would not change it. */
+  /** A host of the person's list. One that lost them (its data is new) needs a new entry, or a sign-in there never works. */
   function alreadyJoined(): void {
     stage.show(
       'Host already added',
       node('p', address, 'address host'),
       paragraph('This host is already one of your devices.'),
-      ...(deps.back ? [actions(linkTo('Back to Coasys', deps.back, 'main'))] : []),
+      waysOn(),
+      quiet('Does it say that it doesn’t know you? Then add it again.'),
+      actions(button('Add it again', () => void addHost(true))),
     );
   }
 
   /** `again`: the same step may work next time; a refusal of the host would not. */
-  function failed(title: string, text: string, again: boolean): void {
+  function failed(title: string, text: string, again: boolean, retry = false): void {
     stage.show(
       title,
       node('p', address, 'address host'),
       problem(text),
-      ...(again ? [actions(button('Try again', () => void addHost(), 'main'))] : []),
+      actions(
+        ...(again ? [button('Try again', () => void addHost(retry), 'main')] : []),
+        linkTo('My ID', ME_ROUTE, again ? 'plain' : 'main'),
+      ),
     );
   }
 }

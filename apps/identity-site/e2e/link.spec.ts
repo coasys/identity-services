@@ -229,25 +229,49 @@ test('a person’s own page leads to the scan page, on the phone and not on the 
   await removeComputers();
 });
 
-test('a new host needs the phone: the linked computer says so, and signs in once the phone has', async () => {
+test('a new host: the computer shows its code, the phone scans it and adds the host, and the computer goes on by itself', async () => {
   await link();
   const before = (await log()).length;
   const early = await openConnect(computer);
   await expect(early.popup.getByText('You have no host yet')).toBeVisible();
   await early.type(host.url);
-  const refused = await early.connect();
-  expect(refused.type).toBe('denied');
-  expect(refused.reason).toBe('host-unknown');
-  expect(refused.said).toContain('Sign in to it once on your phone');
-  expect(await log()).toHaveLength(before);
+  await early.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await early.popup.getByRole('checkbox', { name: 'I know this address' }).check();
+  await early.popup.getByRole('button', { name: 'Continue' }).click();
+  await expect(early.popup.getByRole('heading', { name: 'Add this host on your phone' })).toBeVisible();
+  await expect(early.popup.locator('.address')).toHaveText(host.url);
   await shot(early.popup, '24-sign-in-computer-new-host');
-  await early.close();
+  expect(await log()).toHaveLength(before);
+  // The app hears nothing yet: it would close the window.
+  expect((await early.messages()).map((message) => message.type)).toEqual(['ready']);
 
-  const onPhone = await openConnect(phone);
-  await onPhone.type(host.url);
-  const joined = await onPhone.connect();
-  expect(joined.type, joined.reason).toBe('connected');
-  await onPhone.close();
+  const mobile = await phone.newPage();
+  const seen = await picture(early.popup);
+  const code = decodeQR({ width: seen.size, height: seen.size, data: seen.data });
+  expect(code).toBe(`${SITE}/invite#host=${encodeURIComponent(host.url)}`);
+  if (test.info().project.name === 'chromium') {
+    // The scanner of the app: the page behind "Add a device".
+    showCamera(seen);
+    await mobile.goto(`${SITE}/me`);
+    await mobile.getByRole('link', { name: 'Add a device' }).click();
+    await mobile.getByRole('button', { name: 'Scan the code' }).click();
+  } else await mobile.goto(code);
+  await expect(mobile.getByRole('heading', { name: 'Add a new host?' })).toBeVisible({ timeout: 30_000 });
+  expect(mobile.url()).toBe(`${SITE}/invite/`);
+  await expect(mobile.locator('.address')).toHaveText(host.url);
+  expect(await log()).toHaveLength(before);
+  await mobile.getByRole('checkbox', { name: 'I know this address' }).check();
+  await mobile.getByRole('button', { name: 'Add this host' }).click();
+  await expect(mobile.getByRole('heading', { name: 'Host added' })).toBeVisible({ timeout: 30_000 });
+  await shot(mobile, '43-host-added');
+  await mobile.close();
+
+  // Nobody touches the computer.
+  await expect.poll(async () => (await early.messages()).at(-1)?.type, { timeout: 30_000 }).toBe('connected');
+  const through = (await early.messages()).at(-1)!;
+  expect(through).toMatchObject({ executor: host.url, did: `did:scid:coasys:1:${scid}` });
+  expect((await redeem(through, early.verifier)).session.role).toBe('tenant');
+  await early.close();
 
   // The computer now offers the host by itself.
   const first = await openConnect(computer);

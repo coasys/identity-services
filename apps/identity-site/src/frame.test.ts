@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanCapabilities,
   describeCapabilities,
+  type FrameDeps,
   HostIsNew,
   type LoginAsk,
   NeedsLink,
@@ -12,7 +13,9 @@ import {
 } from './frame.ts';
 import type { HostList } from './hosts.ts';
 import { Stage } from './look/parts.ts';
+import { qrDataUri } from './qr.ts';
 import { openRegistry, type RegisteredApp, staticRegistry } from './registry.ts';
+import { Refused } from './request.ts';
 import { Screen } from './screens/connect.ts';
 import type { SignupPolicy } from './session.ts';
 import { approvedHosts } from './usedHosts.ts';
@@ -50,6 +53,8 @@ function setup(
     onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
     unlistedApps?: boolean;
     signup?: (host: string) => Promise<SignupPolicy | undefined>;
+    phone?: FrameDeps['phone'];
+    now?: () => number;
   } = {},
 ) {
   let listener: ((event: MessageEvent) => void) | undefined;
@@ -73,7 +78,9 @@ function setup(
     approved: approvedHosts(window.localStorage),
     onboard: opts.onboard,
     visible: opts.visible === undefined ? async () => true : opts.visible,
-    now: () => 1_700_000_000_000,
+    now: opts.now ?? (() => 1_700_000_000_000),
+    phone: opts.phone,
+    sleep: async () => undefined,
   });
   const send = (data: unknown, origin = APP_ORIGIN, source: unknown = host) =>
     listener?.({ source, origin, data } as unknown as MessageEvent);
@@ -509,7 +516,7 @@ describe('the Connect frame', () => {
     });
 
     it.each([
-      ['none', false, 'Sign in to a host on your phone once', false],
+      ['none', false, 'Enter the address of one. You add it on your phone.', true],
       ['none', true, 'Enter the address of one', true],
       ['unnamed', false, 'Add it at coasys.id', false],
       ['not-shared', false, 'Open coasys.id', false],
@@ -520,6 +527,98 @@ describe('the Connect frame', () => {
       expect(f.root.querySelector('input') !== null).toBe(field);
       if (!field) await f.press('Use another address');
       expect(f.root.querySelector('input')).not.toBeNull();
+    });
+  });
+
+  describe('on a computer, a host that does not know the person', () => {
+    const unknown = () => new Refused('host-unknown', 'This host doesn’t know you yet.');
+    const LINK = `https://coasys.id/invite#host=${encodeURIComponent(HOST)}`;
+
+    /** A linked browser at the QR code. `add` is the phone: it puts a new key in the log. */
+    async function atCode(login: WebSigner['login'], opts: Parameters<typeof setup>[0] = {}) {
+      const adds: (() => void)[] = [];
+      const signals: AbortSignal[] = [];
+      const phone: FrameDeps['phone'] = {
+        link: (host) => `https://coasys.id/invite#host=${encodeURIComponent(host)}`,
+        watch: () => ({
+          next: (signal) => {
+            signals.push(signal);
+            return new Promise((resolve) => adds.push(resolve));
+          },
+        }),
+      };
+      const s = signer(login);
+      const f = setup({ signer: s, hosts: async () => ({ ...MINE, canAdd: false }), phone, ...opts });
+      f.send(request());
+      await f.settle();
+      await f.click();
+      const add = async () => {
+        adds.at(-1)!();
+        await f.settle();
+      };
+      return { ...f, s, add, signals };
+    }
+    const knows = { executor: HOST, code: 'c1', did: 'did:scid:coasys:1:abc' };
+
+    it('is added on the phone: the window shows the invite link of that host, and tells the app nothing yet', async () => {
+      const f = await atCode(async () => Promise.reject(unknown()));
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add this host on your phone');
+      expect(f.root.querySelector('.address')?.textContent).toBe('host.example');
+      expect(f.root.querySelector<HTMLImageElement>('img.qr')!.src).toBe(qrDataUri(LINK, 'L'));
+      expect(f.root.textContent).toContain('Waiting for your phone…');
+      expect(f.answers()).toEqual([]);
+    });
+
+    it('goes on by itself with the same request once the phone added it, while the host is still finishing', async () => {
+      let calls = 0;
+      const f = await atCode(async () => {
+        if (++calls < 4) throw unknown();
+        return knows;
+      });
+      expect(calls).toBe(1);
+      await f.add();
+      expect(calls).toBe(4);
+      expect(f.answers()).toMatchObject([{ type: 'connected', state: 's1', executor: HOST }]);
+    });
+
+    it('never says that it may add the host itself, and signs nothing in a window that is covered by then', async () => {
+      let seen = true;
+      const f = await atCode(async () => Promise.reject(unknown()), { visible: async () => seen });
+      expect(f.s.login.mock.calls.every(([ask]) => !ask.mayAdd)).toBe(true);
+      seen = false;
+      await f.add();
+      expect(f.s.login).toHaveBeenCalledOnce();
+      expect(f.answers()).toMatchObject([{ type: 'denied', reason: 'covered' }]);
+    });
+
+    it('waits on when the new key was another device’s', async () => {
+      let time = 1_700_000_000_000;
+      const f = await atCode(async () => Promise.reject(unknown()), { now: () => (time += 10_000) });
+      await f.add();
+      expect(f.root.querySelector('img.qr')).not.toBeNull();
+      expect(f.signals).toHaveLength(2);
+      expect(f.answers()).toEqual([]);
+    });
+
+    it('tries at once on Check now, and Back leads to the hosts and stops the wait', async () => {
+      const f = await atCode(async () => Promise.reject(unknown()));
+      await f.press('Check now');
+      expect(f.s.login).toHaveBeenCalledTimes(2);
+      expect(f.root.querySelector('img.qr')).not.toBeNull();
+      await f.press('Back');
+      expect(f.root.querySelector('h1')?.textContent).toBe('Sign in to Notes?');
+      expect(f.signals.every((signal) => signal.aborted)).toBe(true);
+      expect(f.answers()).toEqual([]);
+    });
+
+    it('one that an app approved before had lost: the picker comes first, with no note that it failed', async () => {
+      approvedHosts(window.localStorage).add(APP_ORIGIN, HOST, CAPS);
+      const s = signer(async () => Promise.reject(unknown()));
+      const f = setup({ signer: s, hosts: async () => ({ ...MINE, canAdd: false }) });
+      f.send(request());
+      await f.settle();
+      expect(f.root.querySelector('input[type=radio]')).not.toBeNull();
+      expect(f.root.textContent).not.toContain('Couldn’t sign in at');
     });
   });
 

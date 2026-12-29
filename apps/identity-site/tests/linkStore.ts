@@ -226,6 +226,7 @@ export const mePage = (
   store: net.store,
   record: phone.record,
   apps: { 'https://app.test': 'Coasys' },
+  site: 'https://coasys.test',
   onRemoved: () => undefined,
 });
 

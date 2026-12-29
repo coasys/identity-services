@@ -23,6 +23,8 @@ export default defineConfig({
     // The development switch (`src/device.ts`) is compiled in only where tests need it: never in production or staging.
     __DEV_SWITCH__: JSON.stringify(site.env === 'development' || site.env === 'e2e'),
     __ENDPOINTS__: JSON.stringify({
+      site: site.authDomain,
+      exampleHost: site.exampleHost,
       store: site.store,
       storeKey: site.storeKey,
       identityServices: site.identityServices,
