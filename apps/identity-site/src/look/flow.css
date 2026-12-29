@@ -515,12 +515,12 @@ button.item:hover strong {
   align-items: flex-start;
 }
 
-.beside ol {
+.steps {
   margin: 4px 0 18px;
   padding-left: 1.2em;
 }
 
-.beside li {
+.steps li {
   padding: 3px 0;
 }
 

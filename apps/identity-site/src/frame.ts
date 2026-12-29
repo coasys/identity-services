@@ -112,9 +112,9 @@ export interface FrameDeps {
   signup?: (host: string) => Promise<SignupPolicy | undefined>;
   /**
    * How the person adds a host with their phone while this window waits: `link` is what the phone opens for it, and
-   * `watch` sees the new key in their log. Absent: a host that does not know them ends the request (`host-unknown`).
+   * `watch` sees the new key in their log. `app` makes the link for the app on this very phone. Absent: a host that does not know them ends the request (`host-unknown`).
    */
-  phone?: { link(host: string): string; watch(): KeyWatch };
+  phone?: { link(host: string): string; watch(): KeyWatch; app?: (link: string) => string };
   /** The host to fill in where the person types an address. */
   lastHost?: string;
   /** The hosts this browser approved for an app, with the capabilities signed for: `has` is for renewals, `allows` for a sign-in without the picker. */
@@ -258,10 +258,11 @@ export function startFrame(deps: FrameDeps): () => void {
    */
   async function onPhone(host: string, watch: KeyWatch): Promise<'added' | 'check' | 'back'> {
     const stop = new AbortController();
+    const link = deps.phone!.link(host);
     try {
       return await Promise.race([
         watch.next(stop.signal).then(() => 'added' as const),
-        screen.addOnPhone(shownAddress(host), deps.phone!.link(host)),
+        screen.addOnPhone(shownAddress(host), link, deps.phone!.app?.(link)),
       ]);
     } finally {
       stop.abort();

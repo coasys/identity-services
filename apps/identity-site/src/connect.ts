@@ -11,9 +11,9 @@ import { hostUrl } from './hostUrl';
 import { linkedHosts, PhoneHosts, within } from './hosts';
 import { INVITE_ROUTE, inviteLink } from './inviteLink';
 import { watchKeys } from './keyWatch';
-import { Stage } from './look/parts';
+import { button, Stage } from './look/parts';
 import { indexedDbMasterVault } from './masterVault';
-import { createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
+import { app as appHere, createOn, followRemoval, linkOn, record, restoreOn, store, words } from './page';
 import { indexedDbRecordVault } from './record';
 import { type AppEntry, type RegisteredApp, openRegistry, staticRegistry } from './registry';
 import { arrive } from './screens/arrive';
@@ -27,6 +27,7 @@ declare const __ENDPOINTS__: { apps: Record<string, AppEntry>; unlistedApps: boo
 
 const stage = Stage.ofPage();
 const screen = new Screen(stage);
+const phoneApp = appHere;
 // `/connect` runs top level, never in a frame: a popup of the app (it answers by message to its opener),
 // or, when the browser blocked the popup, the page the app sent the person to (it answers by going back
 // to the app's `return` address). With neither there is nobody to answer.
@@ -49,10 +50,11 @@ async function onboard(app: RegisteredApp, again = false): Promise<void> {
   await arrive({
     stage,
     title: 'Sign in with your Coasys ID',
-    text: 'This phone has no ID yet. Set one up, then return to the app.',
+    text: 'This browser has no ID yet. Set one up, then return to the app.',
     create: (goOn, onRestore) => void createOn(stage, goOn, onRestore),
     restore: (goOn) => void restoreOn(stage, goOn),
     back: `Continue to ${app.name}`,
+    app: phoneApp && ((ask, done) => button('Use the app', () => void linkOn(stage, done, ask))),
   });
 }
 
@@ -97,6 +99,7 @@ const deps = {
   },
   phone: {
     link: (host: string) => inviteLink(`${window.location.origin}${INVITE_ROUTE}`, { host }),
+    app: phoneApp && ((link: string) => phoneApp.link(link, true)),
     // The browser's own link says whose log it is.
     watch: () => watchKeys({ store, scid: async () => (await indexedDbBrowserKeyVault.load())?.scid }),
   },

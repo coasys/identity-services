@@ -5,6 +5,7 @@ import { actions, beside, button, linkTo, node, paragraph, problem, quiet, type 
 import { type HostInfo, JOIN_REFUSED, refusalOf } from '../session';
 import { qrImage } from './computer';
 import { Screen } from './connect';
+import { goBack, OPEN_APP } from './openApp';
 
 /** What `/invite` needs from its page: the person's state, and the two calls to the host. */
 export interface InviteDeps {
@@ -26,6 +27,10 @@ export interface InviteDeps {
   hostInfo: (host: string) => Promise<HostInfo>;
   /** Adds the host as a device of the person; throws `HostJoinError` with the reason in words. */
   join: (host: string, secret: string | undefined) => Promise<void>;
+  /** Opens this same link in the app, in the browser of a phone that may have it. */
+  app?: string;
+  /** A browser on this very phone waits for the host. It changes words only. */
+  here?: boolean;
   /** Where "Back to Coasys" leads, if the build lists the Coasys app. */
   back?: string;
 }
@@ -70,6 +75,9 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       quiet('Create or restore your ID here, then open the invite link again.'),
       quiet(HAVE_ONE),
       actions(linkTo('Create my ID', CREATE_ROUTE, 'main'), linkTo('Restore my ID', RESTORE_ROUTE)),
+      ...(deps.app
+        ? [paragraph('Is your ID in the Coasys ID app on this phone?'), actions(linkTo(OPEN_APP, deps.app))]
+        : []),
     );
   }
   return phoneGuidance(holds === 'linked');
@@ -130,7 +138,9 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       'Host added',
       node('p', address, 'address host'),
       paragraph('It is now one of your devices.'),
-      quiet('Are you signing in on another screen? Then it continues there by itself.'),
+      ...(deps.here
+        ? [goBack(), quiet('It continues there by itself.')]
+        : [quiet('Are you signing in on another screen? Then it continues there by itself.')]),
       waysOn(),
     );
   }

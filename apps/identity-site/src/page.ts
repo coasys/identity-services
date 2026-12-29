@@ -1,3 +1,4 @@
+import { phoneApp } from './appLink';
 import { indexedDbBrowserKeyVault } from './browserKey';
 import { Captcha } from './captcha';
 import { eraseIdentity, onRemoved, tellRemoved } from './erase';
@@ -15,12 +16,17 @@ import { StoreClient } from './store';
 import { VouchClient } from './vouch';
 
 declare const __ENDPOINTS__: {
+  site: string;
+  appScheme?: string;
   store: string;
   storeKey: string;
   identityServices: string;
   captchaPage: string;
   server: ServerName;
 };
+
+/** The Coasys ID app on this phone, where this page is in the phone's browser. */
+export const app = phoneApp(__ENDPOINTS__);
 
 /** What the entries share: the flows over this browser's own storage and this build's servers. */
 export const store = new StoreClient(__ENDPOINTS__.store, __ENDPOINTS__.storeKey);
@@ -67,7 +73,7 @@ export const createOn = (stage: Stage, goOn?: GoOn, onRestore?: () => void): Pro
 export const restoreOn = (stage: Stage, goOn?: GoOn, wants?: RestoreFor): Promise<void> =>
   runRestore({ ...words, stage, goOn, wants, server: __ENDPOINTS__.server });
 
-export const linkOn = (stage: Stage, onLinked?: () => void): Promise<void> =>
+export const linkOn = (stage: Stage, onLinked?: () => void, onBack?: () => void): Promise<void> =>
   runLinkPage({
     stage,
     masterVault: indexedDbMasterVault,
@@ -76,6 +82,8 @@ export const linkOn = (stage: Stage, onLinked?: () => void): Promise<void> =>
     hint: browserName(navigator.userAgent),
     origin: window.location.origin,
     onLinked,
+    app,
+    onBack,
     unlink: async ({ scid }) => {
       await eraseIdentity(kept, scid);
       tellRemoved();

@@ -1,11 +1,14 @@
 import { DeviceLink, deviceStringKind, KelChain, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
-import { appendBody, appendPath, offerPath, offersPath, type StoreClient, UnknownId } from './store';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer, UnknownId } from './store';
 import { ready } from './wasm';
 
 /** One long poll of the store, which refuses a `wait` over 8 s. */
 const LIST_WAIT_SECONDS = 8;
+/** A phone stops a page that is not in front, and its call to the store fails when the person comes back. */
+const TRIES = 5;
+const RETRY_MS = 1000;
 const encoder = new TextEncoder();
 
 export interface ApproveDeps {
@@ -13,6 +16,7 @@ export interface ApproveDeps {
   store: StoreClient;
   /** Unix ms. */
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** What shows a code, by its own word: a browser, which signs in on web pages, or an app, which acts as the person. */
@@ -67,6 +71,7 @@ export class LinkFailure extends Error {
 export async function openDeviceLink(deps: ApproveDeps, scanned: string, kind: ShownBy): Promise<OpenLink> {
   await ready();
   const { vault, store } = deps;
+  const sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const seconds = () => Math.floor((deps.now ?? Date.now)() / 1000);
   const sealed = await vault.load();
   if (!sealed) throw new Error('There is no identity in this browser.');
@@ -120,14 +125,22 @@ export async function openDeviceLink(deps: ApproveDeps, scanned: string, kind: S
   return {
     scid,
     async claimed(signal) {
-      for (;;) {
+      for (let lost = 0; ;) {
         if (signal.aborted) throw new LinkFailure('Cancelled');
         if (seconds() >= link.expires) throw new LinkFailure('Expired');
-        const listed = await store.offers(
-          scid,
-          await header(await events(), 'GET', offersPath(scid)),
-          Math.min(LIST_WAIT_SECONDS, link.expires - seconds()),
-        );
+        let listed: StoreOffer[];
+        try {
+          listed = await store.offers(
+            scid,
+            await header(await events(), 'GET', offersPath(scid)),
+            Math.min(LIST_WAIT_SECONDS, link.expires - seconds()),
+          );
+          lost = 0;
+        } catch (failure) {
+          if (!(failure instanceof Error) || failure instanceof UnknownId || ++lost === TRIES) throw failure;
+          await sleep(RETRY_MS);
+          continue;
+        }
         if (signal.aborted) throw new LinkFailure('Cancelled');
         const mine = listed.find((entry) => entry.offer.offer.offerId === link.offerId);
         if (!mine) throw new LinkFailure('Gone');

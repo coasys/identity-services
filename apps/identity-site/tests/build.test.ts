@@ -29,6 +29,16 @@ const filesUnder = (dir: string, base = dir): string[] =>
       : [path.relative(base, path.join(dir, n))],
   );
 
+/** The e2e build with other fields, as the live suite names them. */
+function endpointsWith(over: object) {
+  process.env.COASYS_E2E_ENDPOINTS = JSON.stringify(over);
+  try {
+    return endpoints('e2e');
+  } finally {
+    delete process.env.COASYS_E2E_ENDPOINTS;
+  }
+}
+
 const staging = endpoints('staging', STORE_KEY);
 const production = endpoints('production', STORE_KEY);
 const development = endpoints('development', STORE_KEY);
@@ -622,6 +632,9 @@ describe('endpoints', () => {
   it('refuses an unknown environment and a missing store key', () => {
     expect(() => endpoints('prod', STORE_KEY)).toThrow(/COASYS_ENV/);
     expect(() => endpoints('staging', undefined)).toThrow(/COASYS_STORE_KEY/);
+    for (const appScheme of ['https', 'javascript', 'coasys', 'org.test.id://x', ''])
+      expect(() => endpointsWith({ appScheme }), appScheme).toThrow(/appScheme/);
+    expect(endpointsWith({ appScheme: 'org.test.id' }).appScheme).toBe('org.test.id');
     expect([development, staging, production].map((env) => env.unlistedApps)).toEqual([true, false, false]);
   });
 
