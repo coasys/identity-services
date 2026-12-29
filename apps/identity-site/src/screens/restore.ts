@@ -59,7 +59,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
   const wants = deps.wants ?? 'restore';
   await ready();
 
-  /** Runs from the first letter of the words until they are wiped. */
+  /** Runs from the first letter of the words until they are wiped. A try that fails does not start it again. */
   let limit: TimeLimit | undefined;
 
   /**
@@ -111,9 +111,11 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
 
   /** The fields, with what they hold, and why the last try did not work. */
   const askWords = (why?: Problem): void => {
-    limit?.stop();
-    limit = undefined;
     if (fields.words().some(Boolean)) arm();
+    else {
+      limit?.stop();
+      limit = undefined;
+    }
     stage.show(
       TITLES[wants],
       paragraph('Enter the 12 words from your paper, in order.'),
@@ -155,8 +157,9 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
       words?.close();
     }
     if (limit?.over) fields.clear();
-    limit?.stop();
+    // With a reason the words stay, and so does the time they have.
     if (why) askWords(why);
+    else limit?.stop();
   };
 
   const decide = async (words: Words): Promise<void> => {

@@ -563,6 +563,22 @@ describe('the restore page', () => {
     expect(await finishChange(restoreOn(net, fresh).deps())).toBe('none');
   });
 
+  it('shows nothing of a refusal by the store that is not one of its codes', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const refusing = new StoreClient(
+      'https://store.test',
+      'did:key:z',
+      (async () => new Response('{"error":"abandon ability able"}', { status: 400 })) as typeof fetch,
+    );
+    vi.spyOn(net.store, 'appendEvents').mockImplementation((...args) => refusing.appendEvents(...args));
+    const r = await restoreOn(net, fresh).open();
+    await r.give(words);
+    await r.page.press('Lock it out');
+    await r.page.press('Lock out the rest');
+    await r.page.sees('Your master key wasn’t replaced (400). Nothing changed.');
+    expect(r.page.text()).not.toContain('abandon');
+  });
+
   it('changes the key on a phone that is still there, and keeps that phone without asking', async () => {
     const { net, old, words } = await twoPhones();
     const r = await restoreOn(net, old).open({ wants: 'change' });
@@ -865,6 +881,20 @@ describe('the restore page', () => {
       expect(stored(r)).toBe(12);
     });
 
+    it.each([
+      ['an error nobody wrote for a person', (text: string) => new Error(text), 'R-OTHER'],
+      ['a thrown object', (text: string) => ({ message: text, reason: text }), 'R-OTHER'],
+      ['a failure of the core', (text: string) => ({ message: text, reason: 'BadSignature' }), 'R-BadSignature'],
+    ])('shows none of the text of %s', async (_, failure, code) => {
+      const w = await twoPhones();
+      vi.spyOn(Words, 'open').mockRejectedValueOnce(failure('abandon'));
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(w.words);
+      await r.page.sees('Restoring didn’t work. Try again.');
+      expect(r.page.text()).toContain(code);
+      expect(r.page.text()).not.toContain('abandon');
+    });
+
     it('writes the words to no storage, address or console', async () => {
       const said: unknown[] = [];
       for (const name of ['log', 'info', 'warn', 'error', 'debug'] as const)
@@ -968,6 +998,40 @@ describe('the restore page', () => {
       await r.give(masterWords(new Uint8Array(16).fill(77)));
       await r.page.sees('No ID on the');
       window.dispatchEvent(new Event('pagehide'));
+      expect(r.held()).toEqual(Array(12).fill(''));
+    });
+
+    it('keeps the first deadline however often the person tries again', async () => {
+      const w = await twoPhones();
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(masterWords(new Uint8Array(16).fill(77)));
+      await r.page.sees('No ID on the');
+      for (const wait of [8, 1]) {
+        await vi.advanceTimersByTimeAsync(wait * MINUTE);
+        await r.page.press('Restore my ID');
+        await r.page.sees('No ID on the');
+      }
+      expect(r.held().filter(Boolean)).toHaveLength(12);
+      await vi.advanceTimersByTimeAsync(MINUTE + 1000);
+      expect(r.held()).toEqual(Array(12).fill(''));
+      expect(r.page.text()).toContain('Time ran out');
+    });
+
+    it('counts the time out of sight from before a failed try ended', async () => {
+      const w = await twoPhones();
+      let fail = () => undefined as void;
+      vi.spyOn(w.net.store, 'keyOwner').mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = () => reject(new TypeError('Load failed')))),
+      );
+      const r = await restoreOn(w.net, w.fresh).open();
+      await r.give(w.words);
+      await r.page.sees('Looking for your ID');
+      await vi.waitFor(() => expect(w.net.store.keyOwner).toHaveBeenCalled());
+      hide(true);
+      await vi.advanceTimersByTimeAsync(1.5 * MINUTE);
+      fail();
+      await r.page.sees('Coasys didn’t answer.');
+      await vi.advanceTimersByTimeAsync(MINUTE);
       expect(r.held()).toEqual(Array(12).fill(''));
     });
 

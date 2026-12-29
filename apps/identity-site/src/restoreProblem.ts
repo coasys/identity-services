@@ -1,4 +1,4 @@
-import { ChangeRefused, NotKept } from './rotation';
+import { ChangeRefused, NotKept, Told } from './rotation';
 import { StoreDown } from './store';
 
 /** The server this build keeps IDs on, in the words a person uses for it. */
@@ -49,8 +49,11 @@ export function problemOf(failure: unknown): Problem {
       code: fault && fault !== 'Error' ? `R-SAVE-${fault}` : 'R-SAVE',
     };
   }
-  // The messages of this site's own errors are written for a person.
   if (failure instanceof ChangeRefused) return { text: failure.message, code: 'R-REFUSED' };
-  if (failure instanceof Error) return { text: failure.message, code: 'R-OTHER' };
-  return { text: 'Restoring didn’t work. Try again.', code: /^[A-Za-z]{1,30}$/.test(reason ?? '') ? `R-${reason}` : 'R-OTHER' };
+  if (failure instanceof Told) return { text: failure.message, code: 'R-OTHER' };
+  // Any other text may quote what was sent or answered. Of the core's name for it, only one shaped like a name.
+  return {
+    text: 'Restoring didn’t work. Try again.',
+    code: /^[A-Z][A-Za-z]{1,29}$/.test(reason ?? '') ? `R-${reason}` : 'R-OTHER',
+  };
 }
