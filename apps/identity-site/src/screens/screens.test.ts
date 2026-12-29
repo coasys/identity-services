@@ -501,6 +501,18 @@ describe('the restore page', () => {
     expect(r.held().filter(Boolean)).toHaveLength(12);
   });
 
+  it('clears entered words before returning home from recovery', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const r = await restoreOn(net, fresh).open();
+    r.type(0, words[0]);
+    expect(r.held()[0]).toBe(words[0]);
+    const back = r.root.querySelector<HTMLAnchorElement>('a[href="/"]')!;
+    expect(back.textContent).toContain('Back');
+    back.addEventListener('click', (event) => event.preventDefault());
+    back.click();
+    expect(r.held().every((value) => !value)).toBe(true);
+  });
+
   it('locks the lost phone out, keeps the host the person ticked, and shows its address', async () => {
     const { net, old, fresh, words, signIn } = await twoPhones();
     const r = await restoreOn(net, fresh).open();
