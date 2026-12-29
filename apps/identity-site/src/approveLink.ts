@@ -1,7 +1,7 @@
 import { DeviceLink, deviceStringKind, KelChain, signStoreRequest } from '@coasys/identity-wasm';
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
-import { appendBody, appendPath, offerPath, offersPath, type StoreClient } from './store';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, UnknownId } from './store';
 import { ready } from './wasm';
 
 /** One long poll of the store, which refuses a `wait` over 8 s. */
@@ -74,7 +74,7 @@ export async function openDeviceLink(deps: ApproveDeps, scanned: string, kind: S
 
   const events = async (): Promise<unknown[]> => {
     const found = await store.events(scid);
-    if (!found) throw new Error('The identity store has no log for this identity.');
+    if (!found) throw new UnknownId();
     return found;
   };
   const header = (log: unknown[], method: string, path: string, body = '') =>
