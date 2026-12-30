@@ -40,6 +40,10 @@ test('flags every way to name a server or the old "Coasys can’t find"', () => 
     'No ID on the development server.',
     'Not on the staging server.',
     'Removed when the test server was cleaned.',
+    'Not on the production server.',
+    'Not on the prod server.',
+    'Not on the dev server.',
+    'Not on the live server.',
     'Coasys can’t find this ID.',
     'This ID isn’t on Coasys.',
   ])

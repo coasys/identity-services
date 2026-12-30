@@ -35,7 +35,7 @@ export const RULES = [
   { name: '12 words', re: /\b12 words\b/i, fix: 'recovery phrase', allow: 'instruction' },
   {
     name: 'a named server',
-    re: /\b(?:development|staging|live|test) server\b|\bCoasys can[’']t find\b|\bisn[’']t on Coasys\b/i,
+    re: /\b(?:development|dev|staging|production|prod|live|test) server\b|\bCoasys can[’']t find\b|\bisn[’']t on Coasys\b/i,
     fix: 'name no server: "Can’t find this ID", "No ID uses this recovery phrase"',
   },
   { name: '— (em dash)', re: /—/, fix: 'a full stop' },
