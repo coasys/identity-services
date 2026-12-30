@@ -2,7 +2,7 @@ import { checkBotClaim, openBotOffer, signBotAdd, signStoreRequest } from '@coas
 
 import { LinkFailure } from './approveLink';
 import { type MasterVault, withMaster } from './masterVault';
-import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer, StoreRefused } from './store';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer, StoreRefused, UnknownId } from './store';
 import { ready } from './wasm';
 
 /** One long poll of the store, which refuses a `wait` over 8 s. */
@@ -71,7 +71,7 @@ export async function openBotLink(deps: BotLinkDeps): Promise<BotLink> {
 
   const events = async (): Promise<unknown[]> => {
     const found = await store.events(scid);
-    if (!found) throw new Error('Coasys can’t find this ID.');
+    if (!found) throw new UnknownId();
     return found;
   };
   const header = (log: unknown[], method: string, path: string, body = '') =>
