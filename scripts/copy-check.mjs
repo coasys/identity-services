@@ -33,6 +33,11 @@ export const RULES = [
   { name: 'seed phrase', re: /\bseed phrase\b/i, fix: 'recovery phrase' },
   { name: 'rotate', re: /\brotat(?:e|es|ed|ing)\b/i, fix: 'replace' },
   { name: '12 words', re: /\b12 words\b/i, fix: 'recovery phrase', allow: 'instruction' },
+  {
+    name: 'a named server',
+    re: /\b(?:development|dev|staging|production|prod|live|test) server\b|\bCoasys can[’']t find\b|\bisn[’']t on Coasys\b/i,
+    fix: 'name no server: "Can’t find this ID", "No ID uses this recovery phrase"',
+  },
   { name: '— (em dash)', re: /—/, fix: 'a full stop' },
 ];
 

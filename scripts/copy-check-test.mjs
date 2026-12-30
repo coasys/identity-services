@@ -21,6 +21,7 @@ const BAD = [
   ["paragraph('Write down the seed phrase.')", 'seed phrase', 'recovery phrase'],
   ["paragraph('Rotate your master key.')", 'rotate', 'replace'],
   ["paragraph('Your 12 words are secret.')", '12 words', 'recovery phrase'],
+  ["paragraph('It’s still on this device, but the live server doesn’t have it.')", 'live server', 'name no server'],
   ["paragraph('Done — now sign in.')", '—', 'full stop'],
 ];
 
@@ -33,6 +34,22 @@ for (const [code, phrase, fix] of BAD) {
     assert.ok(found[0].fix.includes(fix), found[0].fix);
   });
 }
+
+test('flags every way to name a server or the old "Coasys can’t find"', () => {
+  for (const bad of [
+    'No ID on the development server.',
+    'Not on the staging server.',
+    'Removed when the test server was cleaned.',
+    'Not on the production server.',
+    'Not on the prod server.',
+    'Not on the dev server.',
+    'Not on the live server.',
+    'Coasys can’t find this ID.',
+    'This ID isn’t on Coasys.',
+  ])
+    assert.equal(scanSource('x.ts', `paragraph(${JSON.stringify(bad)});`).length, 1, bad);
+  assert.deepEqual(scanSource('x.ts', "paragraph('Can’t find this ID.');"), []);
+});
 
 test('every rule has a case above', () => {
   assert.equal(BAD.length, RULES.length);

@@ -1,9 +1,6 @@
 import { ChangeRefused, NotKept, Told } from './rotation';
 import { StoreDown } from './store';
 
-/** The server this build keeps IDs on, in the words a person uses for it. */
-export type ServerName = 'development' | 'staging' | 'live';
-
 /** Why a restore did not work: what a person reads, and a short code they can pass on, which holds nothing secret. */
 export interface Problem {
   text: string;
@@ -15,12 +12,11 @@ export const WRONG_TOGETHER: Problem = {
   code: 'R-PHRASE',
 };
 
-export const noId = (server: ServerName): Problem => ({
-  text: `No ID on the ${server} server uses this recovery phrase. It may have been made on another one${
-    server === 'live' ? '' : ', or removed when the test server was cleaned'
-  }. Your phrase looks right.`,
-  code: `R-NONE-${server === 'development' ? 'DEV' : server === 'staging' ? 'STAGING' : 'LIVE'}`,
-});
+/** No ID answers to this phrase. It names no server: the same on every build. */
+export const NO_ID: Problem = {
+  text: 'No ID uses this recovery phrase. Check the words, or create a new ID.',
+  code: 'R-NONE',
+};
 
 /** `fetch` answers no connection with a `TypeError`. */
 export const storeSilent = (failure: unknown): boolean => failure instanceof StoreDown || failure instanceof TypeError;
