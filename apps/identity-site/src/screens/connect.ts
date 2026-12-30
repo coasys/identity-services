@@ -1,4 +1,4 @@
-import type { HostList, HostOption, NoHosts } from '../hosts';
+import { type HostList, type HostOption, type NoHosts, shownAddress } from '../hosts';
 import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
@@ -13,7 +13,6 @@ import {
   linkTo,
   node,
   paragraph,
-  type Piece,
   problem,
   quiet,
   type Stage,
@@ -21,6 +20,7 @@ import {
 } from '../look/parts';
 import { JOIN_REFUSED, type SignupPolicy } from '../session';
 import { LINK_ROUTE, qrImage, USE_HERE } from './computer';
+import { openApp, steps } from './openApp';
 
 /** What to do when there is no host to pick, on the phone and on a computer. */
 const NO_HOSTS: Record<NoHosts, { phone: string; computer: string }> = {
@@ -132,26 +132,29 @@ export class Screen {
    * The person's go-ahead, with their own hosts to pick from; the first is picked already. One host is shown too, so
    * the person sees where they sign in. A typed address is the way out. `named` is the host an app's message
    * names: one of their own is picked already, and any other one is shown as what it is, and never picked for them. The
-   * answer is what `hostUrl` made of the address, which is also what the person read. `note` says
+   * answer is what `hostUrl` made of the address, which is also what the person read. `first` is the host
+   * this build offers to a person who has none. `note` says
    * why the picker comes where the person did not expect it (the silent sign-in at the app's host failed).
    */
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    { named, suggested = '', note }: { named?: string; suggested?: string; note?: string } = {},
+    { named, suggested = '', note, first: offered }: { named?: string; suggested?: string; note?: string; first?: string } = {},
   ): void {
     const typed = (text = '') => this.typed(onPick, suggested, text);
     const other = button('Use another address', () => typed(), 'txt');
     const own = list.options.map((option) => ({ ...option, url: hostUrl(option.url) }));
     const foreign = named !== undefined && !own.some(({ url }) => url === named) ? named : undefined;
-    if (!own.length && !foreign) {
+    // Only for a person with no host at all: the one host this build names. It is new to them, and takes the step for one.
+    const trial = offered && list.why === 'none' && !own.length ? hostUrl(offered) : undefined;
+    if (!own.length && !foreign && !trial) {
       const text = NO_HOSTS[list.why ?? 'none'][list.canAdd ? 'phone' : 'computer'];
       // On the phone, with no host at all, and where nothing better is known, the address is the next step.
       if (list.canAdd || list.why === 'failed' || list.why === 'none') typed(text);
       else this.ask(caution(text), actions(other));
       return;
     }
-    const first = own.some(({ url }) => url === named) ? named : own[0]?.url;
+    const first = own.some(({ url }) => url === named) ? named : (own[0]?.url ?? (foreign ? undefined : trial));
     const picker = choices('radio', own.length ? 'Your hosts' : 'Hosts', [
       ...own.map((option) => ({
         value: option.url,
@@ -159,6 +162,16 @@ export class Screen {
         details: detailsOf(option),
         chosen: option.url === first,
       })),
+      ...(trial && trial !== foreign
+        ? [
+            {
+              value: trial,
+              title: shownAddress(trial),
+              details: ['Coasys’ own host for trying'],
+              chosen: trial === first,
+            },
+          ]
+        : []),
       ...(foreign
         ? [{ value: foreign, title: foreign, details: ['Suggested by the app. It isn’t one of your hosts.'] }]
         : []),
@@ -175,7 +188,9 @@ export class Screen {
     );
     this.ask(
       ...(note ? [caution(note)] : []),
-      quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.'),
+      own.length || !trial
+        ? quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.')
+        : paragraph('You have no host yet. Choose one to sign in to.'),
       picker.element,
       actions(go, other),
     );
@@ -214,7 +229,7 @@ export class Screen {
         ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
         canAdd
           ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
-          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
+          : caution('This browser can’t add a host by itself. If you continue, this host can see your ID.'),
         paragraph('If an app or a link sent you here and you don’t know this address, stop.'),
         sure.element,
         actions(
@@ -226,29 +241,44 @@ export class Screen {
   }
 
   /**
-   * A host that does not know the person, in a browser that cannot add it: its invite link as a QR code for the phone.
-   * Answers only what the person presses here; the window goes on by itself when the phone is done.
+   * A host that does not know the person, in a browser that cannot add it: its invite link as a QR code for the phone, or
+   * as a button where the app is on this very phone (`app`, the link that opens it).
+   * Answers only what the person presses here; the window goes on by itself when the host is added.
    */
-  addOnPhone(address: string, link: string): Promise<'check' | 'back'> {
+  addOnPhone(address: string, link: string, app?: string): Promise<'check' | 'back'> {
     return new Promise((resolve) => {
-      const ways = node('ol');
-      ways.append(
-        step('Open the Coasys ID app, or ', bold('coasys.id'), ' in your phone’s browser.'),
-        step('Tap ', bold('Add a device'), ' and scan this code.'),
-        step('Check the address and add the host.'),
-      );
+      const check = button('Check now', () => resolve('check'));
+      const back = button('Back', () => resolve('back'), 'txt');
+      const host = [node('p', address, 'address host'), paragraph('It doesn’t know you yet.')];
+      if (app) {
+        const { link: open, missing } = openApp(app);
+        this.stage.show(
+          'Add this host in the app',
+          ...host,
+          steps(['Open the app, check the address and add the host.'], ['Come back to this browser.']),
+          actions(open),
+          missing,
+          status('Waiting for the app…'),
+          actions(
+            check,
+            button('Show a QR code', () => void this.addOnPhone(address, link).then(resolve), 'txt'),
+            back,
+          ),
+        );
+        return;
+      }
       this.stage.show(
         'Add this host on your phone',
         beside(
           qrImage(link, 'QR code to add this host with your phone', 'L'),
-          node('p', address, 'address host'),
-          paragraph('It doesn’t know you yet.'),
-          ways,
-          status('Waiting for your phone…'),
-          actions(
-            button('Check now', () => resolve('check')),
-            button('Back', () => resolve('back'), 'txt'),
+          ...host,
+          steps(
+            ['Open the Coasys ID app, or ', bold('coasys.id'), ' in your phone’s browser.'],
+            ['Tap ', bold('Add a device'), ' and scan this code.'],
+            ['Check the address and add the host.'],
           ),
+          status('Waiting for your phone…'),
+          actions(check, back),
         ),
       );
     });
@@ -279,9 +309,3 @@ const detailsOf = ({ address, onlyThere }: HostOption): string[] => [
   address,
   onlyThere ? 'Works only on the computer that runs it.' : '',
 ];
-
-const step = (...pieces: Piece[]): HTMLLIElement => {
-  const element = node('li');
-  element.append(...pieces);
-  return element;
-};

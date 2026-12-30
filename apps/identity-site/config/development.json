@@ -11,13 +11,15 @@
     "ids": ["org.coasys.id.dev"],
     "androidCertificates": {
       "org.coasys.id.dev": ["4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B"]
-    }
+    },
+    "appleTeamId": "8R47Z975KF"
   },
   "appDownload": "https://github.com/coasys/identity-services/releases/download/identity-app-dev/coasys-id-dev.apk",
   "identityServices": "https://dev.coasys.id",
   "store": "https://store-dev.coasys.app",
   "apps": { "https://dev.coasys.app": "Coasys", "https://app.coasys.app": "Coasys Browser" },
   "unlistedApps": true,
+  "appScheme": "org.coasys.id.dev",
   "exampleHost": "dev.ad4m.dev",
   "connectExtra": ["http://127.0.0.1:*", "ws://127.0.0.1:*", "http://localhost:*", "ws://localhost:*"],
   "pagesProject": "coasys-id",

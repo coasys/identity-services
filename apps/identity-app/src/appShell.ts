@@ -4,6 +4,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { nativeBridgePage, readBridgeFacts } from '../../identity-site/src/bridgeGuard';
 import config from '../capacitor.config';
 import { routeDeepLink } from './deepLink';
+import { openLinks } from './openLinks';
 import { showTestBuild, testBuildNotice } from './testBuild';
 import { hasAppPass, isPhoneRoute, oldWebViewPage, showOldWebView, withAppPass } from './webViewGate';
 
@@ -54,8 +55,6 @@ if (Capacitor.isNativePlatform() && isPhoneRoute(location.pathname) && document.
   await new Promise<void>(() => {});
 }
 
-const SEEN = 'coasys-app-launch';
-
 function follow(url: string | undefined): boolean {
   if (!url) return false;
   const path = routeDeepLink(url);
@@ -72,26 +71,11 @@ function follow(url: string | undefined): boolean {
   return true;
 }
 
-/**
- * The start page sends an existing identity to /me. That runs in the same turn as this
- * lookup. `pending` is set before the site's module awaits, and `__coasysLaunchReady`
- * resolves after the link has been applied, so /me does not replace /d.
- */
-const launchReady = new Promise<void>((resolve) => {
-  if (!sessionStorage.getItem(SEEN)) sessionStorage.setItem(SEEN, 'pending');
-  const finish = (): void => {
-    if (sessionStorage.getItem(SEEN) === 'pending') sessionStorage.removeItem(SEEN);
-    resolve();
-  };
-  void App.getLaunchUrl().then((launch) => {
-    const url = launch?.url;
-    if (url && sessionStorage.getItem(SEEN) !== url && routeDeepLink(url)) {
-      sessionStorage.setItem(SEEN, url);
-      if (follow(url)) (globalThis as { __coasysOpeningLink?: boolean }).__coasysOpeningLink = true;
-    }
-    finish();
-  }, finish);
+/** The start page waits for this before it sends a person to `/me`: see `openLinks.ts`. */
+(globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = openLinks({
+  launchLink: async () => (await App.getLaunchUrl())?.url,
+  onLink: (listener) => void App.addListener('appUrlOpen', ({ url }) => listener(url)),
+  takes: (url) => routeDeepLink(url) !== undefined,
+  follow,
+  storage: sessionStorage,
 });
-(globalThis as { __coasysLaunchReady?: Promise<void> }).__coasysLaunchReady = launchReady;
-
-void App.addListener('appUrlOpen', (event) => follow(event.url));

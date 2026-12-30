@@ -18,7 +18,7 @@ import {
   why,
 } from '../look/parts';
 import { RecordClosed, type RecordHost, shownName } from '../record';
-import { noId, type Problem, problemOf, type ServerName, storeSilent, WRONG_TOGETHER } from '../restoreProblem';
+import { NO_ID, type Problem, problemOf, storeSilent, WRONG_TOGETHER } from '../restoreProblem';
 import { ChangeRefused, type KnownDevice, NotKept, Words, type WordsDeps } from '../rotation';
 import { TimeLimit, TimeUp } from '../timeLimit';
 import { ready } from '../wasm';
@@ -32,8 +32,6 @@ export interface RestoreDeps extends WordsDeps {
   stage: Stage;
   wants?: RestoreFor;
   goOn?: GoOn;
-  /** Which server this build looks on; the development one by default. */
-  server?: ServerName;
 }
 
 /** Reading and sealing the list again is a few calls to the store. */
@@ -158,7 +156,7 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
     try {
       words = await Words.open(deps, entropy);
       if (words) await decide(words);
-      else why = noId(deps.server ?? 'development');
+      else why = NO_ID;
     } catch (failure) {
       why = failure instanceof TimeUp ? { text: failure.message } : problemOf(failure);
     } finally {

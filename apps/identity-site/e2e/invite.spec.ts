@@ -26,7 +26,33 @@ test('a phone with no ID is sent to create one, and the fragment is gone from th
   expect(await page.locator('body').textContent()).not.toContain('s3cret-test-value');
   await expect(page.getByRole('link', { name: 'Create my ID' })).toHaveAttribute('href', '/create');
   await expect(page.getByRole('link', { name: 'Restore my ID' })).toHaveAttribute('href', '/restore');
+  // Another app can take the app's scheme: nothing on the page leads the secret there.
+  const hrefs = await page.locator('a').evaluateAll((all) => all.map((a) => a.getAttribute('href') ?? ''));
+  expect(hrefs.filter((href) => href.startsWith('org.coasys.id.e2e:') || href.includes('s3cret'))).toEqual([]);
+  await expect(page.getByText('This invite is private.')).toBeVisible();
   await shot(page, '40-invite-create-first');
+  await page.getByRole('button', { name: 'Show QR code' }).click();
+  await expect(page.locator('img.qr')).toBeVisible();
+  await shot(page, '40a-invite-private-code');
+  await phone.close();
+});
+
+test('an invite with no secret opens in the app, with the host and nothing else', async ({ browser }) => {
+  const phone = await newPhone(browser);
+  const page = await phone.newPage();
+  await page.goto(`${SITE}/invite#host=garden.example&note=s3cret`);
+  await expect(page.getByRole('link', { name: 'Open the Coasys ID app' })).toHaveAttribute(
+    'href',
+    'org.coasys.id.e2e://invite#host=https%3A%2F%2Fgarden.example',
+  );
+  await phone.close();
+});
+
+test('the scan page hands no text to the app that is no browser’s code', async ({ browser }) => {
+  const phone = await newPhone(browser);
+  const page = await phone.newPage();
+  await page.goto(`${SITE}/d#coasys:offer:1:s3cret`);
+  await expect(page.getByRole('link', { name: 'Open the Coasys ID app' })).toHaveAttribute('href', 'org.coasys.id.e2e://');
   await phone.close();
 });
 

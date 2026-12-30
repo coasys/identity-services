@@ -53,6 +53,8 @@ export interface MePageDeps {
   onRemoved: () => void;
   /** Opens on the removal. */
   removing?: boolean;
+  /** Opens on "Add a host". */
+  adding?: boolean;
   /** What to do when the person keeps the ID; by default this page shows it. */
   onKeep?: () => void;
   /** Hands a file to the browser's downloads. */
@@ -95,7 +97,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
   /** Takes the ID out of this browser. */
   const remove = (): void => void runRemove({ ...deps, onKeep: deps.onKeep ?? (() => void look()) });
 
-  /** The store does not know this ID: the one way on is to remove it here. */
+  /** The store does not know this ID: remove it here, with no question to the store. */
   const removeUnknown = (): void =>
     void runRemove({ ...deps, unknown: true, onKeep: deps.onKeep ?? (() => void look()) });
 
@@ -113,7 +115,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       );
     } catch (failure) {
       if (failure instanceof LockedOut) return lockedOut();
-      if (failure instanceof UnknownId) return showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
+      if (failure instanceof UnknownId) return showUnknownId(stage, removeUnknown, () => look());
       stage.show(
         'Your Coasys ID',
         problem(reasonOf(failure)),
@@ -538,8 +540,9 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     const scid = await heldId(deps);
     if (!scid || (await storeKnows(store, scid))) remove();
     // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
-    else showUnknownId(stage, button('Remove it', removeUnknown, 'main'));
-  } else await look();
+    else showUnknownId(stage, removeUnknown, () => look());
+  } else if (deps.adding && (await vault.load())) addHost();
+  else await look();
 }
 
 /** The key in this browser is an older one: the identity's key was changed somewhere else. */

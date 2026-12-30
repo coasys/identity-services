@@ -102,7 +102,7 @@ The manifest has four intent filters, all `android:autoVerify="true"`, scheme `h
 
 `pathPrefix="/d"` is not used. It would also match `/downloads`. `/o` is not claimed. `/o` replaces the location with `coasys://link`.
 
-`routeDeepLink` (pure, unit-tested) returns `/d` or `/invite` plus the fragment, or nothing. `App.getLaunchUrl` applies that once per WebView session (`sessionStorage` key `coasys-app-launch`). `appUrlOpen` routes every later open. The start page waits for that lookup. It skips its own redirect to `/me` only on the document that is opening the link. A later load of `/` in the same session runs the start page. The stored URL stays so the same link is not followed twice.
+`routeDeepLink` (pure, unit-tested) returns `/d` or `/invite` plus the fragment, or nothing. A link comes in one of two ways, or in both: as an event (`appUrlOpen`), or as the launch link (`App.getLaunchUrl`), which the system names again on every page. `openLinks.ts` takes both. An event takes the page in the turn it comes, before any wait. A launch link is followed once per WebView session: `sessionStorage` key `coasys-app-launch` holds a SHA-256 of each followed link, never a link, because an invite's secret is in its fragment. The start page waits for the launch link, looks for the ID, and looks again whether a link came (`whoseStart` in `homeLaunch.ts`), so `/me` never replaces the page of a link.
 
 When the app is not installed, the `https` URL opens in the browser. App Links do that with no extra page.
 
@@ -119,7 +119,20 @@ Development build only, from `config/development.json` `identityApp`:
 
 The fingerprint is public. It is the debug key below. The Coasys app ids `org.coasys.app.dev` and `org.coasys.app.dev.debug` still have no fingerprint, so the build warns and omits those statements. Staging and production do not serve this file.
 
-`/.well-known/apple-app-site-association` is not served. `nativeApp.appleTeamId` is null. Do not invent a Team ID. When the owner supplies one, Lal's Universal Links need a second detail: app id `<TeamID>.<bundle id>`, component `/d` (and `/d/` if the path form needs it), content type `application/json`, no redirect. The generator today writes only the Coasys app and the path `/email/done`.
+The development build serves `/.well-known/apple-app-site-association` for `8R47Z975KF.org.coasys.id.dev` with `/d`, `/d/`, `/invite` and `/invite/`. The Team ID is `identityApp.appleTeamId` in `config/development.json`, read by its owner from the record of an uploaded build. The Coasys app (`nativeApp`) has none yet, so `/email/done` is not in the file. Never invent one. Staging and production serve no such file.
+
+What a human does for Universal Links:
+
+1. In the Apple developer account, turn on Associated Domains for the App ID. The entitlement `applinks:dev.coasys.id` is in the project already.
+2. Deploy the site to dev. No other step on the server: the header rules carry the type and there is no redirect. Check it: `curl -i https://dev.coasys.id/.well-known/apple-app-site-association` answers 200 and `application/json`.
+3. Install the app again. Apple's servers keep the old answer for up to a day; a development build can skip them with `applinks:dev.coasys.id?mode=developer` and the developer switch of the phone.
+4. Tap a link to `https://dev.coasys.id/invite#host=…` in Mail or Notes. A tap in Safari on a page of dev.coasys.id stays in Safari: that way is the scheme below.
+
+### The app's own scheme
+
+A page in the phone's browser opens the app with `org.coasys.id.dev://d?here=1#…` or `org.coasys.id.dev://invite?here=1#…` (`apps/identity-site/README.md`, "The app and the browser on one phone"). `org.coasys.id.dev://` alone brings the app to the front as it was. The scheme is the app id (`appId`), so the release build gets its own. It is in `Info.plist` (`CFBundleURLTypes`), `strings.xml` (`custom_url_scheme`) and the site's `appScheme`; a test holds the four together.
+
+Another app can register the same scheme, and any web page can open this app with it. So `routeDeepLink` takes only the two pages, and each asks the person before it does anything. The secret of an operator's invite never goes this way: the site makes no such link and the app takes none.
 
 ## iOS development build
 

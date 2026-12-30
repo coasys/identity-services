@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Capacitor html5mode answers every path with no file extension with the root index.html.
  * This site is many pages. /d is the file d/index.html. The address stays /d, so
- * window.location.href still carries the fragment (approvePage.ts reads that).
+ * window.location.href still carries the fragment (approvePage.ts reads the fragment).
  */
 public class DirectoryIndexClient extends BridgeWebViewClient {
 

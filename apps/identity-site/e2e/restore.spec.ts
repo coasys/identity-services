@@ -74,8 +74,8 @@ test('a phrase typed four letters a word, with a short word taken by space', asy
   const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, document.cookie]));
   expect(kept).not.toContain(words.join(' '));
   await send(page);
-  await expect(page.getByText('No ID on the development server uses this recovery phrase.')).toBeVisible();
-  await expect(page.getByText('R-NONE-DEV')).toBeVisible();
+  await expect(page.getByText('No ID uses this recovery phrase. Check the words, or create a new ID.')).toBeVisible();
+  await expect(page.getByText('R-NONE')).toBeVisible();
   expect(await values(page)).toEqual(words);
   await shot(page, 'restore-6-no-id');
   for (const url of [...asked, ...said]) expect(url).not.toContain(words.join(' '));

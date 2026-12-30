@@ -29,6 +29,16 @@ const filesUnder = (dir: string, base = dir): string[] =>
       : [path.relative(base, path.join(dir, n))],
   );
 
+/** The e2e build with other fields, as the live suite names them. */
+function endpointsWith(over: object) {
+  process.env.COASYS_E2E_ENDPOINTS = JSON.stringify(over);
+  try {
+    return endpoints('e2e');
+  } finally {
+    delete process.env.COASYS_E2E_ENDPOINTS;
+  }
+}
+
 const staging = endpoints('staging', STORE_KEY);
 const production = endpoints('production', STORE_KEY);
 const development = endpoints('development', STORE_KEY);
@@ -369,6 +379,27 @@ describe('the files that let a phone’s app take /email/done', () => {
     expect(rules(stagingDist).some((r) => /assetlinks|apple-app/.test(r.path))).toBe(false);
   });
 
+  it('gives the identity app its two pages on iOS, by whole path, once its own Team ID is there', () => {
+    const identityApp = { ids: ['org.test.id'], androidCertificates: {}, appleTeamId: 'TESTTEAM01' };
+    const only = appLinkFiles(APP, identityApp);
+    expect(JSON.parse(only.files['/.well-known/apple-app-site-association'])).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ['TESTTEAM01.org.test.id'],
+            components: [{ '/': '/d' }, { '/': '/d/' }, { '/': '/invite' }, { '/': '/invite/' }],
+          },
+        ],
+      },
+    });
+    const both = appLinkFiles({ ...APP, appleTeamId: 'TESTTEAM00' }, identityApp);
+    const { details } = (
+      JSON.parse(both.files['/.well-known/apple-app-site-association']) as { applinks: { details: { appIDs: string[] }[] } }
+    ).applinks;
+    expect(details.map(({ appIDs }) => appIDs[0])).toEqual(['TESTTEAM00.org.test.one', 'TESTTEAM01.org.test.id']);
+    expect(() => appLinkFiles(APP, { ...identityApp, appleTeamId: 'team' })).toThrow(/identityApp/);
+  });
+
   it('serves assetlinks for the identity app in the development build', () => {
     const print = '4B:A5:1B:36:E1:14:8B:C7:38:95:17:39:98:A3:FA:91:52:A4:B2:3F:55:CB:99:B9:DA:96:57:9E:46:35:EF:6B';
     const { files, missing } = appLinkFiles(development.nativeApp, development.identityApp);
@@ -391,6 +422,19 @@ describe('the files that let a phone’s app take /email/done', () => {
     expect(built).toEqual(JSON.parse(files['/.well-known/assetlinks.json']));
     const headers = rule(developmentDist, '/.well-known/assetlinks.json');
     expect(headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(readFileSync(path.join(developmentDist, '.well-known/apple-app-site-association'), 'utf8'))).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ['8R47Z975KF.org.coasys.id.dev'],
+            components: [{ '/': '/d' }, { '/': '/d/' }, { '/': '/invite' }, { '/': '/invite/' }],
+          },
+        ],
+      },
+    });
+    expect(rule(developmentDist, '/.well-known/apple-app-site-association')['Content-Type']).toBe('application/json');
+    for (const dist of [stagingDist, productionDist])
+      expect(filesUnder(dist)).not.toContain('.well-known/apple-app-site-association');
     expect(filesUnder(stagingDist)).not.toContain('.well-known/assetlinks.json');
     expect(filesUnder(productionDist)).not.toContain('.well-known/assetlinks.json');
   });
@@ -712,6 +756,9 @@ describe('endpoints', () => {
   it('refuses an unknown environment and a missing store key', () => {
     expect(() => endpoints('prod', STORE_KEY)).toThrow(/COASYS_ENV/);
     expect(() => endpoints('staging', undefined)).toThrow(/COASYS_STORE_KEY/);
+    for (const appScheme of ['https', 'javascript', 'coasys', 'org.test.id://x', ''])
+      expect(() => endpointsWith({ appScheme }), appScheme).toThrow(/appScheme/);
+    expect(endpointsWith({ appScheme: 'org.test.id' }).appScheme).toBe('org.test.id');
     expect([development, staging, production].map((env) => env.unlistedApps)).toEqual([true, false, false]);
   });
 

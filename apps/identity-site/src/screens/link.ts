@@ -9,17 +9,17 @@ import {
   linkTo,
   node,
   paragraph,
-  type Piece,
   problem,
-  quiet,
   reasonOf,
   type Stage,
   status,
   why,
 } from '../look/parts';
 import type { MasterVault } from '../masterVault';
+import type { PhoneApp } from '../appLink';
 import type { StoreClient } from '../store';
 import { qrImage, USE_HERE } from './computer';
+import { copyButton, OPEN_APP, openApp, steps } from './openApp';
 import { DIFFERENT, REMOVE } from './resume';
 
 export interface LinkPageDeps {
@@ -33,6 +33,10 @@ export interface LinkPageDeps {
   unlink: (key: LinkedKey) => Promise<void>;
   /** Goes on with what the person came for, once this browser is linked. Absent: the page says it is done. */
   onLinked?: () => void;
+  /** The app on this very phone: a button opens it, in place of the QR code. */
+  app?: PhoneApp;
+  /** Leads back to the question before this page, where there was one. */
+  onBack?: () => void;
   /** The link flow; the default is the real one. */
   run?: (run: LinkRun) => Promise<LinkedKey>;
 }
@@ -95,6 +99,8 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
 
   const start = async (note?: string): Promise<void> => {
     const stop = new AbortController();
+    /** The ID is in the app on this phone, until the person asks for the QR code. */
+    let app = deps.app;
     const cancel = button(
       'Cancel',
       () => {
@@ -103,6 +109,52 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       },
       'txt',
     );
+    const back = button(
+      'Back',
+      () => {
+        stop.abort();
+        deps.onBack?.();
+      },
+      'txt',
+    );
+    const said = note ? [problem(note)] : [];
+    const safe = why(
+      'This browser can sign in as you. Your master key stays on your phone, and you can remove this browser there at any time.',
+    );
+    const showApp = (link: string, href: string): void => {
+      const { link: open, missing } = openApp(href);
+      const qr = (): void => {
+        app = undefined;
+        showQr(link);
+      };
+      stage.show(
+        'Use your ID from the app',
+        ...said,
+        steps(['Open the app and continue there.'], ['Come back to this browser for a code.']),
+        safe,
+        actions(open),
+        missing,
+        status('Waiting for the app…'),
+        actions(button('Show a QR code', qr, 'txt'), deps.onBack ? back : cancel),
+      );
+    };
+    const showQr = (link: string): void =>
+      stage.show(
+        'Use your ID in this browser',
+        ...(deps.onLinked ? [paragraph('No ID yet? Scan the same code.')] : []),
+        beside(
+          qrImage(link, 'QR code to scan with your phone', 'L'),
+          ...said,
+          steps(
+            ['Open ', bold('coasys.id'), ' on your phone.'],
+            ['Tap ', bold('Add a device'), '.'],
+            ['Scan this code.'],
+          ),
+          safe,
+          status('Waiting for your phone…'),
+          actions(cancel, ...(deps.onBack ? [back] : [])),
+        ),
+      );
     try {
       const key = await (deps.run ?? runLink)({
         store,
@@ -112,33 +164,19 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
         signal: stop.signal,
         onCode: (link) => {
           if (stop.signal.aborted) return;
-          const ways = node('ol');
-          ways.append(
-            line('Open ', bold('coasys.id'), ' on your phone.'),
-            line('Tap ', bold('Add a device'), '.'),
-            line('Scan this code.'),
-          );
-          stage.show(
-            'Use your ID in this browser',
-            beside(
-              qrImage(link, 'QR code to scan with your phone', 'L'),
-              ...(note ? [problem(note)] : []),
-              ways,
-              why(
-                'This browser can sign in as you. Your master key stays on your phone, and you can remove this browser there at any time.',
-              ),
-              ...(deps.onLinked ? [quiet('No ID yet? Scan the same code.')] : []),
-              status('Waiting for your phone…'),
-              actions(cancel),
-            ),
-          );
+          const href = app?.link(link, true);
+          if (href) showApp(link, href);
+          else {
+            app = undefined;
+            showQr(link);
+          }
         },
         onIdentity: (scid) =>
           new Promise((resolve) => {
             stop.signal.addEventListener('abort', () => resolve(false), { once: true });
             stage.show(
               'Is this your ID?',
-              paragraph('Check that your phone shows the same ID.'),
+              paragraph(app ? 'Check that the app showed the same ID.' : 'Check that your phone shows the same ID.'),
               identity(scid),
               actions(
                 button('Yes, it’s mine', () => resolve(true), 'main'),
@@ -151,6 +189,17 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
           }),
         onMatch: (code) => {
           if (stop.signal.aborted) return;
+          if (app) {
+            stage.show(
+              'Type this code in the app',
+              node('p', code, 'match'),
+              paragraph('Enter it only in your own Coasys ID app. Don’t read it out to anyone.'),
+              actions(linkTo(OPEN_APP, app.open, 'main'), copyButton(code)),
+              status('Waiting for the app…'),
+              actions(cancel),
+            );
+            return;
+          }
           stage.show(
             'Type this code on your phone',
             node('p', code, 'match'),
@@ -185,17 +234,18 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       ],
       ended: ['Linking stopped', 'This browser wasn’t linked.'],
     }[end];
-    stage.show(title, paragraph(text), actions(button('Show a new code', () => void start(), 'main')));
+    stage.show(
+      title,
+      paragraph(text),
+      actions(
+        button(deps.app ? 'Try again' : 'Show a new code', () => void start(), 'main'),
+        ...(deps.onBack ? [button('Back', deps.onBack, 'txt')] : []),
+      ),
+    );
   };
 
   await check();
 }
-
-const line = (...pieces: Piece[]): HTMLLIElement => {
-  const element = node('li');
-  element.append(...pieces);
-  return element;
-};
 
 /** After the person unlinked this browser. */
 export function showUnlinked(stage: Stage, again: () => void): void {
