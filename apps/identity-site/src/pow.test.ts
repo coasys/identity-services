@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { powHolds, referenceSolver } from '../tests/pow.ts';
-import { solvePow } from './pow.ts';
+import { MAX_SOLVE_BITS, solvePow } from './pow.ts';
 
 describe('solvePow', () => {
   it('finds a proof that the store’s rule takes, and nothing weaker', async () => {
@@ -32,7 +32,14 @@ describe('solvePow', () => {
     expect(progress.slice(0, -1).every((f) => f > 0 && f <= 0.95)).toBe(true);
   });
 
-  it.each([-1, 1.5, 65])('refuses %s bits', async (bits) => {
-    await expect(solvePow('QmScid', bits, { solver: referenceSolver })).rejects.toThrow('bits of work');
+  it('takes the most bits the native clients solve', async () => {
+    const solver = vi.fn(() => 'nonce');
+    await expect(solvePow('QmScid', MAX_SOLVE_BITS, { solver })).resolves.toEqual({ nonce: 'nonce', bits: 26 });
+  });
+
+  it.each([-1, 1.5, MAX_SOLVE_BITS + 1, 64])('refuses %s bits before any work', async (bits) => {
+    const solver = vi.fn(() => 'nonce');
+    await expect(solvePow('QmScid', bits, { solver })).rejects.toThrow('bits of work');
+    expect(solver).not.toHaveBeenCalled();
   });
 });

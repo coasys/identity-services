@@ -19,9 +19,9 @@ import { checkFile } from '../keyLog.ts';
 import { Stage } from '../look/parts.ts';
 import { sealMaster, sealNext, withMaster } from '../masterVault.ts';
 import type { PhoneRecord } from '../record.ts';
-import { type Pow, solvePow } from '../pow.ts';
+import { MAX_SOLVE_BITS, type Pow, solvePow } from '../pow.ts';
 import { finishChange, Words } from '../rotation.ts';
-import { StoreClient, StoreDown } from '../store.ts';
+import { StoreClient, StoreDown, StoreRefused } from '../store.ts';
 import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
@@ -111,6 +111,24 @@ describe('the create page', () => {
     // The words are the real way back: the sealed key is the one they derive.
     const derived = currentMaster(masterEntropyFromWords(words), posts[0].events) as { secret: Uint8Array };
     expect(await secretOf(w.kept.vault)).toEqual(Array.from(derived.secret));
+  });
+
+  it('sends event #0 with no proof when the store asks for more bits than the page solves', async () => {
+    const w = await start();
+    vi.spyOn(w.net.store, 'powBits').mockResolvedValue(MAX_SOLVE_BITS + 1);
+    const proofs: (Pow | undefined)[] = [];
+    vi.spyOn(w.net.store, 'appendEvents').mockImplementation(async (_scid, _events, pow) => {
+      proofs.push(pow);
+      // A store that checks email first: the page says creating an ID is not open.
+      throw new StoreRefused('the log', 400, 'vouch-required');
+    });
+    await w.page.sees('Write these');
+    const words = w.shown();
+    await w.page.press('I wrote them down');
+    await w.tap(words);
+    await w.page.sees('Creating an ID isn’t open right now. Try again later.');
+    expect(w.solved).not.toHaveBeenCalled();
+    expect(proofs).toEqual([undefined]);
   });
 
   it('does not go on when a tapped word is wrong, and shows the words again on request', async () => {

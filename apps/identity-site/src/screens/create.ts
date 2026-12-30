@@ -20,7 +20,7 @@ import {
 import { paintStrand } from '../look/strand';
 import { type MasterVault, sealMaster } from '../masterVault';
 import { PaperCheck } from '../paper';
-import { type Pow, solvePow } from '../pow';
+import { MAX_SOLVE_BITS, type Pow, solvePow } from '../pow';
 import type { PhoneRecord } from '../record';
 import { type StoreClient, StoreRefused } from '../store';
 import { ready } from '../wasm';
@@ -168,23 +168,29 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     );
   };
 
-  /** The proof for this log and the bits it was found for: kept for Try again after a lost network. */
-  let proof: Pow | undefined;
+  /**
+   * The proof for this log and the bits it was found for: kept for Try again after a lost network. `null`: the
+   * store asks for more than the page solves, so event #0 goes without one.
+   */
+  let proof: Pow | null | undefined;
   const publish = async (): Promise<void> => {
     // Another tab may have got one meanwhile: a second ID could not be kept here.
     if (await already()) return wipe();
     try {
-      if (!proof) {
+      if (proof === undefined) {
         const bar = node('progress');
         bar.max = 100;
         bar.value = 0;
         bar.setAttribute('aria-label', 'Progress');
         stage.show('Setting up your ID', status('This takes a moment. Keep this page open.'), bar);
         const bits = await store.powBits();
-        proof = await solve(log.scid, bits, (fraction) => (bar.value = Math.round(fraction * 100)));
+        proof =
+          bits > MAX_SOLVE_BITS
+            ? null
+            : await solve(log.scid, bits, (fraction) => (bar.value = Math.round(fraction * 100)));
       }
       stage.wait('Creating your ID');
-      await store.appendEvents(log.scid, log.events, proof);
+      await store.appendEvents(log.scid, log.events, proof ?? undefined);
     } catch (failure) {
       let reason = reasonOf(failure);
       if (failure instanceof StoreRefused) {

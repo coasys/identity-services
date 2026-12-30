@@ -16,6 +16,12 @@ export type RangeSolver = (scid: string, bits: number, start: number, tries: num
 /** The solver of `@coasys/identity-wasm`: the one place that names the export. */
 export const wasmSolver: RangeSolver = (scid, bits, start, tries) => powSolveRange(scid, bits, start, tries);
 
+/**
+ * The most bits the page solves, as the native clients (`MAX_SOLVE_BITS` in `ad4m-identity-core`). Above it the
+ * page sends no proof, and the store chooses: an email check, or a refusal.
+ */
+export const MAX_SOLVE_BITS = 26;
+
 /** The nonces one round tries before the page gets the thread back. */
 export const ROUND_TRIES = 50_000;
 
@@ -36,7 +42,9 @@ export interface SolveOptions {
  */
 export async function solvePow(scid: string, bits: number, options: SolveOptions = {}): Promise<Pow> {
   const { roundTries = ROUND_TRIES, onProgress } = options;
-  if (!Number.isInteger(bits) || bits < 0 || bits > 64) throw new Error(`the store asked for ${bits} bits of work`);
+  if (!Number.isInteger(bits) || bits < 0 || bits > MAX_SOLVE_BITS) {
+    throw new Error(`the store asked for ${bits} bits of work`);
+  }
   let solver = options.solver;
   if (!solver) {
     await ready();
