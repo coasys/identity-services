@@ -102,8 +102,7 @@ crons = ["17 * * * *"]
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "identity-services-staging"
-# OPERATOR: replace with the id from `wrangler d1 create identity-services-staging`
-database_id = "REPLACE_WITH_STAGING_DB_ID"
+database_id = "1ffbc481-88f6-4621-89c3-a078957d9e70"
 migrations_dir = "migrations"
 
 # ── Production (the production universe: coasys.id) ──────────────────
