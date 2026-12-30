@@ -40,7 +40,7 @@ export async function storeKnows(store: StoreClient, scid: string): Promise<bool
 }
 
 /** Where a person writes when the live server lost an ID. */
-export const CONTACT = 'hello@coasys.org';
+export const CONTACT = 'contact@coasys.org';
 
 /**
  * The screen for an ID that this browser holds and the store of `server` does not know. On a test server a clean-up is
