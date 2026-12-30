@@ -2,7 +2,7 @@ import { checkClaim, openNodeOffer, signAdd, signStoreRequest } from '@coasys/id
 
 import { type MasterKey, type MasterVault, withMaster } from './masterVault';
 import { type Executor, JOIN_REFUSED, refusalCode, refusalOf } from './session';
-import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer } from './store';
+import { appendBody, appendPath, offerPath, offersPath, type StoreClient, type StoreOffer, UNKNOWN_ID_TEXT } from './store';
 import { ready } from './wasm';
 
 /**
@@ -94,7 +94,7 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   if (refused) throw new HostJoinError(refused);
 
   const events = await store.events(scid);
-  if (!events) throw new HostJoinError('Coasys can’t find this ID.');
+  if (!events) throw new HostJoinError(UNKNOWN_ID_TEXT);
   const { signedOffer, offerString } = await withMaster(vault, (master: MasterKey) =>
     ops.openNodeOffer(master, events, store.base, seconds()),
   );
