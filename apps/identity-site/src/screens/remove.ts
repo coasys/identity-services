@@ -7,6 +7,7 @@ import {
   caution,
   choices,
   linkTo,
+  node,
   paragraph,
   problem,
   quiet,
@@ -38,21 +39,36 @@ export async function storeKnows(store: StoreClient, scid: string): Promise<bool
   return Boolean(await within(LIST_WAIT_MS, store.events(scid)).catch(() => []));
 }
 
+/** Where a person writes when the live server lost an ID. */
+export const CONTACT = 'hello@coasys.org';
+
 /**
- * The screen for an ID that this browser holds and the store of `server` does not know. `main` is the way out: it
- * removes the ID from this browser, which then leads on to making a new one. A test server that was cleaned is the
- * usual cause, which the restore screen names the same way.
+ * The screen for an ID that this browser holds and the store of `server` does not know. On a test server a clean-up is
+ * the usual cause, which the restore screen names the same way, so the way out is to remove it here and make a new one.
+ * On the live server a missing ID is a fault, and this device may hold the only copy of the master key: the screen leads
+ * with `retry` and a contact, and `remove` waits behind a warning step.
  */
-export function showUnknownId(stage: Stage, server: ServerName, main: HTMLElement): void {
+export function showUnknownId(stage: Stage, server: ServerName, remove: () => unknown, retry: () => unknown): void {
+  if (server !== 'live')
+    return stage.show(
+      unknownTitle(server),
+      paragraph('It’s still on this device. It may have been removed when the test server was cleaned.'),
+      paragraph('Remove it here and make a new one.'),
+      actions(button('Remove it', remove, 'main')),
+    );
+  const mail = node('a', CONTACT);
+  mail.href = `mailto:${CONTACT}`;
+  const warn = (): void =>
+    stage.show(
+      'Remove this ID from this device?',
+      caution('This device may have the only copy of your master key. If the live server gets your ID back, you need your recovery phrase to use it.'),
+      actions(button('Remove it', remove, 'danger'), button('Keep it', retry)),
+    );
   stage.show(
     unknownTitle(server),
-    paragraph(
-      server === 'live'
-        ? 'It’s still on this device, but the live server doesn’t have it.'
-        : 'It’s still on this device. It may have been removed when the test server was cleaned.',
-    ),
-    paragraph('Remove it here and make a new one.'),
-    actions(main),
+    paragraph('It’s still on this device, but the live server doesn’t have it.'),
+    paragraph('Try again in a few minutes. If it’s still missing, email ', mail, '.'),
+    actions(button('Try again', retry, 'main'), button('Remove it', warn, 'txt away')),
   );
 }
 

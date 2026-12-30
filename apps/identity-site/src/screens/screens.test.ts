@@ -26,7 +26,7 @@ import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
 import { runMePage } from './me.ts';
-import { unknownTitle } from './remove.ts';
+import { CONTACT, unknownTitle } from './remove.ts';
 import { type RestoreDeps, runRestore, wordsOf } from './restore.ts';
 import { resumeChange } from './resume.ts';
 
@@ -401,6 +401,30 @@ describe('the me page for an ID that the store does not know', () => {
     await page.sees('This ID isn’t on the live server');
     expect(root.textContent).toContain('It’s still on this device, but the live server doesn’t have it.');
     expect(root.textContent).not.toContain('test server');
+    // A missing ID on live is a fault: trying again and the contact come first.
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Try again', 'Remove it']);
+    expect(root.querySelector('a')?.getAttribute('href')).toBe(`mailto:${CONTACT}`);
+  });
+
+  it('on the live server, tries again, and removes only after a warning step', async () => {
+    const { net, phone, root, page } = await unknownPhone();
+    await runMePage({ ...mePage(net, phone, new Stage(root)), server: 'live' });
+    await page.sees('This ID isn’t on the live server');
+    const asked = net.calls.length;
+    await page.press('Try again');
+    await vi.waitFor(() => expect(net.calls.length).toBeGreaterThan(asked));
+    await page.sees('This ID isn’t on the live server');
+    await page.press('Remove it');
+    await page.sees('Remove this ID from this device?');
+    expect(root.textContent).toContain('This device may have the only copy of your master key.');
+    expect(await withMaster(phone.vault, async () => true)).toBe(true);
+    await page.press('Keep it');
+    await page.sees('This ID isn’t on the live server');
+    expect(await withMaster(phone.vault, async () => true)).toBe(true);
+    await page.press('Remove it');
+    await page.press('Remove it');
+    await page.sees('Removed from this phone');
+    expect(await withMaster(phone.vault, async () => true).catch(() => false)).toBe(false);
   });
 
   it('erases nothing when /me#remove is only opened: the erase waits for the press', async () => {
