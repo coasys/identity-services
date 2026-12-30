@@ -12,7 +12,7 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
 import { buildSite, createIdentity, newPhone, shot } from './pages.ts';
 import { startHost, startStore } from './programs.ts';
-import { listen, PORTS, SITE, siteWithVouch, startCaptcha } from './servers.ts';
+import { listen, PORTS, SITE, siteListener } from './servers.ts';
 
 const { AD4M_IDENTITY_STORE, AD4M_EXECUTOR } = process.env;
 
@@ -39,7 +39,7 @@ test.beforeAll(async ({ browser }) => {
   store = await startStore(AD4M_IDENTITY_STORE!, 4402, SITE);
   const dist = path.join(dir, 'dist');
   buildSite(dist, store);
-  servers = [await startCaptcha(), await listen(PORTS.site, siteWithVouch(dist))];
+  servers = [await listen(PORTS.site, siteListener(dist))];
   phone = await newPhone(browser);
   phone.on('console', (message) => said.push(message.text()));
   phone.on('request', (request) => asked.push(request.url(), request.postData() ?? ''));

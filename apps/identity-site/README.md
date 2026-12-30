@@ -3,7 +3,7 @@
 The static site behind the Coasys identity domain. It serves these routes:
 
 - `/connect`: the Connect page. An app opens it as a top-level popup (`window.opener`); the person agrees, the master key signs a web login, and the page answers the app with a one-time code. It is never framed. While it asks a new host how it takes people (`host.info`, up to 8 seconds) it shows "Checking the host…".
-- `/create`: makes a new identity: checks the email, shows the 12 words once, checks the person's paper, publishes the key log and seals the master key in this browser. **Phone only** (below).
+- `/create`: makes a new identity, with no email check and no captcha: shows the 12 words once, checks the person's paper, publishes the key log and seals the master key in this browser. **Phone only** (below).
 - `/email`: the email check for the Coasys app on this device, which cannot show the captcha. It holds no key and opens no vault.
 - `/email/done`: the address that a phone hands to the Coasys app with the answer of `/email`. The page itself shows only when no app took it.
 - `/restore`: puts an existing identity's master key in this browser with its recovery phrase. A lost phone is locked out on the way. `#change` changes the key on a phone that is still there; `#list` only opens the list of devices. **Phone only.** The phrase goes into twelve numbered fields with words of the BIP-39 list to tap (`src/wordFields.ts`; the list is asked from the core, `src/wordList.ts`). Four letters take a word; what is typed on right after them is dropped, until a space, the key for next, a tap on a field or a pause of 0.8 s. A try that does not work says why, with a short code that holds nothing secret (`src/restoreProblem.ts`); the words stay in the fields until the person leaves, the time limit ends or the restore is done.
@@ -138,22 +138,21 @@ The key log says which keys an identity has, but not what they are called or whe
 
 ## A new identity (`/create`, `src/screens/create.ts`)
 
-The email check (`POST {identityServices}/api/vouch/email/start` and `/verify`, which answer a token), then the words, then the check of the person's paper, then the key log is published with the token (`vouch`, with event #0), then the master key is sealed.
+There is no email check and no captcha: the email check moved to the Unyt signup. First the words, then the check of the person's paper, then a proof of work, then the key log is published with the proof (`pow`, with event #0), then the master key is sealed. The store has no other brake on new logs.
 
-- The email step says three things, each true of the identity services: one address has one ID; the address is no login and brings nothing back; only a keyed hash of it is stored (`email_hmac`). Change the text when one of them changes.
-- The email comes first so that a used address shows up before anybody writes 12 words. The token is for one DID, so the key is made when the page opens; nobody sees its words and nothing is published before the check is done.
+- The proof (`src/pow.ts`): the page reads the store's work size (`GET {store}/v1/pow`, `StoreClient.powBits`), finds a 16-byte nonce whose hash `sha256("coasys:pow" ‖ scid ‖ nonce)` has that many leading zero bits (`powSolveRange` of `@coasys/identity-wasm`), and sends `{nonce, bits}` as `pow` with event #0. It works in rounds of 50 000 tries with a pause between them, so the page stays alive, and shows a bar on "Setting up your ID". The key is made when the page opens, so the proof is for this one log. A proof is kept for Try again after a lost network, and made again when the store answers `pow` or `pow-required`.
+- A store that still wants an email check answers `vouch-required`. The page then says so and offers Try again; it does not start the email step. A native app opens `/email` for such a store.
 - The paper is checked by tapping (`src/paper.ts`): three places, each with the right word among six of the BIP-39 list, the others not in the phrase. Random taps pass once in 216 tries. A wrong tap asks for other places. A place that comes back offers the same six, so that two rounds do not give the word away.
-- A token that ran out while the person was writing (`403 vouch`) asks for the email once more. The words stay the same and are not shown again.
 - A failed publish leaves nothing sealed, and the page offers to try again. The private record comes last and may fail: the identity stands without it.
 
 ### The captcha before a code mail (`src/captcha.ts`)
 
-The identity services send no code without a solved captcha. The widget is a page of theirs on an origin of its own (`captchaPage` in `config/<env>.json`), which the email step frames, so that the provider's script never runs where a key is kept. The contract is in the captcha document of coasys/identity-services.
+The identity services send no code without a solved captcha. `/create` has no email step and no captcha; only `/email` has. The widget is a page of theirs on an origin of its own (`captchaPage` in `config/<env>.json`), which the email step frames, so that the provider's script never runs where a key is kept. The contract is in the captcha document of coasys/identity-services.
 
 - The frame gets a hash of the DID and a new nonce, never the DID, the nonce or the address. Its answer counts only from that origin, that frame and for that hash.
 - A token is good for one mail. Every way to a new code ("I didn’t get a code") therefore leads back to the email step, which makes a new frame.
 - If the frame does not load in 10 s, the page says so and lets the person send all the same. The services decide: they refuse it where they want a captcha (`captcha-required`). So this site also works with services that have none yet.
-- `frame-src` names the captcha's origin on `/email`, `/create`, `/connect` and `/d`, the pages with the email step. No other page frames anything.
+- `frame-src` names the captcha's origin on `/email`, the only page with the email step. No other page frames anything.
 - `e2e/captcha.spec.ts` runs it against a stand-in for the widget page (`e2e/servers.ts`), not against the provider.
 
 ## The email check for a native app (`/email`, `src/emailPage.ts`)
@@ -169,7 +168,7 @@ The services send a code only after a captcha, and a native app has no page of t
 - **What lets a phone's app take the address** (`appLinks.ts`): the site serves `assetlinks.json` for Android and `apple-app-site-association` for iOS under `/.well-known/`, as JSON and with no redirect, for the app ids of this environment only. They need the SHA-256 fingerprints of the Android certificates (`nativeApp.androidCertificates`, by app id) and the Apple Team ID (`nativeApp.appleTeamId`). While one is not in the config, its file is not served, and the build prints what is missing.
 - **iOS opens no app for a link from the same domain** in Safari. So the iPhone app must open `/email` in an `ASWebAuthenticationSession` with an `https` callback. On Android, the app must claim `/email/done` and not `/email`, or Chrome stays in the browser.
 - **Nothing starts by itself.** The first screen says when to go on. Before that click the captcha's frame is not loaded and no request is made.
-- `/create` and this page share the step itself (`src/screens/email.ts`).
+- The step itself is `src/screens/email.ts`; `/create` no longer uses it.
 
 ## With the 12 words (`/restore`, `src/screens/restore.ts`, `src/rotation.ts`)
 

@@ -1,5 +1,4 @@
 import { indexedDbBrowserKeyVault } from './browserKey';
-import { Captcha } from './captcha';
 import { eraseIdentity, onRemoved, tellRemoved } from './erase';
 import { holds } from './holder';
 import { browserName } from './link';
@@ -12,7 +11,6 @@ import { type GoOn, runCreate } from './screens/create';
 import { runLinkPage } from './screens/link';
 import { type RestoreFor, runRestore } from './screens/restore';
 import { StoreClient } from './store';
-import { VouchClient } from './vouch';
 
 declare const __ENDPOINTS__: {
   store: string;
@@ -58,8 +56,6 @@ export const createOn = (stage: Stage, goOn?: GoOn, onRestore?: () => void): Pro
     linked: indexedDbBrowserKeyVault,
     store,
     record,
-    vouch: new VouchClient(`${__ENDPOINTS__.identityServices}/api/vouch`),
-    captcha: (did) => new Captcha(__ENDPOINTS__.captchaPage, did),
     goOn,
     onRestore,
   });

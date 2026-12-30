@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { Ad4mClient } from '@coasys/ad4m';
-import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { type Browser, type BrowserContext, expect, type Page, type Request, test } from '@playwright/test';
 
 import { APP_ORIGIN, SITE } from './servers.ts';
 
@@ -133,23 +133,17 @@ export async function shot(page: Page, name: string): Promise<void> {
 }
 
 /**
- * Goes through the create flow of `page`, from the email to the last screen, and answers the 12 words. These
- * stores ask for no email check and refuse a token they cannot redeem, so the token stays here.
+ * Goes through the create flow of `page`, from the words to the last screen, and answers the 12 words. The
+ * stores of these runs ask for 8 bits of work, so the proof is real.
  */
 export async function createIdentity(page: Page, see: (name: string) => Promise<void> = async () => undefined) {
-  await page.route('**/v1/logs/*/events', (route) => {
-    const { events } = route.request().postDataJSON() as { events: unknown[] };
-    return route.continue({ postData: JSON.stringify({ events }) });
-  });
-  await expect(page.getByRole('heading', { name: 'What’s your email?' })).toBeVisible();
-  await see('email');
-  await page.getByLabel('Email address').fill('you@example.org');
-  await expect(page.getByText('Check complete.')).toBeVisible();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Enter the code' })).toBeVisible();
-  await see('code');
-  await page.getByLabel('Code').fill('123456');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  // Event #0 goes with a proof of work and no token: the store of the run asks for 8 bits and no email check. A
+  // page that links itself sends its sign-in key as a later append, with neither.
+  const sent: { events: { seq: number }[]; vouch?: unknown; pow?: { nonce: string; bits: number } }[] = [];
+  const watch = (request: Request) => {
+    if (request.method() === 'POST' && request.url().includes('/v1/logs/')) sent.push(request.postDataJSON());
+  };
+  page.on('request', watch);
   await expect(page.locator('ol.words li')).toHaveCount(12);
   await see('words');
   const words = await page.locator('ol.words li').allTextContents();
@@ -163,7 +157,13 @@ export async function createIdentity(page: Page, see: (name: string) => Promise<
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('heading', { name: 'Your ID is ready' })).toBeVisible({ timeout: 20_000 });
   await see('ready');
-  await page.unroute('**/v1/logs/*/events');
+  page.off('request', watch);
+  const [first, ...later] = sent;
+  expect(first.events[0].seq).toBe(0);
+  expect(first.vouch).toBeUndefined();
+  expect(first.pow).toEqual({ nonce: expect.any(String), bits: 8 });
+  for (const append of later) expect([append.events[0].seq, append.vouch, append.pow]).toEqual([expect.any(Number), undefined, undefined]);
+  expect(later.every((append) => append.events[0].seq > 0)).toBe(true);
   return words;
 }
 

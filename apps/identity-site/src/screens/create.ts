@@ -1,7 +1,6 @@
 import { createLog, masterWords, newMaster, recoveryKey } from '@coasys/identity-wasm';
 
 import type { BrowserKeyVault } from '../browserKey';
-import type { CaptchaBox } from '../captcha';
 import { heldId } from '../erase';
 import { LIST_WAIT_MS, within } from '../hosts';
 import {
@@ -15,16 +14,16 @@ import {
   quiet,
   reasonOf,
   type Stage,
+  status,
   step,
 } from '../look/parts';
 import { paintStrand } from '../look/strand';
 import { type MasterVault, sealMaster } from '../masterVault';
 import { PaperCheck } from '../paper';
+import { type Pow, solvePow } from '../pow';
 import type { PhoneRecord } from '../record';
 import { type StoreClient, StoreRefused } from '../store';
-import type { VouchClient } from '../vouch';
 import { ready } from '../wasm';
-import { emailStep } from './email';
 import { storeKnows } from './remove';
 import { DIFFERENT, REMOVE } from './resume';
 
@@ -41,9 +40,8 @@ export interface CreateDeps {
   /** A browser that is linked already has an identity too. */
   linked: Pick<BrowserKeyVault, 'load'>;
   store: StoreClient;
-  vouch: Pick<VouchClient, 'start' | 'verify'>;
-  /** The check before each code mail, for one DID. */
-  captcha: (did: string) => CaptchaBox;
+  /** Finds the proof that a new log needs, for the store's `bits`; `onProgress` gets 0 to 1. Default: `solvePow`. */
+  solve?: (scid: string, bits: number, onProgress: (fraction: number) => void) => Promise<Pow>;
   /** The person's list of devices, which starts with this browser. */
   record: Pick<PhoneRecord, 'begin'>;
   /** Which places of the paper are asked for, out of these (0 is the first); random by default. */
@@ -54,14 +52,14 @@ export interface CreateDeps {
 }
 
 /**
- * The create page. The email check comes first, so that a used address shows up before anybody writes 12
- * words. The words are shown once and checked, and only then does event #0 go to the store with the check's
- * token. The derived master key is sealed in this browser after that. The list of devices comes last, because
- * it can wait. The 16 bytes behind the words are zeroed as soon as the person's paper is checked; the page
- * keeps nothing but the derived key until it is sealed.
+ * The create page. The words are shown once and checked. Then the page finds the proof of work that the store
+ * wants for a new log, and sends event #0 with it. The derived master key is sealed in this browser after that.
+ * The list of devices comes last, because it can wait. The 16 bytes behind the words are zeroed as soon as the
+ * person's paper is checked; the page keeps nothing but the derived key until it is sealed.
  */
 export async function runCreate(deps: CreateDeps): Promise<void> {
-  const { stage, vault, store, vouch, record, captcha } = deps;
+  const { stage, vault, store, record } = deps;
+  const solve = deps.solve ?? ((scid, bits, onProgress) => solvePow(scid, bits, { onProgress }));
   await ready();
 
   /** One browser holds one identity: the way is to it, or to its removal. */
@@ -78,8 +76,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
   };
   if (await already()) return;
 
-  // Made now, because the email check is for this one ID. Nobody sees the words, and nothing is published,
-  // before the check is done.
+  // Made now. Nobody sees the words, and nothing is published, before the paper is checked.
   const made = newMaster() as { entropy: Uint8Array };
   const words = masterWords(made.entropy);
   // Public: with it the words can open the list later.
@@ -90,8 +87,6 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     events: unknown[];
     master: { index: number; secret: Uint8Array };
   };
-  /** The person's paper is right: from here on the words are gone from the page. */
-  let written = false;
   /** The person left, or got another ID: nothing of this one is kept, and nothing of it may be sealed. */
   let over = false;
   const wipe = (): void => {
@@ -116,33 +111,22 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
       kind,
     );
 
-  const showEmail = emailStep({
-    stage,
-    vouch,
-    captcha,
-    did: log.did,
-    progress: () => step(1, 3, 'email'),
-    exits: { address: () => (written ? [] : [toRestore('I already have an ID', 'txt')]) },
-    used: (another) => [toRestore('I already have an ID', 'main'), button('Use another address', another)],
-    onToken: (token) => (written ? publish(token) : showWords(token)),
-  });
-
-  const showWords = (token: string): void => {
+  const showWords = (): void => {
     const list = node('ol', '', 'words');
     list.append(...words.map((word) => node('li', word)));
     stage.show(
       'Write down your recovery phrase',
-      step(2, 3, 'your recovery phrase'),
+      step(1, 2, 'your recovery phrase'),
       paragraph('Write these words on paper, in order. You need them to restore your ID if you lose this phone. They’re shown only once.'),
       list,
       quiet('Keep them secret. Don’t take a screenshot or send them to anyone.'),
-      actions(button('I wrote them down', () => showCheck(token), 'main')),
+      actions(button('I wrote them down', showCheck, 'main'), toRestore('I already have an ID', 'txt')),
     );
   };
 
   const paper = new PaperCheck(words, deps.pickPlaces);
   /** Three places of the paper: only it says which of the offered words stands there. */
-  const showCheck = (token: string, error?: string): void => {
+  const showCheck = (error?: string): void => {
     const picked = new Map<number, string>();
     const groups = paper.ask().map(({ place, offered }) => {
       const group = node('div', '', 'pick');
@@ -164,42 +148,53 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     });
     const check = async (): Promise<void> => {
       if (!paper.right(picked)) {
-        return showCheck(token, 'Some words don’t match. Check your paper and try again.');
+        return showCheck('Some words don’t match. Check your paper and try again.');
       }
-      written = true;
+      // The paper is right: from here on the words are gone from the page.
       made.entropy.fill(0);
       words.fill('');
-      await publish(token);
+      await publish();
     };
     stage.show(
       'Confirm your recovery phrase',
-      step(2, 3, 'your recovery phrase'),
+      step(1, 2, 'your recovery phrase'),
       paragraph('Choose the right word for each number.'),
       ...(error ? [problem(error)] : []),
       ...groups,
       actions(
         button('Done', check, 'main'),
-        button('Show the phrase again', () => showWords(token), 'txt'),
+        button('Show the phrase again', showWords, 'txt'),
       ),
     );
   };
 
-  const publish = async (token: string): Promise<void> => {
+  /** The proof for this log and the bits it was found for: kept for Try again after a lost network. */
+  let proof: Pow | undefined;
+  const publish = async (): Promise<void> => {
     // Another tab may have got one meanwhile: a second ID could not be kept here.
     if (await already()) return wipe();
-    stage.wait('Creating your ID');
     try {
-      await store.appendEvents(log.scid, log.events, token);
-    } catch (failure) {
-      if (failure instanceof StoreRefused && failure.error === 'vouch') {
-        // The email check is good for a short time only, and writing on paper takes as long as it takes.
-        return showEmail('The email check expired. Check your email again. Your recovery phrase stays the same.');
+      if (!proof) {
+        const bar = node('progress');
+        bar.max = 100;
+        bar.value = 0;
+        bar.setAttribute('aria-label', 'Progress');
+        stage.show('Setting up your ID', status('This takes a moment. Keep this page open.'), bar);
+        const bits = await store.powBits();
+        proof = await solve(log.scid, bits, (fraction) => (bar.value = Math.round(fraction * 100)));
       }
-      stage.show(
-        'Couldn’t create your ID',
-        problem(reasonOf(failure)),
-        actions(button('Try again', () => publish(token), 'main')),
-      );
+      stage.wait('Creating your ID');
+      await store.appendEvents(log.scid, log.events, proof);
+    } catch (failure) {
+      let reason = reasonOf(failure);
+      if (failure instanceof StoreRefused) {
+        // A proof that the store did not take is made again: its work size may have changed.
+        if (failure.error === 'pow' || failure.error === 'pow-required') proof = undefined;
+        if (failure.error === 'vouch-required' || failure.error === 'vouch') {
+          reason = 'Creating an ID isn’t open right now. Try again later.';
+        }
+      }
+      stage.show('Couldn’t create your ID', problem(reason), actions(button('Try again', publish, 'main')));
       return;
     }
     try {
@@ -222,7 +217,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     const first = firstLine();
     stage.show(
       'Your ID is ready',
-      step(3, 3, 'done'),
+      step(2, 2, 'done'),
       first,
       quiet('If this browser’s data is cleared, restore your ID with your recovery phrase.'),
       ...(listed ? [] : [paragraph('Your list of devices isn’t saved yet. It’s saved on your next visit.')]),
@@ -231,7 +226,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
     paintStrand(first, [{ kind: 'start' }]);
   };
 
-  showEmail();
+  showWords();
 }
 
 function firstLine(): HTMLOListElement {

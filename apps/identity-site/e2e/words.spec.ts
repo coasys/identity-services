@@ -24,7 +24,7 @@ import {
   typeWords,
 } from './pages.ts';
 import { startHost, startStore } from './programs.ts';
-import { APP_ORIGIN, embedder, listen, PORTS, SITE, siteWithVouch, startCaptcha, USED_EMAIL } from './servers.ts';
+import { APP_ORIGIN, embedder, listen, PORTS, SITE, siteListener } from './servers.ts';
 
 const { AD4M_IDENTITY_STORE, AD4M_EXECUTOR } = process.env;
 
@@ -59,8 +59,7 @@ test.beforeAll(async ({ browser }) => {
   const dist = path.join(dir, 'dist');
   buildSite(dist, store);
   servers = [
-    await startCaptcha(),
-    await listen(PORTS.site, siteWithVouch(dist)),
+    await listen(PORTS.site, siteListener(dist)),
     await listen(PORTS.app, (_req, res) => void res.writeHead(200, { 'content-type': 'text/html' }).end(embedder)),
   ];
   lost = await newPhone(browser);
@@ -93,17 +92,14 @@ async function keepOnly(page: Page, ...names: (string | RegExp)[]): Promise<void
   for (const name of names) await page.getByRole('checkbox', { name }).check();
 }
 
-test('an address that has an ID already is said so before any word is shown', async () => {
+// `createIdentity` checks that event #0 carries a proof of work and no token, and the store takes it.
+test('creating an ID asks for no email and no captcha', async () => {
   const page = await lost.newPage();
   await page.goto(`${SITE}/create`);
-  await page.getByLabel('Email address').fill(USED_EMAIL);
-  await expect(page.getByText('Check complete.')).toBeVisible();
-  await page.getByRole('button', { name: 'Send me a code' }).click();
-  await page.getByLabel('Code').fill('123456');
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'This address belongs to another ID' })).toBeVisible();
-  await expect(page.locator('.words')).toHaveCount(0);
-  await shot(page, '06-create-used-address');
+  await expect(page.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
+  await expect(page.locator('input[type=email]')).toHaveCount(0);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await shot(page, '06-create-no-email');
   await page.close();
 });
 

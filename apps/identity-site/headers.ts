@@ -47,8 +47,8 @@ const exact = ({ path, headers }: Rule): Rule => ({
 const permissions = (camera: boolean) =>
   `camera=${camera ? '(self)' : '()'}, microphone=(), geolocation=(), clipboard-read=(), payment=(), usb=()`;
 
-/** The pages with the email step, which frames the captcha: `/email`, `/create`, and in its place `/connect` and `/d`. */
-const CHECKS_EMAIL = ['/email', '/create', '/connect', '/d'];
+/** The page with the email step, which frames the captcha: `/email`. Creating an ID has no email step. */
+const CHECKS_EMAIL = ['/email'];
 
 /** The page of an address that has none. */
 const NOT_FOUND = '/404';

@@ -61,7 +61,7 @@ The Worker therefore refuses it unless `ENVIRONMENT=development` and `EMAIL_SEND
   Turnstile's Privacy and Help links.
 - No `allow` attribute. Above all never `publickey-credentials-get`: a passkey of `coasys.id` can also be asked for by its subdomains.
 - Never add `allow-top-navigation`, `allow-forms` or `allow-modals`.
-- The site's CSP on the page with the email step (`/create`) needs `frame-src https://check.coasys.id` and nothing else:
+- The site's CSP on the page with the email step (`/email`; creating an ID has none) needs `frame-src https://check.coasys.id` and nothing else:
   no `script-src`, no `connect-src`, and no Turnstile origin. Other pages keep `frame-src 'none'`.
 - `Cross-Origin-Embedder-Policy: require-corp` on the site can stay: the page sends the headers it needs.
 - Create the frame when the email step opens, not before: until then nothing is sent to Cloudflare.

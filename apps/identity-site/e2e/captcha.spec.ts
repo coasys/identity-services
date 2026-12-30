@@ -4,9 +4,18 @@ import { newPhone, shot } from './pages.ts';
 import { captcha, PORTS, SITE, startWorld, type World } from './servers.ts';
 
 /**
- * The captcha on the email step: a frame of a page on another origin (`servers.ts` stands in for the widget page and
- * for the services that check its token).
+ * The captcha on the email step of `/email`, the page of the Coasys app: a frame of a page on another origin
+ * (`servers.ts` stands in for the widget page and for the services that check its token). Creating an ID has no
+ * email step and no captcha.
  */
+const DID = 'did:scid:coasys:1:QmRr6vq8rZSbrmxT9tpkFVuB3j4zt4vZTuJWMRbRNCPi2c';
+const APP = `http://127.0.0.1:${PORTS.native}/email`;
+/** `/email` as the app opens it, and the click that starts the check. */
+async function openEmail(page: Page): Promise<void> {
+  const query = new URLSearchParams({ did: DID, state: 'c3RhdGUtb2YtdGhlLWFwcA', return: APP });
+  await page.goto(`${SITE}/email?${query.toString()}`);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+}
 const CAPTCHA = `http://127.0.0.1:${PORTS.captcha}`;
 
 let world: World;
@@ -35,7 +44,7 @@ const send = () => page.getByRole('button', { name: 'Send me a code' });
 const line = () => page.locator('.captcha [role=status]');
 
 test('a code mail takes a solved check, and each further mail a new one', async () => {
-  await page.goto(`${SITE}/create`);
+  await openEmail(page);
   await expect(line()).toHaveText('Check complete.');
   expect(problems, 'the policy lets this frame in, and nothing is blocked').toEqual([]);
   await page.getByLabel('Email address').fill('you@example.org');
@@ -57,7 +66,7 @@ test('a code mail takes a solved check, and each further mail a new one', async 
 
 test('without the check nothing is sent, and the person is led to it', async () => {
   captcha.mode = 'interactive';
-  await page.goto(`${SITE}/create`);
+  await openEmail(page);
   await expect(line()).toHaveText('Confirm that you are human in the frame above.');
   await shot(page, '01a-create-captcha');
   await page.getByLabel('Email address').fill('you@example.org');
@@ -74,7 +83,7 @@ test('without the check nothing is sent, and the person is led to it', async () 
 
 test('a check that does not load says so; the services still send nothing without one', async () => {
   captcha.mode = 'blocked';
-  await page.goto(`${SITE}/create`);
+  await openEmail(page);
   await expect(page.getByText('The check didn’t load.')).toBeVisible({ timeout: 15_000 });
   await shot(page, '01b-create-captcha-blocked');
   await page.getByLabel('Email address').fill('you@example.org');
@@ -89,7 +98,7 @@ test('a check that does not load says so; the services still send nothing withou
 });
 
 test('the page of the check learns no address and no ID, and cannot reach into the site', async () => {
-  await page.goto(`${SITE}/create`);
+  await openEmail(page);
   await expect(line()).toHaveText('Check complete.');
   const frame = page.frames().find((f) => f.url().startsWith(CAPTCHA))!;
   expect(await frame.evaluate(() => origin)).toBe(CAPTCHA);
@@ -108,10 +117,14 @@ test('the page of the check learns no address and no ID, and cannot reach into t
   await expect(line()).toHaveText('Check complete.');
 });
 
-test('the check works in every page where a person can create an ID', async () => {
-  // `/d` has the step in its place; `/connect` has it when an app sends the person (`words.spec.ts`).
+test('no page where a person creates an ID has the check or an email step', async () => {
+  await page.goto(`${SITE}/create`);
+  await expect(page.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
+  // `/d` has the same create step in its place.
   await page.goto(`${SITE}/d`);
   await page.getByRole('button', { name: 'Create my ID' }).click();
-  await expect(line()).toHaveText('Check complete.');
+  await expect(page.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('input[type=email]')).toHaveCount(0);
   expect(problems).toEqual([]);
 });

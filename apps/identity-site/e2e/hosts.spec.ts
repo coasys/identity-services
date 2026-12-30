@@ -24,7 +24,7 @@ import {
   typeWords,
 } from './pages.ts';
 import { startHost, startStore } from './programs.ts';
-import { APP_ORIGIN, embedder, listen, PORTS, SITE, siteWithVouch, startCaptcha } from './servers.ts';
+import { APP_ORIGIN, embedder, listen, PORTS, SITE, siteListener } from './servers.ts';
 
 const { AD4M_IDENTITY_STORE, AD4M_EXECUTOR } = process.env;
 const EVIL = '<img src=x onerror="window.pwned=1">\u202eCellar';
@@ -59,8 +59,7 @@ test.beforeAll(async ({ browser }) => {
   const dist = path.join(dir, 'dist');
   buildSite(dist, store);
   servers = [
-    await startCaptcha(),
-    await listen(PORTS.site, siteWithVouch(dist)),
+    await listen(PORTS.site, siteListener(dist)),
     await listen(PORTS.app, (_req, res) => void res.writeHead(200, { 'content-type': 'text/html' }).end(embedder)),
   ];
   phone = await newPhone(browser);
@@ -142,8 +141,6 @@ test('a new identity stands when its list cannot be saved, and the next visit sa
     shot(
       page,
       {
-        email: '01-create-email',
-        code: '02-create-code',
         words: '03-create-words',
         check: '04-create-check',
         ready: '05-create-ready',

@@ -10,7 +10,7 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { createLog, masterWords } from '@coasys/identity-wasm';
+import { createLog, masterWords, powSolveRange } from '@coasys/identity-wasm';
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import decodeQR from 'qr/decode.js';
 
@@ -81,7 +81,8 @@ test.beforeAll(async ({ browser }, info) => {
   const put = await fetch(`${store.url}/v1/logs/${scid}/events`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ events: made.events }),
+    // The store of the run asks for 8 bits of work (`programs.ts`).
+    body: JSON.stringify({ events: made.events, pow: { nonce: powSolveRange(scid, 8, 0, 1 << 20), bits: 8 } }),
   });
   expect(put.ok, await put.text()).toBe(true);
   const page = await phone.newPage();

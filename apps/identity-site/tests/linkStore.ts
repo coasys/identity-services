@@ -20,6 +20,7 @@ import { PhoneRecord } from '../src/record.ts';
 import type { MePageDeps } from '../src/screens/me.ts';
 import type { Executor, HostInfo } from '../src/session.ts';
 import { StoreClient } from '../src/store.ts';
+import { powHolds } from './pow.ts';
 import { memoryBrowserKeyVault, memoryMasterVault, memoryRecordVault } from './vault.ts';
 
 type Offer = { signed: { offer: { offerId: string; expires: number } }; state: string; claim?: unknown };
@@ -87,7 +88,7 @@ function readersOf(events: unknown[], sealed: Sealed): string {
  * whose "METHOD path" contains `match` fail as a lost network does. `offline` cuts off the page (`store`), not what
  * is somewhere else (`elsewhere`).
  */
-export function linkStore() {
+export function linkStore(powBits = 8) {
   const logs = new Map<string, unknown[]>();
   const offers = new Map<string, Offer>();
   const inbox = new Map<string, { id: string; sealed: string }[]>();
@@ -145,6 +146,7 @@ export function linkStore() {
     }
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
     const [, , kind, id, offerId, action] = path.split('/').map(decodeURIComponent);
+    if (kind === 'pow') return answer({ bits: powBits });
     if (kind === 'keys') {
       for (const [scid, events] of logs) {
         const chain = KelChain.fold(events);
@@ -161,6 +163,11 @@ export function linkStore() {
       return answer({ events, appendedAt, head: await signedHead(id, events), vouched: false });
     }
     if (kind === 'logs') {
+      // As the real store: a new log has a proof of work or an email check's token, and no more is asked.
+      if (!logs.has(id) && !body.vouch) {
+        if (!body.pow) return answer({ error: 'pow-required' }, 403);
+        if (!powHolds(id, body.pow, powBits)) return answer({ error: 'pow' }, 403);
+      }
       // As the real store: a log that does not replay with the new events takes none of them.
       try {
         KelChain.fold([...(logs.get(id) ?? []), ...body.events]).free();

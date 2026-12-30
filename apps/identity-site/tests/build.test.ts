@@ -159,7 +159,7 @@ describe('dist/_headers', () => {
       expect(directive(headers['Content-Security-Policy'], 'media-src'), path).toBeUndefined();
   });
 
-  it('frames the captcha’s own origin where a person checks an email address, and nothing anywhere else', () => {
+  it('frames the captcha’s own origin on /email only, and nothing anywhere else', () => {
     for (const [dist, page] of [
       [productionDist, 'https://check.coasys.id'],
       [stagingDist, 'https://staging-check.coasys.id'],
@@ -168,7 +168,7 @@ describe('dist/_headers', () => {
         const p = pageOf(path);
         const csp = headers['Content-Security-Policy'];
         expect(directive(csp, 'frame-src'), p).toBe(
-          ['/email', '/create', '/connect', '/d'].includes(p) ? page : "'none'",
+          p === '/email' ? page : "'none'",
         );
         expect(directive(csp, 'script-src'), p).not.toContain('check.coasys.id');
         expect(directive(csp, 'connect-src'), p).not.toContain('check.coasys.id');

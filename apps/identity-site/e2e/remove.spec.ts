@@ -11,7 +11,7 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
 import { buildSite, createIdentity, newPhone, openConnect, shot, typeWords } from './pages.ts';
 import { startStore } from './programs.ts';
-import { embedder, listen, PORTS, SITE, siteWithVouch, startCaptcha } from './servers.ts';
+import { embedder, listen, PORTS, SITE, siteListener } from './servers.ts';
 
 const { AD4M_IDENTITY_STORE } = process.env;
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
@@ -30,8 +30,7 @@ test.beforeAll(async ({ browser }) => {
   const dist = path.join(dir, 'dist');
   buildSite(dist, store);
   servers = [
-    await startCaptcha(),
-    await listen(PORTS.site, siteWithVouch(dist)),
+    await listen(PORTS.site, siteListener(dist)),
     await listen(PORTS.app, (_req, res) => void res.writeHead(200, { 'content-type': 'text/html' }).end(embedder)),
   ];
   phone = await newPhone(browser);
@@ -155,7 +154,7 @@ test('the same browser takes the ID back with its words, and lets go of its entr
   // A tab that is making another ID meanwhile is left alone.
   const maker = await phone.newPage();
   await maker.goto(`${SITE}/create`);
-  await expect(maker.getByRole('heading', { name: 'What’s your email?' })).toBeVisible();
+  await expect(maker.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
 
   const page = await phone.newPage();
   await page.goto(`${SITE}/restore`);
@@ -168,7 +167,7 @@ test('the same browser takes the ID back with its words, and lets go of its entr
   await expect(page.getByText('stays in your devices')).toHaveCount(0);
   expect((await ops()).at(-1)).toBe('revoke');
   expect(await leftovers(page)).toEqual([]);
-  await expect(maker.getByRole('heading', { name: 'What’s your email?' })).toBeVisible();
+  await expect(maker.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
 
   // And then an ID of its own.
   const other = await createIdentity(maker);

@@ -10,18 +10,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hostOn, linkStore, mePage, phoneWithIdentity, recordOn } from '../../tests/linkStore.ts';
 import { person } from '../../tests/page.ts';
+import { referenceSolver } from '../../tests/pow.ts';
 import { memoryBrowserKeyVault, memoryMasterVault, memoryRecordVault } from '../../tests/vault.ts';
 import type { LinkedKey } from '../browserKey.ts';
 import { liveKeys } from '../browsers.ts';
-import type { CaptchaAnswer, CaptchaBox } from '../captcha.ts';
 import { PhoneHosts } from '../hosts.ts';
 import { checkFile } from '../keyLog.ts';
 import { Stage } from '../look/parts.ts';
 import { sealMaster, sealNext, withMaster } from '../masterVault.ts';
 import type { PhoneRecord } from '../record.ts';
+import { type Pow, solvePow } from '../pow.ts';
 import { finishChange, Words } from '../rotation.ts';
 import { StoreClient, StoreDown } from '../store.ts';
-import { VouchError, type VouchFailure } from '../vouch.ts';
 import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
@@ -35,51 +35,28 @@ const secretOf = (vault: ReturnType<typeof memoryMasterVault>['vault']) =>
   withMaster(vault, (master) => Array.from(master.secret));
 
 describe('the create page', () => {
-  const vouching = (verify: () => Promise<string> = async () => 'tok-1') => ({
-    start: vi.fn(async (_email: string, _did: string, _captcha?: CaptchaAnswer): Promise<void> => undefined),
-    verify: vi.fn(async (_email: string, _did: string, _code: string) => verify()),
-  });
-  const refuses = (failure: VouchFailure) => vouching(() => Promise.reject(new VouchError(failure)));
-
   /** `known`: the IDs that the store has a log of. */
   const start = async (over: Partial<CreateDeps> = {}, known: string[] = []) => {
     const root = document.createElement('div');
     const kept = memoryMasterVault();
     const net = linkStore();
     for (const scid of known) net.logs.set(scid, createLog(new Uint8Array(16).fill(5)).events as unknown[]);
-    const vouch = vouching();
     const record = { begin: vi.fn(async () => ({})) as unknown as PhoneRecord['begin'] };
-    let checks = 0;
-    /** A captcha that is solved at once; each box has a token of its own. */
-    const captcha = (did: string): CaptchaBox => {
-      expect(did).toMatch(/^did:scid:coasys:1:/);
-      const answer = { token: `t${++checks}`, nonce: 'n' };
-      return {
-        element: document.createElement('div'),
-        answer: () => answer,
-        failed: () => false,
-        ask: () => undefined,
-      };
-    };
+    // The store wants 8 bits here; the page finds them with the reference solver, in rounds of 100 tries.
+    const solved = vi.fn(async (scid: string, bits: number, onProgress: (fraction: number) => void) =>
+      solvePow(scid, bits, { solver: referenceSolver, roundTries: 100, onProgress }),
+    );
     await runCreate({
       stage: new Stage(root),
       vault: kept.vault,
       linked: memoryBrowserKeyVault().vault,
-      vouch,
       store: net.store,
       record,
-      captcha,
+      solve: solved,
       pickPlaces: (from) => (from.includes(0) ? [0, 5, 11] : [1, 6, 10]),
       ...over,
     });
     const page = person(root);
-    const toCode = async () => {
-      page.type('a@example.org');
-      await page.press('Send me a code');
-      await page.sees('Enter the code');
-      page.type('123 456');
-      await page.press('Continue');
-    };
     const shown = () => [...root.querySelectorAll('.words li')].map((li) => li.textContent);
     /** Taps `words` at the places the page asks for. */
     const tap = async (words: string[]) => {
@@ -89,99 +66,55 @@ describe('the create page', () => {
       }
       await page.press('Done');
     };
-    return { root, kept, vouch, record, net, page, toCode, shown, tap };
+    return { root, kept, record, net, page, solved, shown, tap };
   };
 
-  it('asks for the email first: no words are shown and nothing is published before the check is done', async () => {
+  it('starts with the words: no email check, no captcha, and nothing is published before the paper is checked', async () => {
     const { page, root, net, kept } = await start();
-    await page.sees('What’s your email?');
-    expect(root.querySelector('.words')).toBeNull();
+    await page.sees('Write down your recovery phrase');
+    expect(root.querySelector('.words')).not.toBeNull();
+    expect(root.querySelector('input[type=email]')).toBeNull();
+    expect(root.querySelector('iframe')).toBeNull();
+    expect(page.text()).toContain('1 of 2');
     expect(net.calls).toEqual([]);
     expect(kept.saved()).toBeUndefined();
   });
 
-  it('checks the email, shows 12 words, checks the paper, and only then publishes and seals', async () => {
+  it('shows 12 words, checks the paper, and only then sends event #0 with a proof and no token, and seals', async () => {
     const w = await start();
-    await w.toCode();
     await w.page.sees('Write down your recovery phrase');
     const words = w.shown();
     expect(words).toHaveLength(12);
-    const [email, did, captcha] = w.vouch.start.mock.calls[0];
-    expect(captcha).toEqual({ token: 't1', nonce: 'n' });
-    expect([email, did]).toEqual(['a@example.org', expect.stringMatching(/^did:scid:coasys:1:/)]);
-    expect(w.vouch.verify).toHaveBeenCalledWith('a@example.org', did, '123456');
     expect(w.net.calls).toEqual([]);
 
-    const posts: { events: unknown[]; vouch?: string }[] = [];
+    const posts: { events: unknown[]; pow?: Pow }[] = [];
     const append = w.net.store.appendEvents.bind(w.net.store);
-    vi.spyOn(w.net.store, 'appendEvents').mockImplementation(async (scid, events, vouch, header) => {
-      posts.push({ events, vouch });
+    vi.spyOn(w.net.store, 'appendEvents').mockImplementation(async (scid, events, pow, header) => {
+      posts.push({ events, pow });
       expect(header).toBeUndefined();
       // Nothing is sealed before the store has the identity.
       expect(w.kept.saved()).toBeUndefined();
-      await append(scid, events, vouch, header);
+      await append(scid, events, pow, header);
     });
     await w.page.press('I wrote them down');
     expect(w.shown()).toEqual([]);
     await w.tap(words);
     await w.page.sees('Your ID is ready');
-    expect(posts).toMatchObject([{ vouch: 'tok-1', events: [{}] }]);
+    // Red before the change: the page sent the email check's token and no proof.
+    expect(posts).toHaveLength(1);
+    expect(posts[0].events).toHaveLength(1);
+    expect(posts[0].pow).toEqual({ nonce: expect.any(String), bits: 8 });
+    expect(w.net.calls.slice(0, 2)).toEqual(['GET /v1/pow', expect.stringMatching(/^POST \/v1\/logs\//)]);
     const sealed = w.kept.saved()!;
-    expect(`did:scid:coasys:1:${sealed.scid}`).toBe(did);
+    expect(sealed.scid).toBe((createLog(masterEntropyFromWords(words)) as { scid: string }).scid);
     expect(Object.keys(sealed).sort()).toEqual(['createdAt', 'index', 'scid', 'wrapKey', 'wrapped']);
     // The words are the real way back: the sealed key is the one they derive.
     const derived = currentMaster(masterEntropyFromWords(words), posts[0].events) as { secret: Uint8Array };
     expect(await secretOf(w.kept.vault)).toEqual(Array.from(derived.secret));
   });
 
-  it('says that an address is used before anybody writes a word', async () => {
-    const w = await start({ vouch: refuses({ kind: 'already-vouched' }) });
-    await w.toCode();
-    await w.page.sees('This address belongs to another ID');
-    expect(w.shown()).toEqual([]);
-    expect(w.net.calls).toEqual([]);
-    expect([...w.root.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
-      'I already have an ID',
-      'Use another address',
-    ]);
-    await w.page.press('Use another address');
-    await w.page.sees('One email address, one Coasys ID.');
-  });
-
-  it('keeps the person at the code step when the code is wrong, and sends a new one to the same address', async () => {
-    const vouch = refuses({ kind: 'code', triesLeft: 2 });
-    const w = await start({ vouch });
-    await w.toCode();
-    await w.page.sees('That code isn’t right. 2 tries left.');
-    expect(w.shown()).toEqual([]);
-    await w.page.press('I didn’t get a code');
-    await w.page.sees('Look in your spam folder');
-    await w.page.press('Send me a code');
-    await w.page.sees('Enter the code');
-    const [first, second] = vouch.start.mock.calls;
-    expect(second.slice(0, 2)).toEqual(first.slice(0, 2));
-    // Each mail takes a captcha of its own.
-    expect([first[2]?.token, second[2]?.token]).toEqual(['t1', 't2']);
-  });
-
-  it('leads back to the address when the code is over, and sends nothing before the captcha is done', async () => {
-    const ask = vi.fn();
-    const w = await start({
-      captcha: () => ({ element: document.createElement('div'), answer: () => undefined, failed: () => false, ask }),
-    });
-    w.page.type('a@example.org');
-    await w.page.press('Send me a code');
-    expect(ask).toHaveBeenCalledOnce();
-    expect(w.vouch.start).not.toHaveBeenCalled();
-    const over = await start({ vouch: refuses({ kind: 'expired' }) });
-    await over.toCode();
-    await over.page.sees('That code expired. Ask for a new one.');
-    expect(over.root.querySelector<HTMLInputElement>('input[type=email]')?.value).toBe('a@example.org');
-  });
-
   it('does not go on when a tapped word is wrong, and shows the words again on request', async () => {
     const w = await start();
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     await w.page.press('I wrote them down');
@@ -200,33 +133,50 @@ describe('the create page', () => {
     expect(w.shown()).toEqual(words);
   });
 
-  it('asks for the email once more when the check ran out meanwhile, and keeps the same words', async () => {
+  it('says plainly that a store which asks for an email check cannot be used here, and offers to try again', async () => {
     const w = await start();
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
-    const real = w.net.store.appendEvents.bind(w.net.store);
-    const refusing = new StoreClient(
-      'https://store.test',
-      'did:key:z',
-      (async () => new Response('{"error":"vouch"}', { status: 403 })) as typeof fetch,
-    );
-    vi.spyOn(w.net.store, 'appendEvents')
-      .mockImplementationOnce((...args) => refusing.appendEvents(...args))
-      .mockImplementation(real);
     await w.page.press('I wrote them down');
+    w.net.refuse('POST /v1/logs', 403, 'vouch-required');
     await w.tap(words);
-    await w.page.sees('The email check expired');
+    await w.page.sees('Couldn’t create your ID');
+    await w.page.sees('Creating an ID isn’t open right now. Try again later.');
     expect(w.kept.saved()).toBeUndefined();
-    await w.toCode();
+    await w.page.press('Try again');
     await w.page.sees('Your ID is ready');
-    const { scid } = createLog(masterEntropyFromWords(words)) as { scid: string };
-    expect(w.kept.saved()).toMatchObject({ scid });
+  });
+
+  it.each(['pow', 'pow-required'])('makes the proof again after the store answers %s', async (error) => {
+    const w = await start();
+    await w.page.sees('Write these');
+    const words = w.shown();
+    await w.page.press('I wrote them down');
+    w.net.refuse('POST /v1/logs', 403, error);
+    await w.tap(words);
+    await w.page.sees('Couldn’t create your ID');
+    expect(w.kept.saved()).toBeUndefined();
+    await w.page.press('Try again');
+    await w.page.sees('Your ID is ready');
+    expect(w.solved).toHaveBeenCalledTimes(2);
+    expect(w.net.calls.filter((call) => call === 'GET /v1/pow')).toHaveLength(2);
+  });
+
+  it('keeps the proof when only the network failed, and does not make it twice', async () => {
+    const w = await start();
+    await w.page.sees('Write these');
+    const words = w.shown();
+    await w.page.press('I wrote them down');
+    w.net.fail('POST /v1/logs');
+    await w.tap(words);
+    await w.page.sees('Couldn’t create your ID');
+    await w.page.press('Try again');
+    await w.page.sees('Your ID is ready');
+    expect(w.solved).toHaveBeenCalledOnce();
   });
 
   it('offers to try again when the store does not answer, and seals nothing before it does', async () => {
     const w = await start();
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     await w.page.press('I wrote them down');
@@ -240,7 +190,6 @@ describe('the create page', () => {
 
   it('keeps the identity when the list of devices cannot be saved, and says that it comes later', async () => {
     const w = await start({ record: { begin: () => Promise.reject(new TypeError('Failed to fetch')) } });
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     await w.page.press('I wrote them down');
@@ -267,7 +216,6 @@ describe('the create page', () => {
 
   it('seals nothing that was wiped when the page was left during the publish', async () => {
     const w = await start();
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     const append = w.net.store.appendEvents.bind(w.net.store);
@@ -284,7 +232,6 @@ describe('the create page', () => {
   it('leads back to the app that sent the person', async () => {
     const go = vi.fn();
     const w = await start({ goOn: { text: 'Continue to Coasys', go } });
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     await w.page.press('I wrote them down');
@@ -295,7 +242,6 @@ describe('the create page', () => {
 
   it('publishes no second ID when another tab got one while the person was writing', async () => {
     const w = await start({}, ['other']);
-    await w.toCode();
     await w.page.sees('Write these');
     const words = w.shown();
     await w.page.press('I wrote them down');
@@ -321,7 +267,6 @@ describe('the create page', () => {
     replace.mockRestore();
     expect(w.page.text()).not.toContain('Open it');
     expect(w.net.calls).toEqual(['GET /v1/logs/gone']);
-    expect(w.vouch.start).not.toHaveBeenCalled();
   });
 
   it('still offers to open the ID when the store cannot be reached', async () => {
@@ -343,7 +288,7 @@ describe('the create page', () => {
       ['Open it', '/me'],
       ['Use a different ID', '/me#remove'],
     ]);
-    expect(w.vouch.start).not.toHaveBeenCalled();
+    expect(w.solved).not.toHaveBeenCalled();
   });
 });
 

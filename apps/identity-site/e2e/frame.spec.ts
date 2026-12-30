@@ -59,10 +59,12 @@ test('an app that sends its request again does not take the screen away from a p
 }) => {
   const connect = await openApp(page);
   await connect.getByRole('button', { name: 'Create my ID' }).click();
-  await connect.getByLabel('Email address').fill('you@example.org');
+  await expect(connect.locator('ol.words li')).toHaveCount(12);
+  const words = await connect.locator('ol.words li').allTextContents();
   await page.evaluate(() => (window as unknown as { sendRequest(): void }).sendRequest());
   await page.waitForTimeout(300);
-  await expect(connect.getByLabel('Email address')).toHaveValue('you@example.org');
+  // The same 12 words are still on the screen: the request did not start the flow again.
+  await expect(connect.locator('ol.words li')).toHaveText(words);
 });
 
 test('a link of anybody with a host in it shows no host of theirs, also to a person with no ID here', async ({
@@ -119,7 +121,7 @@ test('the server sends the headers of _headers: nothing can frame any page, and 
 
 test('the create and restore pages load and start their first step', async ({ page }) => {
   await page.goto(`${SITE}/create`);
-  await expect(page.getByText('What’s your email?')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
   await page.goto(`${SITE}/restore`);
   await expect(page.getByText('Enter your recovery phrase')).toBeVisible();
 });

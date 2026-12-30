@@ -21,7 +21,7 @@ test.describe('on a computer', () => {
     // The image is drawn: a data: SVG the policy allows, and it has loaded.
     expect(await qr.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
     await expect(page.getByRole('link', { name: 'Use my ID here' })).toHaveAttribute('href', '/link');
-    await expect(page.getByText('What’s your email?')).toHaveCount(0);
+    await expect(page.locator('ol.words')).toHaveCount(0);
     await shot(page, '20-computer-open-on-phone');
   });
 
@@ -32,7 +32,7 @@ test.describe('on a computer', () => {
 
   test('the development switch shows create, and keeps it for the next page', async ({ page }) => {
     await page.goto(`${SITE}/create?coasys-any-device=1`);
-    await expect(page.getByText('What’s your email?')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
     await page.goto(`${SITE}/restore`);
     await expect(page.getByRole('heading', { name: 'Do this on your phone' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Restore my ID' })).toBeVisible();
@@ -41,12 +41,13 @@ test.describe('on a computer', () => {
   });
 });
 
-test('on a phone /create starts with the email, without the switch', async ({ browser }) => {
+test('on a phone /create starts with the recovery phrase, without the switch', async ({ browser }) => {
   const phone = await newPhone(browser);
   const page = await phone.newPage();
   await page.goto(`${SITE}/create`);
-  await expect(page.getByRole('heading', { name: 'What’s your email?' })).toBeVisible();
-  await expect(page.locator('.words')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Write down your recovery phrase' })).toBeVisible();
+  await expect(page.locator('ol.words li')).toHaveCount(12);
+  await expect(page.getByLabel('Email address')).toHaveCount(0);
   await phone.close();
 });
 

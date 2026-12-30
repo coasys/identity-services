@@ -1,9 +1,7 @@
 import { KelChain, type KelHandle, newR, preInboxAddress, preInboxBytes, preInboxHeader } from '@coasys/identity-wasm';
 
+import type { Pow } from './pow';
 import { ready } from './wasm';
-
-/** The field of the append request that carries the vouching token with event #0. */
-export const VOUCH_FIELD = 'vouch';
 
 /** The most events a log page carries; a shorter page is the last. */
 const LOG_PAGE_EVENTS = 256;
@@ -156,21 +154,34 @@ export class StoreClient {
     return KelChain.fold(events);
   }
 
+  /** The leading zero bits that the store wants in the proof of a new log (`GET /v1/pow`). */
+  async powBits(): Promise<number> {
+    const response = await this.http(`${this.base}/v1/pow`, { cache: 'no-store' });
+    if (!response.ok) throw new StoreDown(`store answered ${response.status}`, response.status);
+    const { bits } = (await response.json().catch(() => ({}))) as { bits?: unknown };
+    if (typeof bits !== 'number' || !Number.isInteger(bits) || bits < 0) throw new StoreDown('store gave no work size');
+    return bits;
+  }
+
   /**
-   * Appends signed events to a key log. A new log's event #0 goes with the one-use token of the email
-   * check (`vouchToken`, from the vouching service); the store redeems it and admits the log. Every
-   * later append carries the master key's `X-Coasys-Request` header (`requestHeader`, made by
+   * Appends signed events to a key log. A new log's event #0 goes with a proof (`pow`, found by `solvePow` for
+   * the store's `powBits`); the store admits the log with it. Every later append carries the master key's `X-Coasys-Request` header (`requestHeader`, made by
    * `signStoreRequest` over this exact body: `appendBody` builds it). The events are built and signed
    * by `@coasys/identity-wasm`; this only carries them.
    */
-  async appendEvents(scid: string, events: unknown[], vouchToken?: string, requestHeader?: string): Promise<void> {
+  async appendEvents(
+    scid: string,
+    events: unknown[],
+    pow?: Pow,
+    requestHeader?: string,
+  ): Promise<void> {
     const response = await this.http(`${this.base}/v1/logs/${seg(scid)}/events`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         ...(requestHeader === undefined ? {} : { [REQUEST_HEADER]: requestHeader }),
       },
-      body: appendBody(events, vouchToken),
+      body: appendBody(events, pow),
     });
     if (!response.ok) {
       const body = (await response.json().catch(() => ({}))) as { error?: unknown };
@@ -334,8 +345,11 @@ export const offersPath = (scid: string): string => `/v1/offers/${seg(scid)}`;
 export const offerPath = (scid: string, offerId: string): string => `${offersPath(scid)}/${seg(offerId)}`;
 
 /** The exact body of an append: the bytes a request signature covers are these. */
-export const appendBody = (events: unknown[], vouchToken?: string): string =>
-  JSON.stringify(vouchToken === undefined ? { events } : { events, [VOUCH_FIELD]: vouchToken });
+export const appendBody = (events: unknown[], pow?: Pow): string =>
+JSON.stringify({
+  events,
+  ...(pow === undefined ? {} : { pow }),
+});
 
 /** One entry of the offer list: the signed offer and its state; a claimed one carries the claim view. */
 export interface StoreOffer {

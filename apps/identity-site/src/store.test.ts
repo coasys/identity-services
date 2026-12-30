@@ -10,7 +10,6 @@ import {
   REQUEST_HEADER,
   StoreClient,
   UnknownId,
-  VOUCH_FIELD,
 } from './store.ts';
 
 /** A store that gives every call a fresh copy of `answer`, so each read has its own body. */
@@ -78,12 +77,20 @@ describe('a store that takes a call and never answers', () => {
 });
 
 describe('appending events', () => {
-  it('sends event #0 with the vouching token', async () => {
+  it('sends event #0 with a proof of work and no token', async () => {
     const { http, client } = store(new Response('{}', { status: 201 }));
-    await client.appendEvents('abc/def', [{ seq: 0 }], 'tok');
+    await client.appendEvents('abc/def', [{ seq: 0 }], { nonce: '3yZe7d', bits: 22 });
     expect(http.mock.calls[0][0]).toBe('https://store.test/v1/logs/abc%2Fdef/events');
     expect(http.mock.calls[0][1]?.method).toBe('POST');
-    expect(JSON.parse(http.mock.calls[0][1]?.body as string)).toEqual({ events: [{ seq: 0 }], [VOUCH_FIELD]: 'tok' });
+    expect(JSON.parse(http.mock.calls[0][1]?.body as string)).toEqual({
+      events: [{ seq: 0 }],
+      pow: { nonce: '3yZe7d', bits: 22 },
+    });
+  });
+
+  it('names the store’s demand for a proof', async () => {
+    const { client } = store(new Response(JSON.stringify({ error: 'pow-required' }), { status: 403 }));
+    await expect(client.appendEvents('abc', [{}])).rejects.toThrow('403 pow-required');
   });
 
   it('sends later events with no token', async () => {
@@ -93,8 +100,26 @@ describe('appending events', () => {
   });
 
   it('names the store’s refusal', async () => {
-    const { client } = store(new Response(JSON.stringify({ error: 'vouch' }), { status: 403 }));
-    await expect(client.appendEvents('abc', [{}], 'tok')).rejects.toThrow('403 vouch');
+    const { client } = store(new Response(JSON.stringify({ error: 'pow' }), { status: 403 }));
+    await expect(client.appendEvents('abc', [{}], { nonce: '1', bits: 22 })).rejects.toThrow('403 pow');
+  });
+});
+
+describe('the work the store asks for', () => {
+  it('reads the bits from GET /v1/pow', async () => {
+    const { http, client } = store(new Response('{"bits":22}'));
+    expect(await client.powBits()).toBe(22);
+    expect(http.mock.calls[0][0]).toBe('https://store.test/v1/pow');
+  });
+
+  it.each([['{}'], ['{"bits":"22"}'], ['{"bits":-1}'], ['not json']])('refuses the answer %s', async (text) => {
+    const { client } = store(new Response(text));
+    await expect(client.powBits()).rejects.toThrow('store gave no work size');
+  });
+
+  it('fails when the store answers an error', async () => {
+    const { client } = store(new Response('{}', { status: 502 }));
+    await expect(client.powBits()).rejects.toThrow('store answered 502');
   });
 });
 
@@ -110,7 +135,7 @@ describe('a signed append', () => {
 
   it('sends no request header for event #0', async () => {
     const { http, client } = store(new Response('{}', { status: 201 }));
-    await client.appendEvents('abc', [{}], 'tok');
+    await client.appendEvents('abc', [{}], { nonce: '1', bits: 22 });
     expect(Object.keys(http.mock.calls[0][1]?.headers as object)).toEqual(['content-type']);
   });
 });
