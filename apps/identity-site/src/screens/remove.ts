@@ -15,7 +15,6 @@ import {
   type Stage,
 } from '../look/parts';
 import type { PhoneRecord } from '../record';
-import type { ServerName } from '../restoreProblem';
 import type { StoreClient } from '../store';
 import { showUnlinked } from './link';
 
@@ -31,43 +30,34 @@ export interface RemoveDeps extends Kept {
   unknown?: boolean;
 }
 
-/** The title for an ID the store does not know, in the restore screen's words for the server (`noId`). */
-export const unknownTitle = (server: ServerName): string => `This ID isn’t on the ${server} server`;
+/** The title for an ID the store does not know. It names no server: one screen on every build. */
+export const UNKNOWN_TITLE = 'Can’t find this ID';
 
 /** Whether the store knows `scid`. A store that can't be reached counts as knowing it: nothing is known against it. */
 export async function storeKnows(store: StoreClient, scid: string): Promise<boolean> {
   return Boolean(await within(LIST_WAIT_MS, store.events(scid)).catch(() => []));
 }
 
-/** Where a person writes when the live server lost an ID. */
+/** Where a person writes when an ID is missing. */
 export const CONTACT = 'contact@coasys.org';
 
 /**
- * The screen for an ID that this browser holds and the store of `server` does not know. On a test server a clean-up is
- * the usual cause, which the restore screen names the same way, so the way out is to remove it here and make a new one.
- * On the live server a missing ID is a fault, and this device may hold the only copy of the master key: the screen leads
- * with `retry` and a contact, and `remove` waits behind a warning step.
+ * The screen for an ID that this browser holds and the store does not know. This device may hold the only copy of the
+ * master key, so the screen leads with `retry` and a contact, and `remove` waits behind a warning step. It is the same
+ * on every build and names no server.
  */
-export function showUnknownId(stage: Stage, server: ServerName, remove: () => unknown, retry: () => unknown): void {
-  if (server !== 'live')
-    return stage.show(
-      unknownTitle(server),
-      paragraph('It’s still on this device. It may have been removed when the test server was cleaned.'),
-      paragraph('Remove it here and make a new one.'),
-      actions(button('Remove it', remove, 'main')),
-    );
+export function showUnknownId(stage: Stage, remove: () => unknown, retry: () => unknown): void {
   const mail = node('a', CONTACT);
   mail.href = `mailto:${CONTACT}`;
   const warn = (): void =>
     stage.show(
       'Remove this ID from this device?',
-      caution('This device may have the only copy of your master key. If the live server gets your ID back, you need your recovery phrase to use it.'),
+      caution('This device may have the only copy of your master key. If your ID comes back, you need your recovery phrase to use it.'),
       actions(button('Remove it', remove, 'danger'), button('Keep it', retry)),
     );
   stage.show(
-    unknownTitle(server),
-    paragraph('It’s still on this device, but the live server doesn’t have it.'),
-    paragraph('Try again in a few minutes. If it’s still missing, email ', mail, '.'),
+    UNKNOWN_TITLE,
+    paragraph('It’s still on this device. Try again in a few minutes. If it’s still missing, email ', mail, '.'),
     actions(button('Try again', retry, 'main'), button('Remove it', warn, 'txt away')),
   );
 }

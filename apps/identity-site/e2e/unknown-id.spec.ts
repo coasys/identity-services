@@ -47,17 +47,26 @@ const held = (page: Page) =>
       }),
   );
 
-const title = 'This ID isn’t on the development server';
+const title = 'Can’t find this ID';
 
-test('/me says the ID is only on this device and removes it, with no way to try again', async ({ page }) => {
+/** Remove it, through the warning step. */
+async function removeIt(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Remove it' }).click();
+  await expect(page.getByRole('heading', { name: 'Remove this ID from this device?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove it' }).click();
+}
+
+test('/me says the ID is only on this device, offers Try again, and removes it after a warning', async ({ page }) => {
   await page.goto(`${SITE}/how-it-works`);
   await holdAnId(page);
   await page.goto(`${SITE}/me`);
   await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText('It’s still on this device. It may have been removed when the test server was cleaned.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(page.getByText('It’s still on this device. Try again in a few minutes.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'contact@coasys.org' })).toHaveAttribute('href', 'mailto:contact@coasys.org');
+  await expect(page.locator('body')).not.toContainText(/server/i);
   await shot(page, '49d-me-unknown-id');
-  await page.getByRole('button', { name: 'Remove it' }).click();
+  await removeIt(page);
   await expect(page.getByRole('heading', { name: 'Removed from this phone' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Create an ID' })).toBeVisible();
   expect(await held(page)).toBe(0);
@@ -73,14 +82,14 @@ test('opening /me#remove erases nothing until Remove it is pressed', async ({ pa
   expect(await held(page)).toBe(1);
 });
 
-test('/create sends that ID to /me, offers no way into it, and the removal needs no questions', async ({ page }) => {
+test('/create sends that ID to /me, offers no way into it, and the removal needs only the warning', async ({ page }) => {
   await page.goto(`${SITE}/how-it-works`);
   await holdAnId(page);
   await page.goto(`${SITE}/create`);
   await expect(page).toHaveURL(/\/me\/?$/, { timeout: 20_000 });
   await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('link', { name: 'Open it' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Remove it' }).click();
+  await removeIt(page);
   await expect(page.getByRole('heading', { name: 'Removed from this phone' })).toBeVisible({ timeout: 20_000 });
   expect(await held(page)).toBe(0);
 });

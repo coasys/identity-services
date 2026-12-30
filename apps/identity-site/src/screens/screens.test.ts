@@ -26,7 +26,7 @@ import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
 import { type CreateDeps, runCreate } from './create.ts';
 import { runMePage } from './me.ts';
-import { CONTACT, unknownTitle } from './remove.ts';
+import { CONTACT, UNKNOWN_TITLE } from './remove.ts';
 import { type RestoreDeps, runRestore, wordsOf } from './restore.ts';
 import { resumeChange } from './resume.ts';
 
@@ -356,19 +356,23 @@ describe('the me page for an ID that the store does not know', () => {
     return { net, phone, root, page: person(root) };
   };
 
-  it('says so and offers the removal, with no way to try again', async () => {
+  it('says so, names no server, and offers Try again, Remove it and the contact', async () => {
     const { net, phone, root, page } = await unknownPhone();
     await runMePage(mePage(net, phone, new Stage(root)));
-    await page.sees(unknownTitle('development'));
-    expect(root.textContent).toContain('It’s still on this device. It may have been removed when the test server was cleaned.');
-    expect(root.textContent).not.toMatch(/store|\blog\b|Try again/);
-    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Remove it']);
+    await page.sees('Can’t find this ID');
+    expect(root.textContent).toContain('It’s still on this device. Try again in a few minutes. If it’s still missing, email contact@coasys.org.');
+    expect(root.textContent).not.toMatch(/server|\bstore\b|\blog\b|development|staging|live/i);
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Try again', 'Remove it']);
+    expect(root.querySelector('a')?.getAttribute('href')).toBe(`mailto:${CONTACT}`);
   });
 
-  it('removes the ID from this device at once and leads on to making a new one', async () => {
+  it('removes the ID from this device after the warning step and leads on to making a new one', async () => {
     const { net, phone, root, page } = await unknownPhone();
     const removed = vi.fn();
     await runMePage({ ...mePage(net, phone, new Stage(root)), onRemoved: removed });
+    await page.press('Remove it');
+    await page.sees('Remove this ID from this device?');
+    expect(removed).not.toHaveBeenCalled();
     await page.press('Remove it');
     await page.sees('Removed from this phone');
     expect(removed).toHaveBeenCalledOnce();
@@ -381,45 +385,30 @@ describe('the me page for an ID that the store does not know', () => {
     expect(net.calls.filter((call) => call.startsWith('POST') || call.startsWith('PUT'))).toEqual([]);
   });
 
-  it('names the server as the restore screen does, which gives the same ID’s phrase its own message', async () => {
+  it('gives the same ID’s phrase a restore message that names no server either', async () => {
+    const { net, phone } = await unknownPhone();
+    const kept = memoryMasterVault();
+    const r = await restoreOn(net, { ...kept, ...recordOn(net, kept.vault) }).open();
+    await r.give(masterWords(phone.entropy));
+    await r.page.sees('No ID uses this recovery phrase. Check the words, or create a new ID.');
+    expect(r.page.text()).not.toMatch(/server|Coasys can’t find|Remove it/);
+  });
+
+  it('tries the store again when Try again is pressed', async () => {
     const { net, phone, root, page } = await unknownPhone();
     await runMePage(mePage(net, phone, new Stage(root)));
-    await page.sees('This ID isn’t on the development server');
-    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Remove it']);
-
-    const kept = memoryMasterVault();
-    const r = await restoreOn(net, { ...kept, ...recordOn(net, kept.vault) }).open({ server: 'development' });
-    await r.give(masterWords(phone.entropy));
-    await r.page.sees('No ID on the development server uses this recovery phrase.');
-    expect(r.page.text()).toContain('removed when the test server was cleaned');
-    expect(r.page.text()).not.toContain('Remove it');
-  });
-
-  it('says the live server does not have it, with no test-server reason', async () => {
-    const { net, phone, root, page } = await unknownPhone();
-    await runMePage({ ...mePage(net, phone, new Stage(root)), server: 'live' });
-    await page.sees('This ID isn’t on the live server');
-    expect(root.textContent).toContain('It’s still on this device, but the live server doesn’t have it.');
-    expect(root.textContent).not.toContain('test server');
-    // A missing ID on live is a fault: trying again and the contact come first.
-    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Try again', 'Remove it']);
-    expect(root.querySelector('a')?.getAttribute('href')).toBe(`mailto:${CONTACT}`);
-  });
-
-  it('on the live server, tries again, and removes only after a warning step', async () => {
-    const { net, phone, root, page } = await unknownPhone();
-    await runMePage({ ...mePage(net, phone, new Stage(root)), server: 'live' });
-    await page.sees('This ID isn’t on the live server');
+    await page.sees(UNKNOWN_TITLE);
     const asked = net.calls.length;
     await page.press('Try again');
     await vi.waitFor(() => expect(net.calls.length).toBeGreaterThan(asked));
-    await page.sees('This ID isn’t on the live server');
+    await page.sees(UNKNOWN_TITLE);
     await page.press('Remove it');
     await page.sees('Remove this ID from this device?');
-    expect(root.textContent).toContain('This device may have the only copy of your master key.');
+    expect(root.textContent).toContain('This device may have the only copy of your master key. If your ID comes back, you need your recovery phrase to use it.');
+    expect(root.textContent).not.toMatch(/server/i);
     expect(await withMaster(phone.vault, async () => true)).toBe(true);
     await page.press('Keep it');
-    await page.sees('This ID isn’t on the live server');
+    await page.sees(UNKNOWN_TITLE);
     expect(await withMaster(phone.vault, async () => true)).toBe(true);
     await page.press('Remove it');
     await page.press('Remove it');
@@ -430,8 +419,9 @@ describe('the me page for an ID that the store does not know', () => {
   it('erases nothing when /me#remove is only opened: the erase waits for the press', async () => {
     const { net, phone, root, page } = await unknownPhone();
     await runMePage({ ...mePage(net, phone, new Stage(root)), removing: true });
-    await page.sees(unknownTitle('development'));
+    await page.sees(UNKNOWN_TITLE);
     expect(await withMaster(phone.vault, async () => true)).toBe(true);
+    await page.press('Remove it');
     await page.press('Remove it');
     await page.sees('Removed from this phone');
     expect(await withMaster(phone.vault, async () => true).catch(() => false)).toBe(false);
@@ -949,15 +939,11 @@ describe('the restore page', () => {
       expect(stored(r)).toBe(12);
     });
 
-    it.each([
-      ['development', 'No ID on the development server uses this recovery phrase.', 'when the test server was cleaned', 'R-NONE-DEV'],
-      ['live', 'No ID on the live server uses this recovery phrase.', 'made on another one.', 'R-NONE-LIVE'],
-    ] as const)('no ID on the %s server', async (server, first, then, code) => {
-      const r = await tried({ server }, masterWords(new Uint8Array(16).fill(77)));
-      await r.page.sees(first);
-      expect(r.page.text()).toContain(then);
-      expect(r.page.text()).toContain('Your phrase looks right.');
-      expect(r.page.text()).toContain(code);
+    it('no ID uses the phrase: one message that names no server', async () => {
+      const r = await tried({}, masterWords(new Uint8Array(16).fill(77)));
+      await r.page.sees('No ID uses this recovery phrase. Check the words, or create a new ID.');
+      expect(r.page.text()).not.toMatch(/server|Coasys can’t find/);
+      expect(r.page.text()).toContain('R-NONE');
       expect(r.fresh.saved()).toBeUndefined();
       expect(stored(r)).toBe(12);
     });
@@ -1120,7 +1106,7 @@ describe('the restore page', () => {
       const w = await twoPhones();
       const r = await restoreOn(w.net, w.fresh).open();
       await r.give(masterWords(new Uint8Array(16).fill(77)));
-      await r.page.sees('No ID on the');
+      await r.page.sees('No ID uses this recovery phrase.');
       window.dispatchEvent(new Event('pagehide'));
       expect(r.held()).toEqual(Array(12).fill(''));
     });
@@ -1129,11 +1115,11 @@ describe('the restore page', () => {
       const w = await twoPhones();
       const r = await restoreOn(w.net, w.fresh).open();
       await r.give(masterWords(new Uint8Array(16).fill(77)));
-      await r.page.sees('No ID on the');
+      await r.page.sees('No ID uses this recovery phrase.');
       for (const wait of [8, 1]) {
         await vi.advanceTimersByTimeAsync(wait * MINUTE);
         await r.page.press('Restore my ID');
-        await r.page.sees('No ID on the');
+        await r.page.sees('No ID uses this recovery phrase.');
       }
       expect(r.held().filter(Boolean)).toHaveLength(12);
       await vi.advanceTimersByTimeAsync(MINUTE + 1000);

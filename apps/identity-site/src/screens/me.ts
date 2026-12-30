@@ -28,7 +28,6 @@ import type { MasterVault } from '../masterVault';
 import { type Listed, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault, shownName } from '../record';
 import { heldId } from '../erase';
 import { INVITE_ROUTE, inviteLink, ownInvite } from '../inviteLink';
-import type { ServerName } from '../restoreProblem';
 import { type StoreClient, UnknownId } from '../store';
 import { type AddBotOver, runAddBot } from './addBot';
 import { LINK_ROUTE, USE_HERE } from './computer';
@@ -43,8 +42,6 @@ export interface MePageDeps {
   record: Pick<PhoneRecord, 'sync' | 'note' | 'noteLog' | 'ownKey'>;
   /** The apps of this build, origin to name. */
   apps: Record<string, string>;
-  /** The server this build keeps IDs on, for the screen of an ID it does not know. */
-  server: ServerName;
   /** The origin of this site, whose invite links "Add a host" takes. */
   site: string;
   /** A host to offer as an example, where the build names one. */
@@ -116,7 +113,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
       );
     } catch (failure) {
       if (failure instanceof LockedOut) return lockedOut();
-      if (failure instanceof UnknownId) return showUnknownId(stage, deps.server, removeUnknown, () => look());
+      if (failure instanceof UnknownId) return showUnknownId(stage, removeUnknown, () => look());
       stage.show(
         'Your Coasys ID',
         problem(reasonOf(failure)),
@@ -541,7 +538,7 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     const scid = await heldId(deps);
     if (!scid || (await storeKnows(store, scid))) remove();
     // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
-    else showUnknownId(stage, deps.server, removeUnknown, () => look());
+    else showUnknownId(stage, removeUnknown, () => look());
   } else await look();
 }
 
