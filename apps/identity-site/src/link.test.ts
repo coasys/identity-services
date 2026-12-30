@@ -161,6 +161,35 @@ describe('linking a browser', () => {
     expect(w.kept.saved()).toBeUndefined();
   });
 
+  it('says in a sentence what to do when the claim arrives without its reveal', async () => {
+    const w = await world();
+    const listed = w.net.store.offers.bind(w.net.store);
+    // As a store or a language that does not know the field answers.
+    vi.spyOn(w.net.store, 'offers').mockImplementation(async (...args) => {
+      const offers = await listed(...args);
+      for (const { state } of offers) if ('claim' in state) delete (state.claim as { reveal?: string }).reveal;
+      return offers;
+    });
+    const pc = await w.computer();
+    const mobile = await w.phonePage();
+    await mobile.press('Scan the code');
+    await pc.press('Yes, it’s mine');
+    await mobile.sees('Not linked');
+    await mobile.sees('Nothing was added');
+    await mobile.sees('show a new code');
+    await pc.sees('Your phone didn’t approve');
+  });
+
+  it('never puts a bare name of the core on the screen', async () => {
+    const w = await world();
+    await w.computer();
+    await vi.waitFor(() => expect(w.codes).toHaveLength(1));
+    vi.spyOn(w.net.store, 'openOffer').mockRejectedValue({ code: 'link', reason: 'moved', detail: '' });
+    const mobile = await w.phonePage();
+    await mobile.press('Scan the code');
+    await mobile.sees('Linking didn’t work (moved)');
+  });
+
   it('deletes the offer when the phone cancels, and the computer says so', async () => {
     const w = await world();
     const { pc, mobile } = await w.toCode();

@@ -61,11 +61,18 @@ const reasons: Record<string, string> = {
   AsksForMaster: 'That browser asked for more access than a link allows.',
   NotASignIn: 'That code is for an app. Scan the code in the computer’s browser.',
   NotMaster: 'This phone has an old master key. Restore your ID with your recovery phrase.',
+  // The claim carries no proof for the scanned code, or one that does not fit it.
+  reveal:
+    'The computer’s answer did not prove that it comes from the code you scanned. Nothing was added. On the computer, show a new code and scan that one. If this happens again, it is a fault in the computer’s software, not something you did: report it.',
 };
 
+/** A sentence for every failure: a name of the core's that has none of its own never stands alone. */
 const why = (failure: unknown): string => {
   const { reason, code } = (failure ?? {}) as { reason?: string; code?: string };
-  return reasons[reason ?? ''] ?? reasons[code ?? ''] ?? reasonOf(failure);
+  const known = reasons[reason ?? ''] ?? reasons[code ?? ''];
+  if (known) return known;
+  if (failure instanceof Error || !reason) return reasonOf(failure);
+  return `Linking didn’t work (${reason}). Show a new code on the computer and scan that one.`;
 };
 
 /**
