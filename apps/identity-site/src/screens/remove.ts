@@ -7,6 +7,7 @@ import {
   caution,
   choices,
   linkTo,
+  node,
   paragraph,
   problem,
   quiet,
@@ -29,23 +30,35 @@ export interface RemoveDeps extends Kept {
   unknown?: boolean;
 }
 
-export const UNKNOWN_TITLE = 'This ID isn’t on Coasys anymore';
+/** The title for an ID the store does not know. It names no server: one screen on every build. */
+export const UNKNOWN_TITLE = 'Can’t find this ID';
 
 /** Whether the store knows `scid`. A store that can't be reached counts as knowing it: nothing is known against it. */
 export async function storeKnows(store: StoreClient, scid: string): Promise<boolean> {
   return Boolean(await within(LIST_WAIT_MS, store.events(scid)).catch(() => []));
 }
 
+/** Where a person writes when an ID is missing. */
+export const CONTACT = 'contact@coasys.org';
+
 /**
- * The screen for an ID that this browser holds and the store does not know. `main` is the way out: it removes the
- * ID from this browser, which then leads on to making a new one.
+ * The screen for an ID that this browser holds and the store does not know. This device may hold the only copy of the
+ * master key, so the screen leads with `retry` and a contact, and `remove` waits behind a warning step. It is the same
+ * on every build and names no server.
  */
-export function showUnknownId(stage: Stage, main: HTMLElement): void {
+export function showUnknownId(stage: Stage, remove: () => unknown, retry: () => unknown): void {
+  const mail = node('a', CONTACT);
+  mail.href = `mailto:${CONTACT}`;
+  const warn = (): void =>
+    stage.show(
+      'Remove this ID from this device?',
+      caution('This device may have the only copy of your master key. If your ID comes back, you need your recovery phrase to use it.'),
+      actions(button('Remove it', remove, 'danger'), button('Keep it', retry)),
+    );
   stage.show(
     UNKNOWN_TITLE,
-    paragraph('It’s still on this device, but Coasys can’t find it.'),
-    paragraph('Remove it here and make a new one.'),
-    actions(main),
+    paragraph('It’s still on this device. Try again in a few minutes. If it’s still missing, email ', mail, '.'),
+    actions(button('Try again', retry, 'main'), button('Remove it', warn, 'txt away')),
   );
 }
 
