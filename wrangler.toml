@@ -84,11 +84,13 @@ routes = [
 [env.staging.vars]
 ENVIRONMENT = "staging"
 VOUCH_START_DELAY_MS = "1500"
-# Staging mails only the addresses on EMAIL_ALLOWLIST
-EMAIL_SENDER = "allowlist"
+# Open sign-up, as on dev: everybody may get the code mail; the captcha and the rate limits protect the
+# mail account. For a closed test, set EMAIL_SENDER = "allowlist" and EMAIL_ALLOWLIST as a Worker secret
+# (wrangler secret put EMAIL_ALLOWLIST --env staging): this repository is public, so a list of addresses
+# never goes in this file.
+EMAIL_SENDER = "http"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
-EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
 # The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
 CAPTCHA = "turnstile"
 TURNSTILE_SITE_KEY = "0x4AAAAAAHKNN75qIKyyAOtc"

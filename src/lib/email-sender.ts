@@ -9,7 +9,7 @@
  * - `HttpEmailSender` with `EMAIL_API_STYLE=mailgun`: Mailgun's `POST /v3/<domain>/messages`,
  *   which takes a form (`from`, `to`, `subject`, `text`, `html`) with HTTP Basic auth `api:<EMAIL_API_KEY>`
  *   (EU region: `https://api.eu.mailgun.net/v3/<domain>/messages`; set the URL).
- * - `AllowListEmailSender`: staging. Only addresses on `EMAIL_ALLOWLIST`
+ * - `AllowListEmailSender`: a closed test. Only addresses on `EMAIL_ALLOWLIST`
  *   (exact addresses, or `@domain` for a whole domain) reach the inner
  *   sender; the rest are dropped with a log line that does not name them.
  * - `LogEmailSender`: dev and tests. Writes the message, code included, to
