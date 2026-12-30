@@ -271,6 +271,24 @@ describe('the create page', () => {
     expect(w.kept.saved()).toMatchObject({ scid: 'other' });
   });
 
+  it('publishes no second ID when another tab got one while the page solved', async () => {
+    let w!: Awaited<ReturnType<typeof start>>;
+    const solve = vi.fn(async (scid: string, bits: number) => {
+      await sealMaster(w.kept.vault, 'other', { index: 0, secret: new Uint8Array(32).fill(7) });
+      return solvePow(scid, bits, { solver: referenceSolver, roundTries: 100 });
+    });
+    w = await start({ solve }, ['other']);
+    await w.page.sees('Write these');
+    const words = w.shown();
+    await w.page.press('I wrote them down');
+    await w.tap(words);
+    await w.page.sees('You already have an ID here');
+    expect(solve).toHaveBeenCalledOnce();
+    // The bits, then the read that asks whether the store knows the other ID; nothing is published.
+    expect(w.net.calls).toEqual(['GET /v1/pow', 'GET /v1/logs/other']);
+    expect(w.kept.saved()).toMatchObject({ scid: 'other' });
+  });
+
   it('does not start in a linked browser, which has an ID too', async () => {
     const w = await start({ linked: { load: async () => ({ scid: 'QmLinked' }) as LinkedKey } }, ['QmLinked']);
     expect(w.page.text()).toContain('You already have an ID here');

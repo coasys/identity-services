@@ -189,6 +189,9 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
             ? null
             : await solve(log.scid, bits, (fraction) => (bar.value = Math.round(fraction * 100)));
       }
+      // The solve takes seconds: check again right before event #0 goes out.
+      if (over) return;
+      if (await already()) return wipe();
       stage.wait('Creating your ID');
       await store.appendEvents(log.scid, log.events, proof ?? undefined);
     } catch (failure) {
