@@ -89,8 +89,12 @@ VOUCH_START_DELAY_MS = "1500"
 # (wrangler secret put EMAIL_ALLOWLIST --env staging): this repository is public, so a list of addresses
 # never goes in this file.
 EMAIL_SENDER = "http"
-EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
-EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
+# Mailgun (EU), the sending domain dev.coasys.id that dev uses. EMAIL_FROM must be on a domain the
+# Mailgun account has verified; a staging domain of its own changes the URL path and EMAIL_FROM together.
+# EMAIL_API_KEY (a sending key of that domain) is a secret.
+EMAIL_API_STYLE = "mailgun"
+EMAIL_API_URL = "https://api.eu.mailgun.net/v3/dev.coasys.id/messages"
+EMAIL_FROM = "Coasys ID <noreply@dev.coasys.id>"
 # The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
 CAPTCHA = "turnstile"
 TURNSTILE_SITE_KEY = "0x4AAAAAAHKNN75qIKyyAOtc"
