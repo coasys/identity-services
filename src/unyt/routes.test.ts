@@ -85,7 +85,7 @@ interface Call {
   body: unknown;
 }
 let calls: Call[];
-let answer: (call: Call) => Response;
+let answer: (call: Call) => Response | Promise<Response>;
 
 const PROVISION = {
   roles: {
@@ -473,6 +473,36 @@ describe('POST /api/unyt/join: joining', () => {
     expect(results.filter((res) => res.status === 409).every((res) => res.body.error.code === 'agent-limit')).toBe(true);
     expect(await rows()).toHaveLength(3);
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(3);
+  });
+
+  it('holds the cap when a parallel failed join of the same key drops the reservation of a join still in flight', async () => {
+    const useEnv = { ...configured, MAX_AGENTS_PER_IDENTITY: '1' };
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const inFlight = new Promise<void>((resolve) => (reached = resolve));
+    let joinsOfOne = 0;
+    answer = async (call) => {
+      if (call.method === 'GET') return Response.json(PROVISION);
+      const key = (call.body as { agent_key: string }).agent_key;
+      if (key !== AGENT(1)) return Response.json({ status: 'ready', session: `sess-${key}` });
+      joinsOfOne += 1;
+      if (joinsOfOne > 1) return Response.json({ error: { code: 'agent_already_joined' } }, { status: 409 });
+      // The first join of key 1 is taken upstream, and its answer is slow to come back.
+      reached();
+      await held;
+      return Response.json({ status: 'ready', session: 'sess-1' });
+    };
+
+    const first = join({ agentKey: AGENT(1) }, { useEnv });
+    await inFlight;
+    const second = await join({ agentKey: AGENT(1) }, { useEnv }); // upstream 409: the key is joined
+    const other = await join({ agentKey: AGENT(2) }, { useEnv });
+    release();
+    const statuses = [(await first).status, second.status, other.status];
+
+    expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+    expect((await rows()).filter((row) => row.did === DID_A)).toHaveLength(1);
   });
 
   it('answers 413 body-too-large for a body over 16 KB, before the membrane, and takes one of exactly 16 KB', async () => {

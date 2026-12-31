@@ -129,11 +129,11 @@ export function createUnytRoutes(
     let row = await held();
     if (row?.provision) return kept(row.provision);
     const config = joiningConfig(c.env);
+    const max = envNumber(c.env.MAX_AGENTS_PER_IDENTITY, DEFAULT_MAX_AGENTS_PER_IDENTITY);
+    if (!Number.isSafeInteger(max) || max < 0) {
+      throw new UnytJoinError(503, 'joining-unconfigured', 'MAX_AGENTS_PER_IDENTITY is not a whole number');
+    }
     if (!row) {
-      const max = envNumber(c.env.MAX_AGENTS_PER_IDENTITY, DEFAULT_MAX_AGENTS_PER_IDENTITY);
-      if (!Number.isSafeInteger(max) || max < 0) {
-        throw new UnytJoinError(503, 'joining-unconfigured', 'MAX_AGENTS_PER_IDENTITY is not a whole number');
-      }
       // The count and the reservation are one statement, so parallel requests cannot pass the cap.
       const createdAt = Date.now();
       const reserved = await c.env.DB.prepare(
@@ -163,10 +163,18 @@ export function createUnytRoutes(
       }
       // Kept before the provision call, so a failed provision is retried without a second join;
       // an upsert, as a parallel failed join of the same identity may have deleted the reservation.
-      await db
-        .insert(unytAgents)
-        .values({ agentKey, did, session, createdAt: Date.now() })
-        .onConflictDoUpdate({ target: unytAgents.agentKey, set: { session }, setWhere: eq(unytAgents.did, did) });
+      // Under the cap like the reservation: while the row was gone, another key may have taken its slot.
+      const stored = await c.env.DB.prepare(
+        'INSERT INTO unyt_agents (agent_key, did, session, created_at) SELECT ?1, ?2, ?3, ?4 ' +
+          'WHERE (SELECT COUNT(*) FROM unyt_agents WHERE did = ?2 AND agent_key <> ?1) < ?5 ' +
+          'ON CONFLICT (agent_key) DO UPDATE SET session = excluded.session WHERE did = ?2',
+      )
+        .bind(agentKey, did, session, Date.now(), max)
+        .run();
+      if (stored.meta.changes !== 1) {
+        await held();
+        throw new UnytJoinError(409, 'agent-limit', `this identity already has ${max} agent keys`);
+      }
     }
 
     const proof = await fetchProvision(config, fetcher, session);
