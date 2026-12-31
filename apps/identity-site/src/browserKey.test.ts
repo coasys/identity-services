@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { linkStore, phoneWithIdentity } from '../tests/linkStore.ts';
 import { heldNames } from '../tests/locks.ts';
+import { verifies } from '../tests/signature.ts';
 import { memoryBrowserKeyVault } from '../tests/vault.ts';
 import { forget, linkStatus, makeKey, sign, withEnc } from './browserKey.ts';
 
@@ -39,8 +40,10 @@ describe('the browser key', () => {
   it('signs with the key it made', async () => {
     const key = await makeKey();
     const bytes = new TextEncoder().encode('statement');
-    expect(await sign(key, bytes)).toMatch(/^z/);
-    expect(await sign(key, bytes)).toBe(await sign(key, bytes));
+    const proof = await sign(key, bytes);
+    expect(await verifies(key.signMultikey, proof, bytes)).toBe(true);
+    expect(await verifies(key.signMultikey, proof, new TextEncoder().encode('statemenT'))).toBe(false);
+    expect(await verifies((await makeKey()).signMultikey, proof, bytes)).toBe(false);
   });
 });
 
