@@ -141,7 +141,7 @@ Errors are the Worker's `{error: {code, message}, correlationId}`:
 
 The address goes to the joining service and nowhere else: it is never stored, logged or put in an error.
 
-- **Config:** vars per env `STORE_KEYS` (comma-separated multikeys, the universe seed's `identityStore.keys` in ad4m `seeds/`: dev and staging are set; production's seed has no key yet, so production refuses every membrane until it is filled), `JOINING_SERVICE_URL` (base URL, with or without `/v1`), `JOINING_SERVICE_PARTNER_ID`, `MAX_AGENTS_PER_IDENTITY`; secret `JOINING_SERVICE_API_KEY` (`wrangler secret put JOINING_SERVICE_API_KEY --env <env>`). `JOINING_SERVICE_URL` and `JOINING_SERVICE_PARTNER_ID` are empty in every env of `wrangler.toml` until the partner account exists: the route answers `503` until then.
+- **Config:** vars per env `STORE_KEYS` (comma-separated multikeys, the universe seed's `identityStore.keys` in ad4m `seeds/`: dev and staging are set; production's seed has no key yet, so production refuses every membrane until it is filled), `JOINING_SERVICE_URL` (base URL, with or without `/v1`), `JOINING_SERVICE_PARTNER_ID`, `MAX_AGENTS_PER_IDENTITY`; secret `JOINING_SERVICE_API_KEY` (`wrangler secret put JOINING_SERVICE_API_KEY --env <env>`). Staging's `JOINING_SERVICE_URL` is Unyt's dev network, `https://joining.unyt.dev`: the ad4m staging seed trusts that network's signer, so staging pays no real HoloFuel. Production's will be MainNet (`https://1-0-0-joining.unyt.co`). An empty `JOINING_SERVICE_URL` or `JOINING_SERVICE_PARTNER_ID` (dev and production, and staging's partner id until the partner account exists) makes the route answer `503`.
 
 ## Deploying
 
