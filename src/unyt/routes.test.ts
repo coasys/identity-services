@@ -640,7 +640,7 @@ describe('POST /api/unyt/join: JOINING_MODE=self (the dev signer)', () => {
     expect(taken.body.error.code).toBe('agent-already-joined');
   });
 
-  it.each(['staging', 'production', 'development-x', ''])('refuses the mode in the environment %j: nothing is signed or kept', async (environment) => {
+  it.each(['production', 'development-x', '', 'prod'])('refuses the mode in the environment %j: nothing is signed or kept', async (environment) => {
     const res = await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: environment }) });
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('joining-mode-refused');
@@ -649,13 +649,22 @@ describe('POST /api/unyt/join: JOINING_MODE=self (the dev signer)', () => {
     expect(await rows()).toEqual([]);
   });
 
-  it('refuses it in staging and production even when a proof for the key is already kept', async () => {
+  it('refuses it in production even when a proof for the key is already kept', async () => {
     await join({ agentKey: KEY(1) }, { useEnv: self() });
-    for (const environment of ['staging', 'production']) {
-      const res = await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: environment }) });
-      expect(res.status).toBe(503);
-      expect(res.body.error.code).toBe('joining-mode-refused');
-    }
+    const res = await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: 'production' }) });
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('joining-mode-refused');
+  });
+
+  it('is ready for staging: signs there once a person has set the staging values, and says what is missing before', async () => {
+    const unset = { UNYT_SIGNER_KEY: undefined, UNYT_SIGNER: undefined, UNYT_DNA_HASH: undefined, UNYT_NETWORK_SEED: undefined, UNYT_PROGENITOR: undefined };
+    const missing = await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: 'staging', ...unset }) });
+    expect(missing.status).toBe(503);
+    expect(missing.body.error.message).toBe(
+      'not configured: UNYT_SIGNER_KEY, UNYT_SIGNER, UNYT_DNA_HASH, UNYT_NETWORK_SEED, UNYT_PROGENITOR',
+    );
+    expect((await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: 'staging' }) })).status).toBe(200);
+    expect(calls).toEqual([]);
   });
 
   it('answers 503 joining-unconfigured for a missing or wrong signer setting, and keeps nothing', async () => {
@@ -681,10 +690,11 @@ describe('JOINING_MODE=self in wrangler.toml', () => {
     const next = wrangler.indexOf('\n[', start + 1);
     return wrangler.slice(start, next === -1 ? undefined : next);
   };
-  it('is set in env.dev only', () => {
+  it('is set in env.dev only: staging and production set no mode and no signer value', () => {
     expect(section('dev')).toContain('JOINING_MODE = "self"');
-    expect(section('staging')).not.toContain('JOINING_MODE');
-    expect(section('production')).not.toContain('JOINING_MODE');
+    for (const name of ['staging', 'production']) {
+      expect(section(name)).not.toMatch(/JOINING_MODE|UNYT_/);
+    }
     expect(wrangler.slice(0, wrangler.indexOf('[env.dev]'))).not.toContain('JOINING_MODE');
   });
   it('keeps no key in the file', () => {

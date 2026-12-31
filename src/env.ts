@@ -31,8 +31,8 @@ export interface Env {
   JOINING_SERVICE_PARTNER_ID?: string; // our partner id at the joining service
   JOINING_SERVICE_API_KEY?: string; // secret: sent as X-Partner-Api-Key
   MAX_AGENTS_PER_IDENTITY?: string; // provisioned agent keys per identity (default 3)
-  // Unyt joining by our own signer, dev only: see README.md "Unyt joining" and src/unyt/self.ts
-  JOINING_MODE?: string; // 'service' (default) | 'self'; 'self' is refused unless ENVIRONMENT is 'dev' (or 'development')
+  // Unyt joining by our own signer (dev; staging when it has one; never production): see README.md "Unyt joining" and src/unyt/self.ts
+  JOINING_MODE?: string; // 'service' (default) | 'self'; 'self' is refused unless ENVIRONMENT is 'dev', 'staging' or 'development'
   UNYT_SIGNER_KEY?: string; // secret: 64 hex chars, the Ed25519 seed of the dev network's joining signer
   UNYT_SIGNER?: string; // public: the signer's agent key (uhCAk…), the one the ad4m dev seed trusts
   UNYT_DNA_HASH?: string; // public: the alliance DNA hash for the network seed, progenitor and signer below (uhC0k…)

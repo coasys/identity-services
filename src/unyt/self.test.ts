@@ -85,13 +85,14 @@ describe('JOINING_MODE', () => {
     expect(joiningMode(settings({ JOINING_MODE: 'service', ENVIRONMENT: 'production' }))).toBe('service');
   });
 
-  it('is self in dev (and in local development)', () => {
-    expect(joiningMode(settings({ ENVIRONMENT: 'dev' }))).toBe('self');
-    expect(joiningMode(settings({ ENVIRONMENT: 'development' }))).toBe('self');
+  it('is self in dev, in staging and in local development', () => {
+    for (const environment of ['dev', 'staging', 'development']) {
+      expect(joiningMode(settings({ ENVIRONMENT: environment }))).toBe('self');
+    }
   });
 
-  it.each(['staging', 'production', '', 'Dev', 'dev '])('refuses self in the environment %j', (environment) => {
-    expect(() => joiningMode(settings({ ENVIRONMENT: environment }))).toThrowError(/dev environment only/);
+  it.each(['production', '', 'Dev', 'dev ', 'Staging', 'prod', 'staging-2'])('refuses self in the environment %j', (environment) => {
+    expect(() => joiningMode(settings({ ENVIRONMENT: environment }))).toThrowError(/dev and staging environments only/);
   });
 
   it('refuses a mode it does not know', () => {

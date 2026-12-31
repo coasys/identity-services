@@ -1,5 +1,5 @@
 /**
- * The dev universe's own joining signer (`JOINING_MODE=self`, `[env.dev]` only).
+ * A universe's own joining signer (`JOINING_MODE=self`: dev, and staging once it has one).
  *
  * The ad4m development seed trusts one joining signer (`unytTrustedSigners`), the key of the private
  * dev network, not Unyt's. This issues the proof that signer would: the membrane proof of
@@ -14,15 +14,20 @@
  * (network seed, progenitor, signer), and only the Rust build can compute it (`ad4m unyt
  * testnet-provision` prints it as `dnaHash`). Take it again when the bundled DNA changes.
  *
- * The signer key is a dev secret (`wrangler secret put UNYT_SIGNER_KEY --env dev`). Staging and
- * production refuse the mode, and nothing here puts the key in a log, an answer or an error.
+ * The signer key is a secret (`wrangler secret put UNYT_SIGNER_KEY --env <env>`; the dev one is a dev secret,
+ * a staging one is made and set by a person). Production refuses the mode, and nothing here puts the key in a
+ * log, an answer or an error.
  */
 import type { Env } from '../env';
 import { base64UrlDecode, decodeEd25519Multikey, hexToBytes, vouchingKeyFromSeed, type Bytes } from '../vouch/note';
 import { parseProvision, UnytJoinError, type JoiningProof } from './joining';
 
-/** The `ENVIRONMENT` values that may sign: the deployed dev Worker, and a local `wrangler dev`. */
-const SELF_ENVIRONMENTS = ['dev', 'development'];
+/**
+ * The `ENVIRONMENT` values that may sign: the deployed dev Worker, a local `wrangler dev`, and staging
+ * (a network of our own, once a person has made its signer; `wrangler.toml` sets nothing for staging yet).
+ * Production joins through Unyt's MainNet joining service and never signs.
+ */
+const SELF_ENVIRONMENTS = ['dev', 'development', 'staging'];
 
 /** The role of the alliance DNA in a provision (the executor reads `roles.alliance`). */
 const ROLE = 'alliance';
@@ -33,7 +38,7 @@ export function joiningMode(env: Env): 'service' | 'self' {
   if (mode === '' || mode === 'service') return 'service';
   if (mode !== 'self') throw new UnytJoinError(503, 'joining-unconfigured', 'JOINING_MODE must be "service" or "self"');
   if (!SELF_ENVIRONMENTS.includes(env.ENVIRONMENT)) {
-    throw new UnytJoinError(503, 'joining-mode-refused', 'JOINING_MODE=self is for the dev environment only');
+    throw new UnytJoinError(503, 'joining-mode-refused', 'JOINING_MODE=self is for the dev and staging environments only');
   }
   return 'self';
 }
