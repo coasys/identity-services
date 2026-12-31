@@ -107,30 +107,36 @@ An email check that vouches one identity per address. The identity store admits 
 ```
 POST /api/unyt/join
 X-Coasys-Membrane: <membrane header>
+X-Unyt-Agent-Signature: <base64url of the Ed25519 signature of the body by the agent key>
 Content-Type: application/json
-{ "agentKey": "uhCAk…", "email": "person@example.com" }
+{ "agentKey": "uhCAk…", "email": "person@example.com", "did": "did:scid:coasys:1:…",
+  "audience": "https://coasys.id", "issuedAt": 1800000000 }
 
 200 { "membrane_proofs": {...}, "roles": {...}, "network_config": {...}, "linker_urls": [...] }
 ```
+
+All five body fields are required. `agentKey` is a Holochain AgentPubKey: `u` (multibase) + base64url, no padding, of 39 bytes (`0x84 0x20 0x24`, the 32-byte Ed25519 public key, 4 location bytes). `did` is the DID of the membrane pass, `audience` the base URL the executor posts to (the origin: no path, no trailing slash), `issuedAt` unix seconds. `X-Unyt-Agent-Signature` is base64url (no padding) of the 64-byte Ed25519 signature, by the private key of `agentKey`, over the exact body bytes sent. The membrane proves only the identity, and the executor puts it on every language's writes to a seed service: the agent signature proves the caller holds the agent key it asks to join.
 
 The answer has the keys the provision has (`membrane_proofs` always). Steps:
 
 1. **Size.** A body over 16 KB answers `413 body-too-large` before anything reads it.
 2. **Membrane.** The header carries a pass the identity store signed (`{did, key, exp}`) and this request signed by the pass's key (ad4m `ad4m-identity-core/src/membrane.rs`, checked by `@coasys/identity-wasm`'s `verifyMembrane`, the check of the link server and the bootstrap store gateway). `aud` is the request URL's host (with its port, if any), the body hash is over the raw body bytes. The pass must be signed by one of `STORE_KEYS`.
 3. **Rate limit.** 20 requests an hour per identity (the pass's `did`), cached answers included; counted per isolate.
-4. **Vouch.** A `vouches` row must bind the address (`email_hmac`, as vouching computes it: `canonicalEmail`, `VOUCH_SECRET`) to the pass's `did`.
-5. **Cache.** An agent key already provisioned for this identity answers the kept provision, with no call to the joining service; a key held by another identity (in any state) answers `409 agent-already-joined`.
-6. **Reservation and cap.** A new key gets its `unyt_agents` row (agent key, did; no session, no provision, no address) before any call to the joining service, in one statement that inserts only while the identity has fewer than `MAX_AGENTS_PER_IDENTITY` rows (default 3), so parallel requests cannot pass the cap. Every row of the identity counts: reserved, joined and provisioned. No row inserted means the cap (`409 agent-limit`), or the key's row already exists: another identity's is `409 agent-already-joined`, this identity's carries on from where it stands.
-7. **Join.** `POST {JOINING_SERVICE_URL}/v1/join` with `X-Partner-Api-Key` and `{agent_key, claims: {email}, delegated_verification: {partner_id, verified_at: now, verification_method: "coasys_id_vouch", reference_id: did, attested_claims: {email}}}`. On `{status: "ready", session}` the session is stored in the row at once. A failed join deletes the row (while it has no session), so it uses up nothing; if the joining service answers `409 agent_already_joined` and a parallel request of this identity has stored a session or provision meanwhile, that one is used.
-8. **Provision.** `GET …/v1/join/{session}/provision`. The provision (legacy `membrane_proofs`, or `roles.<role>.{membrane_proof, dna_modifiers}`, `network_config`, `linker_urls`) is kept in the row and answered. A failed provision keeps the row with its session: the next request for the key goes straight to the provision call, with no second join.
+4. **Agent signature.** Before any lookup or write, six checks, in order; the first that fails answers `403 agent-signature-invalid`, the message starting with its name: (1) `signature-header`: the header is there and is canonical base64url of 64 bytes; (2) `agent-key`: `agentKey` decodes to 39 bytes with the prefix `0x84 0x20 0x24`; (3) `signature`: the signature verifies over the raw body bytes (the bytes the membrane hashed) with the 32-byte key (WebCrypto Ed25519); (4) `did`: `did` is the pass's DID; (5) `audience`: `audience` is the request URL's origin (scheme, host, port); (6) `issued-at`: `issuedAt` is at most 300 s from the server's clock, either way. There is no nonce store: a replay within the window by the same identity gets the same answer (the kept provision); another identity fails (4), a later replay fails (6).
+5. **Vouch.** A `vouches` row must bind the address (`email_hmac`, as vouching computes it: `canonicalEmail`, `VOUCH_SECRET`) to the pass's `did`.
+6. **Cache.** An agent key already provisioned for this identity answers the kept provision, with no call to the joining service; a key held by another identity (in any state) answers `409 agent-already-joined`.
+7. **Reservation and cap.** A new key gets its `unyt_agents` row (agent key, did; no session, no provision, no address) before any call to the joining service, in one statement that inserts only while the identity has fewer than `MAX_AGENTS_PER_IDENTITY` rows (default 3), so parallel requests cannot pass the cap. Every row of the identity counts: reserved, joined and provisioned. No row inserted means the cap (`409 agent-limit`), or the key's row already exists: another identity's is `409 agent-already-joined`, this identity's carries on from where it stands.
+8. **Join.** `POST {JOINING_SERVICE_URL}/v1/join` with `X-Partner-Api-Key` and `{agent_key, claims: {email}, delegated_verification: {partner_id, verified_at: now, verification_method: "coasys_id_vouch", reference_id: did, attested_claims: {email}}}`. On `{status: "ready", session}` the session is stored in the row at once. A failed join deletes the row (while it has no session), so it uses up nothing; if the joining service answers `409 agent_already_joined` and a parallel request of this identity has stored a session or provision meanwhile, that one is used.
+9. **Provision.** `GET …/v1/join/{session}/provision`. The provision (legacy `membrane_proofs`, or `roles.<role>.{membrane_proof, dna_modifiers}`, `network_config`, `linker_urls`) is kept in the row and answered. A failed provision keeps the row with its session: the next request for the key goes straight to the provision call, with no second join.
 
 Errors are the Worker's `{error: {code, message}, correlationId}`:
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `VALIDATION` | the body is not `{agentKey, email}` (`agentKey` a `uhCAk…` agent key) |
+| 400 | `VALIDATION` | the body is not `{agentKey, email, did, audience, issuedAt}` (`agentKey` a `uhCAk…` agent key, `issuedAt` an integer) |
 | 401 | `membrane-required` | no `X-Coasys-Membrane` header |
 | 401 | `membrane-invalid` | the header fails the check; the message starts with the failed check (`audience`, `body`, `pass-signature`, `pass-expired`, …); also when `STORE_KEYS` is empty |
+| 403 | `agent-signature-invalid` | the agent signature fails; the message starts with the failed check (`signature-header`, `agent-key`, `signature`, `did`, `audience`, `issued-at`) and never holds the signature |
 | 403 | `email-not-vouched` | no vouch binds this address to the pass's `did` |
 | 409 | `agent-limit` | the identity has `MAX_AGENTS_PER_IDENTITY` keys (reserved, joined or provisioned) |
 | 409 | `agent-already-joined` | the key is held by another identity, or the joining service has it (`409 agent_already_joined`) and we keep no session for it |

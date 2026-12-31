@@ -7,6 +7,7 @@ import { MEMBRANE_HEADER, requireMembrane } from '../middleware/membrane';
 import { rateLimit } from '../middleware/rate-limit';
 import { createOpenAPIApp, ErrorResponseSchema } from '../openapi';
 import { emailHmac, envNumber } from '../vouch/service';
+import { AGENT_SIGNATURE_HEADER, AGENT_SIGNATURE_WINDOW_SECONDS, checkAgentSignature } from './agent-signature';
 import { fetchProvision, joinAgent, joiningConfig, UnytJoinError, type JoiningProof } from './joining';
 
 /** Agent keys (reserved, joined or provisioned) per identity, unless MAX_AGENTS_PER_IDENTITY says otherwise. */
@@ -37,6 +38,16 @@ const JoinBodySchema = z
       .regex(/^uhCAk[A-Za-z0-9_-]{48}$/, 'must be a Holochain agent key (uhCAk…)')
       .openapi({ example: 'uhCAkSvfYX0yKLWy0nyQJ1nJ7jT5LzXqC3gDPxn6wVJhCPFGoNVsU' }),
     email: z.string().trim().max(254).email().openapi({ example: 'person@example.org' }),
+    did: z
+      .string()
+      .openapi({ description: 'The DID of the identity whose membrane pass the request carries', example: 'did:scid:coasys:1:…' }),
+    audience: z
+      .string()
+      .openapi({ description: 'The base URL the executor posts to (the origin: no path, no trailing slash)', example: 'https://coasys.id' }),
+    issuedAt: z
+      .number()
+      .int()
+      .openapi({ description: `Unix seconds; at most ${AGENT_SIGNATURE_WINDOW_SECONDS} s from the server's clock`, example: 1_800_000_000 }),
   })
   .openapi('UnytJoinBody');
 
@@ -68,17 +79,27 @@ const joinRoute = createRoute({
   tags: ['Unyt'],
   summary: 'Get the Unyt joining proof for an agent key',
   description:
-    `Behind the Coasys membrane (header \`${MEMBRANE_HEADER}\`). The address must vouch the pass's identity. ` +
+    `Behind the Coasys membrane (header \`${MEMBRANE_HEADER}\`). The agent key signs the exact body bytes ` +
+    `(header \`${AGENT_SIGNATURE_HEADER}\`); the body names the pass's DID, this origin and a time within ` +
+    `${AGENT_SIGNATURE_WINDOW_SECONDS} s. The address must vouch the pass's identity. ` +
     'The joining service is asked once per agent key; the same identity asking again for the same key gets the kept answer.',
   request: {
-    headers: z.object({ [MEMBRANE_HEADER.toLowerCase()]: z.string().optional().openapi({ description: 'The membrane header' }) }),
+    headers: z.object({
+      [MEMBRANE_HEADER.toLowerCase()]: z.string().optional().openapi({ description: 'The membrane header' }),
+      [AGENT_SIGNATURE_HEADER.toLowerCase()]: z.string().optional().openapi({
+        description: 'base64url (no padding) of the Ed25519 signature, by the private key of `agentKey`, over the exact body bytes',
+      }),
+    }),
     body: { content: { 'application/json': { schema: JoinBodySchema } }, required: true },
   },
   responses: {
     200: { description: 'The provision', content: { 'application/json': { schema: JoinProofSchema } } },
-    400: error('The body is not `{agentKey, email}`'),
+    400: error('The body is not `{agentKey, email, did, audience, issuedAt}`'),
     401: error('`membrane-required` (no header) or `membrane-invalid` (the message names the failed check)'),
-    403: error('`email-not-vouched`: the address does not vouch the identity of the pass'),
+    403: error(
+      '`agent-signature-invalid`: the agent signature, the DID, the audience or the time failed (the message names the check); ' +
+        '`email-not-vouched`: the address does not vouch the identity of the pass',
+    ),
     409: error('`agent-limit`: the identity has its maximum of agent keys; `agent-already-joined`: the key is taken'),
     413: error(`\`body-too-large\`: the body has more than ${MAX_JOIN_BODY_BYTES} bytes`),
     429: error('`RATE_LIMITED`: 20 requests an hour per identity'),
@@ -101,8 +122,18 @@ export function createUnytRoutes(
   routes.use('/join', joinRateLimit);
 
   routes.openapi(joinRoute, async (c) => {
-    const { agentKey, email } = c.req.valid('json');
+    const body = c.req.valid('json');
+    const { agentKey, email } = body;
     const { did } = c.get('membranePass');
+    // The bytes the membrane read (Hono keeps them): the validated JSON is parsed from the same bytes.
+    await checkAgentSignature({
+      header: c.req.header(AGENT_SIGNATURE_HEADER),
+      raw: new Uint8Array(await c.req.arrayBuffer()),
+      body,
+      passDid: did,
+      origin: new URL(c.req.url).origin,
+      now: now(),
+    });
     const secret = c.env.VOUCH_SECRET;
     if (!secret || secret.length < 32) {
       throw new UnytJoinError(503, 'joining-unconfigured', 'not configured: VOUCH_SECRET');
