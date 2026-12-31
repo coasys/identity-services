@@ -343,7 +343,7 @@ export function hostOn(
       const body = claim(ticket, key.signMultikey, key.encMultikey, false, 'host', coSig, reveal) as object;
       await net.store.claim(scid, offerId, { ...body, reveal: undefined });
       keys.push(key.signMultikey);
-      return { joinHandle: 'j1' };
+      return { joinHandle: 'j1', deviceDid: `did:key:${key.signMultikey}` };
     },
     hostJoinStatus: async () => ({ state: 'active', reason: null }),
     sessionChallenge: async () => ({ challenge: 'ch', executor: 'did:key:zExec' }) as never,

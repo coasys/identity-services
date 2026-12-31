@@ -51,8 +51,9 @@ export interface Executor {
   /**
    * Starts the host's join of this identity from a node offer (`host.join`): the host makes its own device key and claims the offer.
    * `inviteSecret` is the secret of the operator's invite link, for a host that takes people by invite.
+   * `deviceDid` is the `did:key` of the device key the host made and claimed the offer with.
    */
-  hostJoin(did: string, offerString: string, inviteSecret?: string): Promise<{ joinHandle: string }>;
+  hostJoin(did: string, offerString: string, inviteSecret?: string): Promise<{ joinHandle: string; deviceDid: string }>;
   /** `pending`, `active`, `expired` or `failed` (`host.joinStatus`). */
   hostJoinStatus(joinHandle: string): Promise<{ state: string; reason: string | null }>;
   sessionChallenge(): Promise<SessionChallenge>;

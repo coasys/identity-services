@@ -100,16 +100,19 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   );
   await store.openOffer(scid, signedOffer);
   const offerId = (signedOffer as StoreOffer['offer']).offer.offerId;
-  let joinHandle: string;
-  try {
-    ({ joinHandle } = await host.hostJoin(did, offerString, deps.inviteSecret));
-  } catch (failure) {
-    // The offer would stay open at the store for nothing: take it back. The refusal is what the person needs to read.
-    await withMaster(vault, (master) =>
+  const takeBack = (): Promise<void> =>
+    withMaster(vault, (master) =>
       ops.signStoreRequest(master, events, store.storeKey, 'DELETE', offerPath(scid, offerId), new Uint8Array(), seconds()),
     )
       .then((header) => store.cancelOffer(scid, offerId, header))
       .catch(() => undefined);
+  let joinHandle: string;
+  let deviceDid: string;
+  try {
+    ({ joinHandle, deviceDid } = await host.hostJoin(did, offerString, deps.inviteSecret));
+  } catch (failure) {
+    // The offer would stay open at the store for nothing: take it back. The refusal is what the person needs to read.
+    await takeBack();
     const code = refusalCode(failure);
     if (deps.inviteSecret && code === 'invite-invalid') throw new HostJoinError(JOIN_REFUSED.badInvite);
     if (code === 'already-a-tenant') throw new HostJoinError(JOIN_REFUSED.earlierEntry);
@@ -136,6 +139,12 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
 
   // A claim whose device signature does not cover the offer throws here: nothing is added for it.
   const { deviceKey } = ops.checkClaim(signedOffer, claim) as { deviceKey: string };
+  // The claim comes from the store, and an unbound offer has no code for a person to compare: only the host's own
+  // answer says which key it made. A claim by any other key (the store's own, say) is not the host's.
+  if (`did:key:${deviceKey}` !== deviceDid) {
+    await takeBack();
+    throw new HostJoinError('The host didn’t claim the request itself. Nothing was added.');
+  }
 
   // The log may have grown during the wait: another tab, or this browser's own key.
   const head = (await store.events(scid)) ?? events;

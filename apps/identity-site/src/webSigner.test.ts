@@ -60,7 +60,7 @@ function fakeExecutor(refusals: string[] = []) {
     hostInfo: vi.fn(async () => ({ multiUser: true, signup: 'anyone', name: 'h', runByCoasys: false, full: false })),
     hostJoin: vi.fn(async () => {
       calls.push('join');
-      return { joinHandle: 'j1', tenantId: 't', deviceDid: 'd', rejoin: false };
+      return { joinHandle: 'j1', tenantId: 't', deviceDid: 'did:key:zHost', rejoin: false };
     }),
     hostJoinStatus: vi.fn(async () => ({ state: 'active' as const, reason: '' })),
     close: vi.fn(),
@@ -127,7 +127,7 @@ describe('the master signer', () => {
       executor: () => executor,
       join: {
         openNodeOffer: (() => ({ signedOffer: offer, offerString: 's' })) as never,
-        checkClaim: (() => ({})) as never,
+        checkClaim: (() => ({ deviceKey: 'zHost' })) as never,
         signAdd: (() => ({ add: true })) as never,
         signStoreRequest: (() => 'hdr') as never,
       },
@@ -180,7 +180,7 @@ describe('adding a host’s device', () => {
   const OFFER = { offer: { offerId: 'o1' } };
   const ops = (over: Partial<JoinOps> = {}): JoinOps => ({
     openNodeOffer: vi.fn(() => ({ signedOffer: OFFER, offerString: 'offer-string' })) as never,
-    checkClaim: vi.fn(() => ({ matchCode: '1234' })) as never,
+    checkClaim: vi.fn(() => ({ matchCode: '1234', deviceKey: 'zHost' })) as never,
     signAdd: vi.fn(() => ({ add: true })) as never,
     signStoreRequest: vi.fn((_m, _e, _k, method: string) => `hdr-${method}`) as never,
     ...over,
@@ -267,6 +267,21 @@ describe('adding a host’s device', () => {
     await expect(addHostedDevice(await deps(store, executor, join))).rejects.toMatchObject({ code: 'BadClaim' });
     expect(join.signAdd).not.toHaveBeenCalled();
     expect(seen.filter((r) => r.url.endsWith('/events'))).toEqual([]);
+  });
+
+  it('adds nothing for a claim by another key than the one the host made, and takes the offer back', async () => {
+    // The store serves the claim: a store that put its own key's claim there must not get that key added.
+    const { store, seen } = claimingStore({ state: 'claimed', claim: { deviceKey: 'zStore' } });
+    const { executor } = fakeExecutor();
+    const join = ops({ checkClaim: vi.fn(() => ({ matchCode: '1234', deviceKey: 'zStore' })) as never });
+    await expect(addHostedDevice(await deps(store, executor, join))).rejects.toThrow(
+      'The host didn’t claim the request itself',
+    );
+    expect(join.signAdd).not.toHaveBeenCalled();
+    expect(seen.filter((r) => r.url.endsWith('/events'))).toEqual([]);
+    expect(seen.filter((r) => r.method === 'DELETE').map((r) => r.url)).toEqual([
+      expect.stringContaining('/v1/offers/'),
+    ]);
   });
 
   it('refuses a host that takes no one, or is full, before touching the store', async () => {
