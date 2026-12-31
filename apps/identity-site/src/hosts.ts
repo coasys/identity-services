@@ -4,7 +4,7 @@ import { ENDED } from './browserSigner';
 import { NeedsLink } from './frame';
 import type { AddedHost } from './hostJoin';
 import { hostUrl } from './hostUrl';
-import { type Listed, type NoList, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault } from './record';
+import { type Listed, type NoList, type PhoneRecord, readAsLinked, RecordClosed, type RecordVault, shownName } from './record';
 import type { HostInfo } from './session';
 import type { StoreClient } from './store';
 import type { HostKeeper } from './webSigner';
@@ -64,7 +64,12 @@ export function hostOptions(listed: Listed, used: Record<string, number>): HostO
   const usedAt = (url: string) => used[url] ?? used[hostUrl(url)] ?? 0;
   return [...listed.hosts]
     .sort((a, b) => usedAt(b.url) - usedAt(a.url) || keyNumber(b.keyId) - keyNumber(a.keyId))
-    .map(({ name, url, loopback }) => ({ name, url, address: shownAddress(url), onlyThere: loopback }));
+    .map(({ name, url, loopback }) => ({
+      name: shownName(name) || shownAddress(url),
+      url,
+      address: shownAddress(url),
+      onlyThere: loopback,
+    }));
 }
 
 const listOf = (listed: Listed | undefined, used: Record<string, number>, canAdd: boolean): HostList => {
