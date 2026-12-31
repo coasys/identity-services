@@ -35,6 +35,18 @@ CAPTCHA=off
 # Fixed answer time of POST /api/vouch/email/start, in ms (default 1500, below 30000)
 # VOUCH_START_DELAY_MS=1500
 
+# ── Unyt joining (README.md "Unyt joining") ─────────────────────────
+# Comma-separated identity store multikeys that sign membrane passes; empty = every
+# POST /api/unyt/join answers 401 membrane-invalid.
+# STORE_KEYS=
+# The Holo joining service; any of the three empty = 503 joining-unconfigured.
+# JOINING_SERVICE_URL=
+# JOINING_SERVICE_PARTNER_ID=
+# Partner key, sent as X-Partner-Api-Key (a secret: wrangler secret put JOINING_SERVICE_API_KEY --env <env>)
+# JOINING_SERVICE_API_KEY=
+# Provisioned agent keys per identity (default 3)
+# MAX_AGENTS_PER_IDENTITY=3
+
 # ── Mail ────────────────────────────────────────────────────────────
 # log = write mails (codes included) to the worker log; http = send via an
 # HTTP email API; allowlist = http, but only to EMAIL_ALLOWLIST.

@@ -26,6 +26,7 @@
     "db:migrate:prod": "wrangler d1 migrations apply DB --env production --remote"
   },
   "dependencies": {
+    "@coasys/identity-wasm": "*",
     "@hono/zod-openapi": "^1.6.1",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.5",
@@ -42,9 +43,9 @@
   },
   "pnpm": {
     "overrides": {
-      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@a537e3db4d9fdb160cc33a68c10970f22346ba79",
-      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@a537e3db4d9fdb160cc33a68c10970f22346ba79",
-      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@a537e3db4d9fdb160cc33a68c10970f22346ba79"
+      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8",
+      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8",
+      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8"
     }
   }
 }
