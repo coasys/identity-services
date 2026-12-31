@@ -97,7 +97,7 @@ export interface FrameDeps {
   registry: Registry;
   /** The signer. Absent: the frame checks and shows the request, then answers `denied` (`no-signer`). */
   signer?: WebSigner;
-  /** The person's hosts, to pick from when the app names none. It throws only `NeedsLink`. Absent: the person types an address. */
+  /** The person's hosts, to pick from when the app names none. It throws only `NeedsLink`. Absent: the person types an address, and no renewal is signed. */
   hosts?: () => Promise<HostList>;
   /**
    * Gives this browser a key first, where it has none: the person creates an ID or brings theirs back (a phone),
@@ -211,6 +211,10 @@ function namedHost(host: string | undefined): string | undefined {
   }
 }
 
+/** Whether `host` is in the person's list: the hosts of the ID this browser holds. */
+const ownHost = (hosts: HostList, host: string | undefined): boolean =>
+  host !== undefined && hosts.options.some((option) => namedHost(option.url) === host);
+
 /**
  * The Connect page, a top-level popup of the app. It answers an app only at the origin the registry
  * knows and the browser reported for the message; everything else is refused without an answer.
@@ -278,7 +282,7 @@ export function startFrame(deps: FrameDeps): () => void {
     const hosts = await hostsOf(ask.app);
     if (!hosts) return undefined;
     const asked = namedHost(ask.request.host);
-    const own = asked !== undefined && hosts.options.some((option) => namedHost(option.url) === asked);
+    const own = ownHost(hosts, asked);
     // A redirect link is anybody's: a host it names that is not the person's own is never shown to them.
     const named = deps.redirect && !own ? undefined : asked;
     // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
@@ -398,9 +402,12 @@ export function startFrame(deps: FrameDeps): () => void {
     if (!deps.registry(event.origin)) return;
     try {
       if (!deps.signer) throw new Refused('no-signer', '');
-      // Only for a host the person has signed in to for this app, in this browser.
+      // Only for a host the person has signed in to for this app, in this browser, and that is in the list of the ID
+      // this browser holds now: the question of a sign-in without the picker.
       const host = namedHost(m.executor);
       if (host === undefined || !deps.approved?.has(event.origin, host)) throw new Refused('not-approved', '');
+      const hosts = deps.hosts ? await deps.hosts() : undefined;
+      if (!hosts || !ownHost(hosts, host)) throw new Refused('not-approved', '');
       const proof = await deps.signer.renew({
         origin: event.origin,
         executor: host,

@@ -27,7 +27,7 @@ export type DeniedCode =
   | 'host-unknown'
   /** The key here was changed somewhere else. */
   | 'old-key'
-  /** A renewal for a host that nobody approved for this app here. */
+  /** A renewal for a host that nobody approved for this app here, or that is not in the person's list. */
   | 'not-approved'
   | 'failed';
 
