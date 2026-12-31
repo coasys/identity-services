@@ -6,6 +6,7 @@ import { errorHandler } from './middleware/error-handler';
 import { corsForListedOrigins } from './middleware/cors';
 import { loggerMiddleware } from './middleware/logger';
 import { createOpenAPIApp } from './openapi';
+import { createUnytRoutes } from './unyt/routes';
 import { createVouchRoutes } from './vouch/routes';
 import { purgeVouching } from './vouch/service';
 import type { Env } from './env';
@@ -67,6 +68,8 @@ app.openapi(healthRoute, async (c) => {
 // rest of the domain (the DID context under /ns, the offer page /o) stays free.
 app.use('/api/vouch/*', corsForListedOrigins());
 app.route('/api/vouch', createVouchRoutes());
+// Server to server (the executor), behind the membrane: no CORS.
+app.route('/api/unyt', createUnytRoutes());
 
 app.doc31('/api/openapi.json', {
   openapi: '3.1.0',
@@ -78,6 +81,7 @@ app.doc31('/api/openapi.json', {
   tags: [
     { name: 'Health', description: 'Service health' },
     { name: 'Vouch', description: 'Email checks and vouching notes for identities' },
+    { name: 'Unyt', description: 'The Unyt (HoloFuel) joining proof of a vouched identity' },
   ],
   servers: [
     { url: 'http://localhost:8787', description: 'Local development' },

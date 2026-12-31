@@ -1,9 +1,9 @@
 # AGENTS.md
 
 ## What this is
-A pnpm workspace of two packages: one Cloudflare Worker at the root serving the identity stack's public services (today the email check and vouching), and the coasys.id static site in `apps/identity-site/` (Cloudflare Pages), which has its own AGENTS.md and README.md. The Worker answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev), and serves the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.`, `dev-check.`); the rest of each host is the identity site (its pages, among them the offer page `/o`) and the DID context (`/ns`). The hosting index is a separate service.
+A pnpm workspace of two packages: one Cloudflare Worker at the root serving the identity stack's public services (today the email check, vouching and the Unyt joining proof), and the coasys.id static site in `apps/identity-site/` (Cloudflare Pages), which has its own AGENTS.md and README.md. The Worker answers only under `/api/*` of `coasys.id` (production), `staging.coasys.id` (staging) and `dev.coasys.id` (dev), and serves the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.`, `dev-check.`); the rest of each host is the identity site (its pages, among them the offer page `/o`) and the DID context (`/ns`). The Worker issues the Unyt (HoloFuel) joining proof of an executor's agent key for vouched identities (`/api/unyt/join`): that was the last job of the hosting index (coasys/adam-executor-index), which it replaces.
 
-It is not a user-account service for executors, not billing, and not executor provisioning.
+It is not a user-account service for executors, not billing, and does not provision executors (the joining proof is for an agent key the executor already has).
 
 ## Commands
 `pnpm lint`, `pnpm typecheck`, `pnpm test` must all pass before a change is done; for a change in `apps/identity-site/` also `pnpm site:typecheck` and `pnpm site:test`. `pnpm test` runs only the Worker's tests (workerd); the site's run through `pnpm site:test`. Run `unset NODE_ENV` before `pnpm install`. See README.md for the rest.
@@ -24,6 +24,9 @@ See README.md. A feature owns its own folder under `src/` (routes, service logic
 
 ## Vouching
 Routes, tables, mail and config are in README.md ("Vouching"); operations in https://github.com/coasys/ops/blob/main/deploy/identity-services.md and https://github.com/coasys/ops/blob/main/runbooks/identity-services-keys.md. Code is in `src/vouch/`. The `/api/vouch/...` paths are a contract with WE custody and ad4m: do not rename them. Notes must stay byte-compatible with the Rust core; `src/vouch/test-vectors.ts` holds its output. `VOUCH_SECRET` must never be rotated.
+
+## Unyt joining
+Route, config, secrets and errors are in README.md ("Unyt joining"); code in `src/unyt/`, the membrane check in `src/middleware/membrane.ts`. `POST /api/unyt/join` is a contract with the ad4m executor: do not rename it or change its answer's shape. The membrane is checked by `@coasys/identity-wasm`'s `verifyMembrane` (the Rust rule of ad4m `ad4m-identity-core/src/membrane.rs`), never by a TypeScript copy, and never skipped: empty `STORE_KEYS` refuses every request. The route sends an address to the joining service but stores only its `email_hmac`; never log the address or `JOINING_SERVICE_API_KEY`, and never put the joining service's own message in an error (it may echo the address).
 
 ## Captcha
 `email/start` sends nothing before the server has checked a captcha token (`src/captcha/`). The coasys.id origin holds people's master keys: **no route of this Worker may load a third-party script on it**. Only the widget page may, and only on `CAPTCHA_PAGE_ORIGIN`. The contract with the identity site is `docs/captcha.md`; its messages and binding are versioned, change both sides together.

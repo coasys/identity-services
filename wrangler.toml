@@ -58,6 +58,14 @@ CAPTCHA_SITE_ORIGINS = "https://dev.coasys.id,https://coasys-id.invalid,capacito
 # capacitor:// on iOS. Staging and production
 # set none on purpose (tests/cors-config.test.ts). The origin decides nothing: see src/middleware/cors.ts.
 CORS_ORIGINS = "https://coasys-id.invalid,capacitor://coasys-id.invalid"
+# The membrane of POST /api/unyt/join: the identity store keys of the development universe
+# (ad4m seeds/development.json identityStore.keys). Empty: every membrane is refused.
+STORE_KEYS = "z6Mkgy6ktQoSb5o5gmCs2Z9Pbd5nADKiAb2iQnjg1SV1e166"
+# Unyt joining (README.md "Unyt joining"). Empty: the route answers 503 joining-unconfigured.
+# JOINING_SERVICE_API_KEY is a secret.
+JOINING_SERVICE_URL = ""
+JOINING_SERVICE_PARTNER_ID = ""
+MAX_AGENTS_PER_IDENTITY = "3"
 
 [env.dev.triggers]
 crons = ["17 * * * *"]
@@ -79,7 +87,7 @@ routes = [
 ]
 
 # Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
-# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY TURNSTILE_SECRET_KEY; optional VOUCH_ADMIN_TOKEN and
+# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY TURNSTILE_SECRET_KEY JOINING_SERVICE_API_KEY; optional VOUCH_ADMIN_TOKEN and
 # VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See coasys/ops runbooks/identity-services-keys.md.
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -100,6 +108,14 @@ CAPTCHA = "turnstile"
 TURNSTILE_SITE_KEY = "0x4AAAAAAHKNN75qIKyyAOtc"
 CAPTCHA_PAGE_ORIGIN = "https://staging-check.coasys.id"
 CAPTCHA_SITE_ORIGINS = "https://staging.coasys.id"
+# The membrane of POST /api/unyt/join: the identity store keys of the staging universe
+# (ad4m seeds/staging.json identityStore.keys). Empty: every membrane is refused.
+STORE_KEYS = "z6MkqKssg6vN33QzZxxa2uAoFk7QCtoHgCtYk6QJDSeKobBN"
+# Unyt joining (README.md "Unyt joining"). Empty: the route answers 503 joining-unconfigured.
+# JOINING_SERVICE_API_KEY is a secret.
+JOINING_SERVICE_URL = ""
+JOINING_SERVICE_PARTNER_ID = ""
+MAX_AGENTS_PER_IDENTITY = "3"
 
 # Purge expired vouching rows hourly
 [env.staging.triggers]
@@ -132,6 +148,15 @@ CAPTCHA = "turnstile"
 TURNSTILE_SITE_KEY = "REPLACE_WITH_PRODUCTION_TURNSTILE_SITE_KEY"
 CAPTCHA_PAGE_ORIGIN = "https://check.coasys.id"
 CAPTCHA_SITE_ORIGINS = "https://coasys.id"
+# The membrane of POST /api/unyt/join: the identity store keys of the production universe
+# (ad4m seeds/production.json identityStore.keys, empty until the production store has a key).
+# Empty: every membrane is refused.
+STORE_KEYS = ""
+# Unyt joining (README.md "Unyt joining"). Empty: the route answers 503 joining-unconfigured.
+# JOINING_SERVICE_API_KEY is a secret.
+JOINING_SERVICE_URL = ""
+JOINING_SERVICE_PARTNER_ID = ""
+MAX_AGENTS_PER_IDENTITY = "3"
 
 [env.production.triggers]
 crons = ["17 * * * *"]
