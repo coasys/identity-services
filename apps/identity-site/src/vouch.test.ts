@@ -65,6 +65,9 @@ describe('the email check', () => {
     [503, { error: 'captcha-unavailable' }, { kind: 'captcha-unavailable' }],
     [503, { error: 'vouch-unavailable' }, { kind: 'unavailable' }],
     [400, { error: { code: 'VALIDATION' } }, { kind: 'unavailable' }],
+    [400, { error: { code: 'VALIDATION', message: 'did: Invalid input' } }, { kind: 'unavailable' }],
+    [400, { error: { code: 'VALIDATION', message: 'email: Invalid email address' } }, { kind: 'address' }],
+    [400, { error: { code: 'VALIDATION', message: 'did: Too big; email: Invalid email address' } }, { kind: 'address' }],
   ])('names why no code was sent: %i %o', async (status, body, expected) => {
     const http = vi.fn((_url: string, _init?: RequestInit) => reply(status, body)());
     const captcha = { token: 't', nonce: 'n' };
@@ -87,5 +90,6 @@ describe('the email check', () => {
     expect(vouchMessage({ kind: 'tries' })).toContain('new one');
     expect(vouchMessage({ kind: 'expired' })).toContain('new one');
     expect(vouchMessage({ kind: 'already-vouched' })).toContain('another ID');
+    expect(vouchMessage({ kind: 'address' })).toContain('email address');
   });
 });
