@@ -32,7 +32,7 @@ const SELF_ENVIRONMENTS = ['dev', 'development', 'staging'];
 /** The role of the alliance DNA in a provision (the executor reads `roles.alliance`). */
 const ROLE = 'alliance';
 
-/** The joining service (default), or this Worker's own signer; the latter only in dev. */
+/** The joining service (default), or this Worker's own signer; the latter in dev and staging, never in production. */
 export function joiningMode(env: Env): 'service' | 'self' {
   const mode = env.JOINING_MODE?.trim() ?? '';
   if (mode === '' || mode === 'service') return 'service';

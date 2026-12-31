@@ -618,16 +618,59 @@ describe('POST /api/unyt/join: JOINING_MODE=self (the dev signer)', () => {
     expect(res.text).not.toContain('0707');
   });
 
-  it('keeps the proof by agent key: the same key gets the same proof, a new one counts toward the cap', async () => {
+  const proofOf = (res: { body: { roles: { alliance: { membrane_proof: string } } } }) =>
+    Uint8Array.from(atob(res.body.roles.alliance.membrane_proof), (ch) => ch.charCodeAt(0));
+  const dnaBytes = (hash: string) => Uint8Array.from(atob(hash.slice(1).replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0));
+  const holds = (haystack: Uint8Array, needle: Uint8Array) =>
+    haystack.some((_, i) => needle.every((b, j) => haystack[i + j] === b));
+
+  it('keeps only the place of the key under the cap and signs again at each request', async () => {
     const first = await join({ agentKey: KEY(1) }, { useEnv: self() });
     const again = await join({ agentKey: KEY(1) }, { useEnv: self() });
-    expect(again.body).toEqual(first.body);
-    expect((await rows()).map((r) => r.agent_key)).toEqual([KEY(1)]);
+    expect(again.status).toBe(200);
+    expect(again.body.roles.alliance.membrane_proof).not.toBe(first.body.roles.alliance.membrane_proof);
+    expect((await rows()).map((r) => [r.agent_key, r.provision, r.session])).toEqual([[KEY(1), null, null]]);
     expect((await join({ agentKey: KEY(2) }, { useEnv: self() })).status).toBe(200);
     expect((await join({ agentKey: KEY(3) }, { useEnv: self() })).status).toBe(200);
     const over = await join({ agentKey: KEY(4) }, { useEnv: self() });
     expect(over.status).toBe(409);
     expect(over.body.error.code).toBe('agent-limit');
+    expect((await join({ agentKey: KEY(1) }, { useEnv: self() })).status).toBe(200);
+  });
+
+  it('gives a proof for the new DNA hash to a key that joined before it changed', async () => {
+    const before = self();
+    const after = self({ UNYT_DNA_HASH: `uhC0k${'B'.repeat(48)}` });
+    const first = await join({ agentKey: KEY(1) }, { useEnv: before });
+    expect(holds(proofOf(first), dnaBytes(before.UNYT_DNA_HASH!))).toBe(true);
+    const second = await join({ agentKey: KEY(1) }, { useEnv: after });
+    expect(second.status).toBe(200);
+    expect(holds(proofOf(second), dnaBytes(after.UNYT_DNA_HASH!))).toBe(true);
+    expect(holds(proofOf(second), dnaBytes(before.UNYT_DNA_HASH!))).toBe(false);
+  });
+
+  it('signs for itself a key kept from the joining service, and the joining service ignores a key of this signer', async () => {
+    await provisioned(KEY(1), DID_A);
+    const signed = await join({ agentKey: KEY(1) }, { useEnv: self() });
+    expect(signed.status).toBe(200);
+    expect(signed.body.roles.alliance.dna_modifiers.properties.joining_server_signer).toBe(SELF_SIGNER);
+    expect(signed.text).not.toContain('kept-');
+    // A key that only held its place in self mode joins through the service when the mode is off.
+    await join({ agentKey: KEY(2) }, { useEnv: self() });
+    calls = [];
+    const service = await join({ agentKey: KEY(2) });
+    expect(service.status).toBe(200);
+    expect(service.body).toEqual(PROOF);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('keeps a place that was there before when a signing fails, and frees one this request took', async () => {
+    await join({ agentKey: KEY(1) }, { useEnv: self() });
+    const failing = self({ UNYT_SIGNER_KEY: '08'.repeat(32) });
+    expect((await join({ agentKey: KEY(1) }, { useEnv: failing })).status).toBe(503);
+    expect((await rows()).map((r) => r.agent_key)).toEqual([KEY(1)]);
+    expect((await join({ agentKey: KEY(2) }, { useEnv: failing })).status).toBe(503);
+    expect((await rows()).map((r) => r.agent_key)).toEqual([KEY(1)]);
   });
 
   it('still checks the membrane, the vouch and the key of another identity', async () => {
