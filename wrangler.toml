@@ -125,6 +125,7 @@ routes = [
 ENVIRONMENT = "production"
 VOUCH_START_DELAY_MS = "1500"
 EMAIL_SENDER = "http"
+EMAIL_API_STYLE = "mailgun"
 EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
 EMAIL_FROM = "REPLACE_WITH_PRODUCTION_EMAIL_FROM"
 # The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
