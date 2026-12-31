@@ -8,6 +8,7 @@ import { rateLimit } from '../middleware/rate-limit';
 import { createOpenAPIApp, ErrorResponseSchema } from '../openapi';
 import { emailHmac, envNumber } from '../vouch/service';
 import { fetchProvision, joinAgent, joiningConfig, UnytJoinError, type JoiningProof } from './joining';
+import { joiningMode, provisionSelf, selfConfig } from './self';
 
 /** Agent keys (reserved, joined or provisioned) per identity, unless MAX_AGENTS_PER_IDENTITY says otherwise. */
 export const DEFAULT_MAX_AGENTS_PER_IDENTITY = 3;
@@ -83,7 +84,10 @@ const joinRoute = createRoute({
     413: error(`\`body-too-large\`: the body has more than ${MAX_JOIN_BODY_BYTES} bytes`),
     429: error('`RATE_LIMITED`: 20 requests an hour per identity'),
     502: error('`joining-failed`: the joining service refused (its code and status are in the message)'),
-    503: error('`joining-unconfigured`: a setting of the joining service (or VOUCH_SECRET) is missing'),
+    503: error(
+      '`joining-unconfigured`: a setting of the joining service (or VOUCH_SECRET) is missing; ' +
+        '`joining-mode-refused`: JOINING_MODE=self outside the dev environment',
+    ),
   },
 });
 
@@ -107,6 +111,8 @@ export function createUnytRoutes(
     if (!secret || secret.length < 32) {
       throw new UnytJoinError(503, 'joining-unconfigured', 'not configured: VOUCH_SECRET');
     }
+    // Before any row is read: staging and production never answer from a signer of their own.
+    const signer = joiningMode(c.env) === 'self' ? await selfConfig(c.env) : null;
 
     const db = getDb(c.env.DB);
     const [vouch] = await db
@@ -128,7 +134,7 @@ export function createUnytRoutes(
 
     let row = await held();
     if (row?.provision) return kept(row.provision);
-    const config = joiningConfig(c.env);
+    const config = signer ? null : joiningConfig(c.env);
     if (!row) {
       const max = envNumber(c.env.MAX_AGENTS_PER_IDENTITY, DEFAULT_MAX_AGENTS_PER_IDENTITY);
       if (!Number.isSafeInteger(max) || max < 0) {
@@ -146,6 +152,17 @@ export function createUnytRoutes(
       if (!row) throw new UnytJoinError(409, 'agent-limit', `this identity already has ${max} agent keys`);
       if (row.provision) return kept(row.provision);
     }
+
+    if (signer) {
+      // The dev signer needs no session: the reservation is the whole join. A failed signing frees it.
+      const proof = await provisionSelf(signer, agentKey).catch(async (e: unknown) => {
+        await db.delete(unytAgents).where(and(mine, isNull(unytAgents.session)));
+        throw e;
+      });
+      await db.update(unytAgents).set({ provision: JSON.stringify(proof) }).where(mine);
+      return c.json(proof, 200);
+    }
+    if (!config) throw new UnytJoinError(503, 'joining-unconfigured', 'not configured: JOINING_SERVICE_URL');
 
     let session = row.session;
     if (!session) {

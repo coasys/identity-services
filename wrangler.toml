@@ -65,6 +65,15 @@ STORE_KEYS = "z6Mkgy6ktQoSb5o5gmCs2Z9Pbd5nADKiAb2iQnjg1SV1e166"
 # JOINING_SERVICE_API_KEY is a secret.
 JOINING_SERVICE_URL = ""
 JOINING_SERVICE_PARTNER_ID = ""
+# Dev signs the Unyt joining proof itself, with the signer the ad4m development seed trusts
+# (seeds/development.json unytTrustedSigners); src/unyt/self.ts. Staging and production refuse this mode.
+# UNYT_SIGNER_KEY is a secret (`wrangler secret put UNYT_SIGNER_KEY --env dev`): the seed of UNYT_SIGNER.
+# UNYT_DNA_HASH is `dnaHash` of `ad4m unyt testnet-provision` for this seed, progenitor and signer.
+JOINING_MODE = "self"
+UNYT_SIGNER = "uhCAkNQsJqZDDNbrMkH9iCWDzLIwvK541Oxd1h1tBvoMcGLO4afgy"
+UNYT_DNA_HASH = "uhC0kSOFiqDQVUnyp5S1p9jp0ht9jrMlht-UgGCHrvMTBfpiHWo_C"
+UNYT_NETWORK_SEED = "coasys-dev-hf-1"
+UNYT_PROGENITOR = "uhCAkRaI6Ncw-eT3g2egvADdzC2DYELcuJmdKN2nIqgR_MVVPXFib"
 MAX_AGENTS_PER_IDENTITY = "3"
 
 [env.dev.triggers]

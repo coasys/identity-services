@@ -583,3 +583,111 @@ describe('the Unyt settings of each environment (vars are not inherited by [env.
     expect(lines.some((l) => l.startsWith('JOINING_SERVICE_API_KEY'))).toBe(false);
   });
 });
+
+// ── The dev universe's own signer (JOINING_MODE=self) ──────────────
+
+describe('POST /api/unyt/join: JOINING_MODE=self (the dev signer)', () => {
+  const SELF_SIGNER = 'uhCAk6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iycnBzo';
+  const self = (over: Partial<Env> = {}): Env =>
+    ({
+      ...configured,
+      ENVIRONMENT: 'dev',
+      JOINING_MODE: 'self',
+      JOINING_SERVICE_URL: '',
+      JOINING_SERVICE_PARTNER_ID: '',
+      JOINING_SERVICE_API_KEY: undefined,
+      UNYT_SIGNER_KEY: '07'.repeat(32),
+      UNYT_SIGNER: SELF_SIGNER,
+      UNYT_DNA_HASH: 'uhC0keZucLe8jiXyxUiQ_yumv80Scvu02U-YKWVxqOEl-m_StzoG1',
+      UNYT_NETWORK_SEED: 'coasys-dev-hf-1',
+      UNYT_PROGENITOR: 'uhCAkRaI6Ncw-eT3g2egvADdzC2DYELcuJmdKN2nIqgR_MVVPXFib',
+      ...over,
+    }) as Env;
+  // A real agent key (the checksum is not checked here, the shape is).
+  const KEY = (n: number) => AGENT(n);
+
+  beforeEach(() => vouch(EMAIL, DID_A));
+
+  it('signs the proof itself: no call to a joining service, the dev signer in the answer', async () => {
+    const res = await join({ agentKey: KEY(1) }, { useEnv: self() });
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([]);
+    expect(Object.keys(res.body.membrane_proofs)).toEqual(['alliance']);
+    expect(res.body.roles.alliance.membrane_proof).toBe(res.body.membrane_proofs.alliance);
+    expect(res.body.roles.alliance.dna_modifiers.properties.joining_server_signer).toBe(SELF_SIGNER);
+    expect(res.text).not.toContain('0707');
+  });
+
+  it('keeps the proof by agent key: the same key gets the same proof, a new one counts toward the cap', async () => {
+    const first = await join({ agentKey: KEY(1) }, { useEnv: self() });
+    const again = await join({ agentKey: KEY(1) }, { useEnv: self() });
+    expect(again.body).toEqual(first.body);
+    expect((await rows()).map((r) => r.agent_key)).toEqual([KEY(1)]);
+    expect((await join({ agentKey: KEY(2) }, { useEnv: self() })).status).toBe(200);
+    expect((await join({ agentKey: KEY(3) }, { useEnv: self() })).status).toBe(200);
+    const over = await join({ agentKey: KEY(4) }, { useEnv: self() });
+    expect(over.status).toBe(409);
+    expect(over.body.error.code).toBe('agent-limit');
+  });
+
+  it('still checks the membrane, the vouch and the key of another identity', async () => {
+    expect((await join({}, { useEnv: self(), header: null })).status).toBe(401);
+    expect((await join({ email: 'nobody@example.org' }, { useEnv: self() })).body.error.code).toBe('email-not-vouched');
+    await vouch('bob@example.org', DID_B);
+    await join({ agentKey: KEY(1) }, { useEnv: self() });
+    const taken = await join({ agentKey: KEY(1), email: 'bob@example.org' }, { useEnv: self(), did: DID_B });
+    expect(taken.status).toBe(409);
+    expect(taken.body.error.code).toBe('agent-already-joined');
+  });
+
+  it.each(['staging', 'production', 'development-x', ''])('refuses the mode in the environment %j: nothing is signed or kept', async (environment) => {
+    const res = await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: environment }) });
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('joining-mode-refused');
+    expect(res.text).not.toContain('membrane_proof');
+    expect(calls).toEqual([]);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('refuses it in staging and production even when a proof for the key is already kept', async () => {
+    await join({ agentKey: KEY(1) }, { useEnv: self() });
+    for (const environment of ['staging', 'production']) {
+      const res = await join({ agentKey: KEY(1) }, { useEnv: self({ ENVIRONMENT: environment }) });
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('joining-mode-refused');
+    }
+  });
+
+  it('answers 503 joining-unconfigured for a missing or wrong signer setting, and keeps nothing', async () => {
+    const missing = await join({ agentKey: KEY(1) }, { useEnv: self({ UNYT_SIGNER_KEY: undefined }) });
+    expect(missing.status).toBe(503);
+    expect(missing.body.error).toMatchObject({ code: 'joining-unconfigured', message: 'not configured: UNYT_SIGNER_KEY' });
+    const wrong = await join({ agentKey: KEY(1) }, { useEnv: self({ UNYT_SIGNER_KEY: '08'.repeat(32) }) });
+    expect(wrong.status).toBe(503);
+    expect(wrong.text).not.toContain('0808');
+    expect(await rows()).toEqual([]);
+  });
+
+  it('JOINING_MODE unset is the joining service as before', async () => {
+    const res = await join({ agentKey: KEY(1) }, { useEnv: { ...configured, ENVIRONMENT: 'dev' } as Env });
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('JOINING_MODE=self in wrangler.toml', () => {
+  const section = (name: string) => {
+    const start = wrangler.indexOf(`[env.${name}.vars]`);
+    const next = wrangler.indexOf('\n[', start + 1);
+    return wrangler.slice(start, next === -1 ? undefined : next);
+  };
+  it('is set in env.dev only', () => {
+    expect(section('dev')).toContain('JOINING_MODE = "self"');
+    expect(section('staging')).not.toContain('JOINING_MODE');
+    expect(section('production')).not.toContain('JOINING_MODE');
+    expect(wrangler.slice(0, wrangler.indexOf('[env.dev]'))).not.toContain('JOINING_MODE');
+  });
+  it('keeps no key in the file', () => {
+    expect(wrangler).not.toMatch(/UNYT_SIGNER_KEY\s*=/);
+  });
+});
