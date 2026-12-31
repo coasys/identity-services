@@ -15,6 +15,13 @@
       "when": 1797951187260,
       "tag": "0001_captcha_spent",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798699191760,
+      "tag": "0002_vouch_wrong_codes",
+      "breakpoints": true
     }
   ]
 }

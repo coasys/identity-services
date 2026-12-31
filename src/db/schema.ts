@@ -28,6 +28,13 @@ export const vouchSends = sqliteTable('vouch_sends', {
   count: integer('count').notNull().default(0),
 });
 
+/** How many wrong codes an address got in the current 24 hours, across all its codes (guessing cap). */
+export const vouchWrongCodes = sqliteTable('vouch_wrong_codes', {
+  emailHmac: text('email_hmac').primaryKey(),
+  windowStart: integer('window_start').notNull(),
+  count: integer('count').notNull().default(0),
+});
+
 /** A one-use token issued for a right code; `note` is set once redeemed. */
 export const vouchTokens = sqliteTable(
   'vouch_tokens',

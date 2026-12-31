@@ -6,7 +6,8 @@
  * keeps beside the log:
  *
  *   start(email, did)        → a 6-digit code to the address, valid 30 minutes
- *   verify(email, did, code) → a one-use token, valid 30 minutes (5 tries per code)
+ *   verify(email, did, code) → a one-use token, valid 30 minutes (5 tries per code, 20 wrong codes
+ *                              per address in 24 hours)
  *   redeem(token, did)       → the signed VouchNote (the store calls this)
  *
  * Privacy: no row holds an address. An address is only ever stored as
@@ -17,7 +18,7 @@ import { canonicalEmail } from './canonical-email';
 import { codeMessage } from './code-mail';
 import { and, eq, gt, lt, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../db';
-import { vouchChecks, vouchSends, vouchTokens, vouches } from '../db/schema';
+import { vouchChecks, vouchSends, vouchTokens, vouchWrongCodes, vouches } from '../db/schema';
 import type { Env } from '../env';
 import type { EmailSender } from '../lib/email-sender';
 import {
@@ -34,6 +35,12 @@ export const CODE_TTL_MS = 30 * 60 * 1000;
 export const TOKEN_TTL_MS = 30 * 60 * 1000;
 /** Wrong codes allowed per code; the fifth wrong one spends it. */
 export const MAX_TRIES = 5;
+/** Wrong codes allowed per address in 24 hours, across all its codes and identities: a new start resets
+ * a code's tries, so without it the send cap alone allows 5 × 5 guesses an hour, every hour (about 20 % a
+ * year for a 6-digit code). With it a guesser gets at most 20 × 365 / 10^6 ≈ 0.73 % a year (NIST SP 800-63B
+ * §5.2.2 asks for at most 100 failed attempts). The last one, and every verify past it, answers `tries`;
+ * `start` still sends. A person who mistypes a few times never comes near it. */
+export const MAX_WRONG_CODES_PER_DAY = 20;
 /** Codes sent to one address per hour; past it `start` still answers 202 and sends nothing. */
 export const MAX_SENDS_PER_HOUR = 5;
 /** Codes sent in total per hour unless `VOUCH_MAX_SENDS_PER_HOUR` sets another: it bounds what the
@@ -42,6 +49,7 @@ export const DEFAULT_MAX_SENDS_TOTAL_PER_HOUR = 100;
 /** The `vouch_sends` row that counts every send; an address's row key is a hex HMAC, never this. */
 const ALL_SENDS = 'all';
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 /** `email/start` answers after this delay unless `VOUCH_START_DELAY_MS` sets another. */
 export const DEFAULT_START_DELAY_MS = 1500;
 
@@ -283,6 +291,23 @@ export class VouchService {
     return sends ?? { count: Number.POSITIVE_INFINITY, windowStart: now };
   }
 
+  /** Counts one wrong code in the 24-hour window of the address `addr` and answers the count in the
+   * window, this one included; in one statement, as `countSend`. */
+  private async countWrongCode(addr: string, now: number): Promise<{ count: number; windowStart: number }> {
+    const [wrong] = await this.db
+      .insert(vouchWrongCodes)
+      .values({ emailHmac: addr, windowStart: now, count: 1 })
+      .onConflictDoUpdate({
+        target: vouchWrongCodes.emailHmac,
+        set: {
+          count: sql`CASE WHEN ${vouchWrongCodes.windowStart} <= ${now - DAY_MS} THEN 1 ELSE ${vouchWrongCodes.count} + 1 END`,
+          windowStart: sql`CASE WHEN ${vouchWrongCodes.windowStart} <= ${now - DAY_MS} THEN ${now} ELSE ${vouchWrongCodes.windowStart} END`,
+        },
+      })
+      .returning({ count: vouchWrongCodes.count, windowStart: vouchWrongCodes.windowStart });
+    return wrong ?? { count: Number.POSITIVE_INFINITY, windowStart: now };
+  }
+
   /** Checks `code`; a right one gives a one-use token for `did`. */
   async verify(email: string, did: string, code: string): Promise<VerifyResult> {
     const now = this.now();
@@ -316,11 +341,26 @@ export class VouchService {
       return { kind: 'expired' };
     }
 
+    // The address's cap across codes: count this code as wrong before comparing, in one statement, so
+    // parallel guesses over several checks cannot pass it; a right code gives its place back below.
+    const wrong = await this.countWrongCode(addr, now);
+    if (wrong.count > MAX_WRONG_CODES_PER_DAY) return { kind: 'tries' };
+
     const hash = await codeHash(this.config.secret, addr, did, code.trim());
     if (!sameHex(hash, check.codeHash)) {
-      const triesLeft = MAX_TRIES - check.tries;
+      const triesLeft = Math.min(MAX_TRIES - check.tries, MAX_WRONG_CODES_PER_DAY - wrong.count);
       return triesLeft > 0 ? { kind: 'code', triesLeft } : { kind: 'tries' };
     }
+    await this.db
+      .update(vouchWrongCodes)
+      .set({ count: sql`${vouchWrongCodes.count} - 1` })
+      .where(
+        and(
+          eq(vouchWrongCodes.emailHmac, addr),
+          eq(vouchWrongCodes.windowStart, wrong.windowStart),
+          gt(vouchWrongCodes.count, 0),
+        ),
+      );
 
     // The code is spent once right: only the verify that deletes the check gets a token.
     if ((await claim()).length === 0) return { kind: 'expired' };
@@ -468,7 +508,7 @@ export class VouchService {
     return removed.length;
   }
 
-  /** Deletes expired checks, expired unredeemed tokens and stale send counters. */
+  /** Deletes expired checks, expired unredeemed tokens and stale send and wrong-code counters. */
   async purgeExpired(): Promise<void> {
     const now = this.now();
     await this.db.delete(vouchChecks).where(lt(vouchChecks.expiresAt, now));
@@ -476,6 +516,7 @@ export class VouchService {
       .delete(vouchTokens)
       .where(and(lt(vouchTokens.expiresAt, now), isNull(vouchTokens.note)));
     await this.db.delete(vouchSends).where(lt(vouchSends.windowStart, now - HOUR_MS));
+    await this.db.delete(vouchWrongCodes).where(lt(vouchWrongCodes.windowStart, now - DAY_MS));
   }
 }
 

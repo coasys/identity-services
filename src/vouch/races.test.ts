@@ -10,7 +10,7 @@ const DID_A = 'did:scid:coasys:1:zQmAlice';
 const DID_B = 'did:scid:coasys:1:zQmBob';
 const T0 = RUST_NOTES[0]!.note.time * 1000;
 
-const TABLES = ['vouch_checks', 'vouch_tokens', 'vouches', 'vouch_sends'];
+const TABLES = ['vouch_checks', 'vouch_tokens', 'vouches', 'vouch_sends', 'vouch_wrong_codes'];
 
 beforeEach(async () => {
   await testEnv.DB.batch(TABLES.map((table) => testEnv.DB.prepare(`DELETE FROM ${table}`)));

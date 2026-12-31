@@ -17,7 +17,7 @@ import {
 import { createOpenAPIApp } from '../openapi';
 
 /** 20 email-check requests (start + verify) per minute per IP.
- * The per-address caps (codes per hour, tries per code) live in the
+ * The per-address caps (codes per hour, tries per code, wrong codes per day) live in the
  * vouching service; this one bounds a single client. */
 const vouchEmailRateLimit = rateLimit({
   max: 20,
@@ -159,7 +159,10 @@ const verifyRoute = createRoute({
     400: json(CodeRefusalSchema, 'Wrong code'),
     409: json(VouchErrorSchema, '`already-vouched`: the address vouches another identity'),
     410: json(VouchErrorSchema, '`expired`: no code in progress, or it expired'),
-    429: json(VouchErrorSchema, '`tries`: five wrong codes; start again'),
+    429: json(
+      VouchErrorSchema,
+      '`tries`: five wrong codes for this code (start again), or 20 for the address in 24 hours (wait)',
+    ),
     503: json(VouchErrorSchema, 'Vouching is not configured'),
   },
 });
