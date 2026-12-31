@@ -7,7 +7,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { appLinkFiles, type NativeApp } from '../appLinks.ts';
-import { endpoints } from '../config/endpoints.mjs';
+import { checkApps, endpoints } from '../config/endpoints.mjs';
 import { parseHeaders, renderHeaders, renderNginxHeaders } from '../headers.ts';
 import { checkLive, urlOf } from '../scripts/check-live.ts';
 
@@ -630,5 +630,59 @@ describe('endpoints', () => {
     expect(app('production').ids).toEqual(['org.coasys.app']);
     expect(app('staging').ids).toEqual(['org.coasys.app.staging']);
     expect(app('development').ids).toEqual(['org.coasys.app.dev', 'org.coasys.app.dev.debug']);
+  });
+
+  const appsOf = (env: string, apps: Record<string, unknown>, connectExtra: string[] = []) =>
+    checkApps({ env, apps, connectExtra });
+
+  it('refuses a callback that leaves its app’s origin, naming the app', () => {
+    for (const callback of ['https://other.example/x', '//evil.example/cb']) {
+      const apps = { 'https://coasys.app': { name: 'Coasys', callbacks: [callback] } };
+      expect(() => appsOf('production', apps)).toThrow(/https:\/\/coasys\.app/);
+    }
+    const apps = { 'https://coasys.app': { name: 'Coasys', callbacks: ['/cb', 'x'] } };
+    expect(() => appsOf('production', apps)).not.toThrow();
+    // No callbacks: the start page only.
+    expect(() => appsOf('production', { 'https://coasys.app': { name: 'Coasys' } })).not.toThrow();
+  });
+
+  it('refuses an app whose key is not an exact https origin', () => {
+    for (const key of ['http://coasys.app', 'https://coasys.app/', 'https://coasys.app/path', 'coasys.app']) {
+      expect(() => appsOf('production', { [key]: 'Coasys' })).toThrow(key);
+    }
+    for (const env of ['production', 'staging']) {
+      expect(() => appsOf(env, { 'http://127.0.0.1:4410': 'Coasys' })).toThrow('http://127.0.0.1:4410');
+    }
+    expect(() => appsOf('development', { 'http://coasys.app': 'Coasys' })).toThrow('http://coasys.app');
+  });
+
+  it('accepts an app on this computer without TLS in development and e2e only', () => {
+    for (const env of ['development', 'e2e']) {
+      for (const key of ['http://127.0.0.1:4410', 'http://localhost:4410', 'http://[::1]:4410']) {
+        expect(() => appsOf(env, { [key]: { name: 'Coasys', callbacks: ['/cb'] } })).not.toThrow();
+      }
+    }
+  });
+
+  it('refuses connectExtra outside development and e2e', () => {
+    for (const env of ['production', 'staging']) {
+      expect(() => appsOf(env, {}, ['http://127.0.0.1:*'])).toThrow(/connectExtra/);
+    }
+    expect(() => appsOf('development', {}, ['http://127.0.0.1:*'])).not.toThrow();
+  });
+
+  it('builds the endpoints of every environment from its file, and checks the apps of a live suite', () => {
+    for (const env of ['production', 'staging', 'development', 'e2e']) {
+      expect(() => endpoints(env, STORE_KEY)).not.toThrow();
+    }
+    const before = process.env.COASYS_E2E_ENDPOINTS;
+    const apps = { 'http://127.0.0.1:4410': { name: 'Coasys', callbacks: ['//evil.example/cb'] } };
+    process.env.COASYS_E2E_ENDPOINTS = JSON.stringify({ apps });
+    try {
+      expect(() => endpoints('e2e', STORE_KEY)).toThrow('http://127.0.0.1:4410');
+    } finally {
+      if (before === undefined) delete process.env.COASYS_E2E_ENDPOINTS;
+      else process.env.COASYS_E2E_ENDPOINTS = before;
+    }
   });
 });
