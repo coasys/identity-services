@@ -84,14 +84,20 @@ routes = [
 [env.staging.vars]
 ENVIRONMENT = "staging"
 VOUCH_START_DELAY_MS = "1500"
-# Staging mails only the addresses on EMAIL_ALLOWLIST
-EMAIL_SENDER = "allowlist"
-EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
-EMAIL_FROM = "REPLACE_WITH_STAGING_EMAIL_FROM"
-EMAIL_ALLOWLIST = "REPLACE_WITH_STAGING_ALLOWLIST"
+# Open sign-up, as on dev: everybody may get the code mail; the captcha and the rate limits protect the
+# mail account. For a closed test, set EMAIL_SENDER = "allowlist" and EMAIL_ALLOWLIST as a Worker secret
+# (wrangler secret put EMAIL_ALLOWLIST --env staging): this repository is public, so a list of addresses
+# never goes in this file.
+EMAIL_SENDER = "http"
+# Mailgun (EU), staging's own sending domain mg.staging.coasys.id (a subdomain: staging.coasys.id is the
+# site's record). EMAIL_FROM must be on that verified domain; the URL path and EMAIL_FROM change together.
+# EMAIL_API_KEY (a sending key of that domain) is a secret.
+EMAIL_API_STYLE = "mailgun"
+EMAIL_API_URL = "https://api.eu.mailgun.net/v3/mg.staging.coasys.id/messages"
+EMAIL_FROM = "Coasys ID <noreply@mg.staging.coasys.id>"
 # The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
 CAPTCHA = "turnstile"
-TURNSTILE_SITE_KEY = "REPLACE_WITH_STAGING_TURNSTILE_SITE_KEY"
+TURNSTILE_SITE_KEY = "0x4AAAAAAHKNN75qIKyyAOtc"
 CAPTCHA_PAGE_ORIGIN = "https://staging-check.coasys.id"
 CAPTCHA_SITE_ORIGINS = "https://staging.coasys.id"
 
@@ -102,8 +108,7 @@ crons = ["17 * * * *"]
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "identity-services-staging"
-# OPERATOR: replace with the id from `wrangler d1 create identity-services-staging`
-database_id = "REPLACE_WITH_STAGING_DB_ID"
+database_id = "1ffbc481-88f6-4621-89c3-a078957d9e70"
 migrations_dir = "migrations"
 
 # ── Production (the production universe: coasys.id) ──────────────────
