@@ -184,8 +184,9 @@ jobs:
       image: node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
     env:
       COASYS_ENV: ${{ needs.target.outputs.environment }}
-      # The store's head key (a did:key), a repository variable per environment.
-      COASYS_STORE_KEY: ${{ needs.target.outputs.environment == 'production' && vars.COASYS_STORE_KEY_PRODUCTION || vars.COASYS_STORE_KEY_STAGING }}
+      # The store's head key (a did:key), a repository variable per environment. The `&&`/`||` picks only the
+      # variable's name: with the value there, an unset production key would give production the staging one.
+      COASYS_STORE_KEY: ${{ vars[needs.target.outputs.environment == 'production' && 'COASYS_STORE_KEY_PRODUCTION' || 'COASYS_STORE_KEY_STAGING'] }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
