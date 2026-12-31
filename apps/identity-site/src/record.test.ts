@@ -7,7 +7,7 @@ import { memoryBrowserKeyVault, memoryMasterVault, memoryRecordVault } from '../
 import type { LinkedKey } from './browserKey.ts';
 import { devicesOf, liveKeys, removeKey } from './browsers.ts';
 import type { LoginAsk } from './frame.ts';
-import { type HostList, hostOptions, linkedHosts, PhoneHosts } from './hosts.ts';
+import { type HostList, hostOptions, linkedHosts, PhoneHosts, shownAddress } from './hosts.ts';
 import { Stage } from './look/parts.ts';
 import { sealMaster, withMaster } from './masterVault.ts';
 import { readAsLinked, RecordClosed, shownName } from './record.ts';
@@ -361,4 +361,11 @@ it('offers no address the core refused, and keeps the kind of a host whose name 
 it('cleans a name', () => {
   expect(shownName('  My\u202e Mac\n\u200bBook ')).toBe('My MacBook');
   expect([...shownName('é'.repeat(100))]).toHaveLength(64);
+});
+
+it('shows a host as the origin the site dials, not a path it drops', () => {
+  const listed = { hosts: [{ name: 'Mac', url: 'https://host.example/.evil.example', keyId: 'd1', loopback: false }] };
+  expect(hostOptions(listed as never, {}).map((o) => o.address)).toEqual(['host.example']);
+  expect(shownAddress('http://127.0.0.1:12000/x')).toBe('http://127.0.0.1:12000');
+  expect(shownAddress('host.example')).toBe('host.example');
 });

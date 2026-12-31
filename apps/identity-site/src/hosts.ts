@@ -54,8 +54,16 @@ export const within = <T>(ms: number, work: Promise<T>): Promise<T> => {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 };
 
-/** An address without the scheme a person does not need to read. */
-export const shownAddress = (url: string): string => url.replace(/^https:\/\//, '');
+/** The address the site dials, as a person reads it: the origin, without an `https://` they do not need to read. */
+export const shownAddress = (url: string): string => {
+  let origin: string;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return url;
+  }
+  return origin.replace(/^https:\/\//, '');
+};
 
 const keyNumber = (id: string): number => Number(id.replace(/\D/g, '')) || 0;
 
