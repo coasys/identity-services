@@ -177,8 +177,11 @@ jobs:
     if: needs.target.outputs.action == 'deploy' && needs.target.outputs.environment != 'dev'
     runs-on: ubuntu-latest
     # Pinned by digest, so a commit always builds the same files and anyone can rebuild them.
+    # Its corepack must know npm's current signing keys: `corepack enable` then fetches pnpm (the
+    # packageManager of package.json) and checks its signature. Node 22.12's corepack has only the
+    # keys npm replaced, and stops with "Cannot find matching keyid".
     container:
-      image: node:22.12.0-bookworm-slim@sha256:35531c52ce27b6575d69755c73e65d4468dba93a25644eed56dc12879cae9213
+      image: node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
     env:
       COASYS_ENV: ${{ needs.target.outputs.environment }}
       # The store's head key (a did:key), a repository variable per environment.
