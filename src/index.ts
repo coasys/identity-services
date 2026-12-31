@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { bodyLimit } from 'hono/body-limit';
 import { purgeCaptcha } from './captcha/check';
 import { captchaPageHost } from './captcha/page';
 import { getDb } from './db';
@@ -16,6 +17,22 @@ const app = createOpenAPIApp();
 
 app.use('*', loggerMiddleware());
 app.onError(errorHandler);
+
+// Before any route reads a body, also before a bearer is checked. The largest body a route takes is a few KiB.
+app.use(
+  '*',
+  bodyLimit({
+    maxSize: 64 * 1024,
+    onError: (c) =>
+      c.json(
+        {
+          error: { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large' },
+          correlationId: c.get('correlationId'),
+        },
+        413,
+      ),
+  }),
+);
 
 // The captcha widget page has a host of its own, which serves nothing else.
 app.use('*', captchaPageHost());

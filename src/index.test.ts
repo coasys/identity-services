@@ -36,3 +36,36 @@ describe('unknown routes', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('request bodies', () => {
+  const big = JSON.stringify({ token: 't', did: 'did:x:1', pad: 'x'.repeat(1024 * 1024) });
+
+  it('refuses a large body before any route reads it, also without a bearer', async () => {
+    const res = await SELF.fetch('http://localhost/api/vouch/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: big,
+    });
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as any).error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('refuses a large body sent without a length', async () => {
+    const res = await SELF.fetch('http://localhost/api/vouch/email/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: new Blob([big]).stream(),
+      duplex: 'half',
+    } as RequestInit);
+    expect(res.status).toBe(413);
+  });
+
+  it('takes a body of the largest size a route allows', async () => {
+    const res = await SELF.fetch('http://localhost/api/vouch/email/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `${'a'.repeat(64)}@example.org`, did: `did:${'é'.repeat(508)}`, code: '1'.repeat(32) }),
+    });
+    expect(res.status).toBe(410);
+  });
+});
