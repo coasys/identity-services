@@ -35,6 +35,14 @@ export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
     );
   }
 
+  // A body that is not `application/json` (a form, plain text, none): the route's media type gate throws a 415.
+  if (err instanceof HTTPException && err.status === 415) {
+    return c.json(
+      { error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'The body must be application/json' }, correlationId },
+      415,
+    );
+  }
+
   // Log the class and code only. The message of a database error holds the SQL and its
   // parameters (address HMAC, DID, code hash), so it never goes to the log.
   console.error(
