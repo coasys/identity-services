@@ -14,8 +14,9 @@
  * (network seed, progenitor, signer), and only the Rust build can compute it (`ad4m unyt
  * testnet-provision` prints it as `dnaHash`). Take it again when the bundled DNA changes.
  *
- * The signer key is a secret (`wrangler secret put UNYT_SIGNER_KEY --env <env>`; the dev one is a dev secret,
- * a staging one is made and set by a person). Production refuses the mode, and nothing here puts the key in a
+ * The signer key is a secret (dev: a line of `dev.vars` on the dev host; a Worker on Cloudflare:
+ * `wrangler secret put UNYT_SIGNER_KEY --env <env>`; the dev one is a dev secret, a staging one is made and set
+ * by a person). Production refuses the mode, and nothing here puts the key in a
  * log, an answer or an error.
  */
 import type { Env } from '../env';
