@@ -238,6 +238,24 @@ describe('the create page', () => {
     await w.page.sees('Your ID is ready');
   });
 
+  it('seals the key when the store took the first publish and only its answer was lost', async () => {
+    const w = await start();
+    await w.toCode();
+    await w.page.sees('Write these');
+    const words = w.shown();
+    await w.page.press('I wrote them down');
+    w.net.loseAnswer('POST /v1/logs');
+    await w.tap(words);
+    await w.page.sees('Couldn’t create your ID');
+    const { scid } = createLog(masterEntropyFromWords(words)) as { scid: string };
+    expect(w.net.logs.has(scid)).toBe(true);
+    // The store's answer to event #0 that it holds, sent again with its token.
+    w.net.refuse('POST /v1/logs', 409, 'conflict');
+    await w.page.press('Try again');
+    await w.page.sees('Your ID is ready');
+    expect(w.kept.saved()).toMatchObject({ scid });
+  });
+
   it('keeps the identity when the list of devices cannot be saved, and says that it comes later', async () => {
     const w = await start({ record: { begin: () => Promise.reject(new TypeError('Failed to fetch')) } });
     await w.toCode();

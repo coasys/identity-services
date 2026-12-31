@@ -144,7 +144,7 @@ The email check (`POST {identityServices}/api/vouch/email/start` and `/verify`, 
 - The email comes first so that a used address shows up before anybody writes 12 words. The token is for one DID, so the key is made when the page opens; nobody sees its words and nothing is published before the check is done.
 - The paper is checked by tapping (`src/paper.ts`): three places, each with the right word among six of the BIP-39 list, the others not in the phrase. Random taps pass once in 216 tries. A wrong tap asks for other places. A place that comes back offers the same six, so that two rounds do not give the word away.
 - A token that ran out while the person was writing (`403 vouch`) asks for the email once more. The words stay the same and are not shown again.
-- A failed publish leaves nothing sealed, and the page offers to try again. The private record comes last and may fail: the identity stands without it.
+- A failed publish leaves nothing sealed, and the page offers to try again. When the store took the first publish and only its answer was lost, the store answers the try again with `409 conflict` (it holds event #0 already, and does not redeem the token again): the page counts that as done and seals the key, since the SCID is the hash of event #0 and no other log can stand at it. The private record comes last and may fail: the identity stands without it.
 
 ### The captcha before a code mail (`src/captcha.ts`)
 
