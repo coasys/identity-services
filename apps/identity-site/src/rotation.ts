@@ -252,13 +252,13 @@ export class Words {
   }
 
   /**
-   * After the key is here: this browser's own entry, the list sealed again with the words, and the new key
-   * for the apps that kept the old one. `startOver` begins an empty list, when the person agreed.
+   * After the key is here: this browser's own entry, and the list sealed again with the words. `startOver` begins an
+   * empty list, when the person agreed. The new key for the apps that kept the old one is `shareMaster`'s, after
+   * this: it needs no words, and nothing here waits for it.
    */
   async saveList(startOver = false): Promise<Listed> {
     const listed = await this.deps.record.restore(this.entropy, { startOver });
     this.listed = listed;
-    await shareMaster(this.deps, this.scid, listed);
     return listed;
   }
 }

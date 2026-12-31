@@ -753,6 +753,61 @@ describe('the restore page', () => {
     expect(r.held()).toEqual(Array(12).fill(''));
   });
 
+  it('waits for a list that takes long, says so, and does not call it lost while it is being saved', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    try {
+      const { net, fresh, words } = await twoPhones();
+      let saved = false;
+      // A slow phone network: the list is saved, 40 s after it began.
+      const restore = vi.fn(async (entropy: Uint8Array, options?: { startOver?: boolean }) => {
+        const [listed] = await Promise.all([
+          fresh.record.restore(entropy, options),
+          new Promise((resolve) => setTimeout(resolve, 40_000)),
+        ]);
+        saved = true;
+        return listed;
+      });
+      const r = await restoreOn(net, fresh).open({ record: Object.assign(Object.create(fresh.record), { restore }) });
+      await r.give(words);
+      await r.page.press('I still have it');
+      await r.page.sees('Opening your list of devices');
+      await vi.advanceTimersByTimeAsync(31_000);
+      await r.page.sees('This is taking longer than usual. Keep this page open.');
+      expect(r.page.text()).not.toContain('didn’t open');
+      await vi.advanceTimersByTimeAsync(10_000);
+      await r.page.sees('Welcome back');
+      expect(saved).toBe(true);
+      expect(r.page.text()).not.toContain('didn’t open');
+      expect((await fresh.record.sync()).hosts.map((h) => h.name)).toEqual(['Garden']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the list without waiting for the apps that get the master key', async () => {
+    const { net, fresh, words } = await twoPhones();
+    let opened = false;
+    const restore = vi.fn(async (entropy: Uint8Array, options?: { startOver?: boolean }) => {
+      const listed = await fresh.record.restore(entropy, options);
+      opened = true;
+      return listed;
+    });
+    // Once the list is saved, the store stops answering: what is sent to the apps after it never ends.
+    const events = net.store.events.bind(net.store);
+    let answer = (): void => undefined;
+    const silent = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(net.store, 'events').mockImplementation(async (scid) => {
+      if (opened) await silent;
+      return events(scid);
+    });
+    const r = await restoreOn(net, fresh).open({ record: Object.assign(Object.create(fresh.record), { restore }) });
+    await r.give(words);
+    await r.page.press('I still have it');
+    await r.page.sees('Welcome back');
+    expect(r.page.text()).not.toContain('didn’t open');
+    answer();
+  });
+
   describe('the twelve fields', () => {
     const page = async () => {
       const { net, fresh, words } = await twoPhones();
@@ -776,89 +831,82 @@ describe('the restore page', () => {
       }
     });
 
-    it('offer at most four words, and take the one that four letters name', async () => {
+    it('offer at most four words, and fill none of them in', async () => {
       const r = await page();
       r.type(0, 'a');
       expect(offered(r.root)).toEqual(['abandon', 'ability', 'able', 'about']);
       expect(r.held()[0]).toBe('a');
+      // Four letters name one word: it is offered, and the field holds what was typed.
       r.type(0, 'aban');
-      expect(r.held()[0]).toBe('abandon');
-      expect(document.activeElement).toBe(r.inputs()[1]);
+      expect(r.held()[0]).toBe('aban');
+      expect(offered(r.root)).toEqual(['abandon']);
+      expect(document.activeElement).toBe(r.inputs()[0]);
+    });
+
+    it('keep the focus in a field whose word is typed in full', async () => {
+      const r = await page();
+      r.type(0, 'cabin');
+      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
+      expect(document.activeElement).toBe(r.inputs()[0]);
+      expect(r.root.querySelector('.suggest button')).toBeNull();
+      // What is typed on stays in that field.
+      r.type(0, 'cabinz');
+      expect(r.held().slice(0, 2)).toEqual(['cabinz', '']);
+      expect(r.inputs()[0].getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('fill a word only when it is tapped, and keep the focus in its field', async () => {
+      const r = await page();
+      r.type(0, 'ca');
+      expect(offered(r.root)).toContain('cable');
+      expect(r.held()[0]).toBe('ca');
+      await r.page.press('cable');
+      expect(r.held()[0]).toBe('cable');
+      expect(document.activeElement).toBe(r.inputs()[0]);
       expect(r.root.querySelector('.suggest button')).toBeNull();
     });
 
-    it('take the first word on space and on Enter, a short one before the longer ones', async () => {
+    it('go to the next field on the key for next and on a space, and complete nothing', async () => {
       const r = await page();
       r.type(0, 'car');
-      expect(offered(r.root)).toEqual(['car', 'carbon', 'card', 'cargo']);
-      press(r.inputs()[0], ' ');
+      press(r.inputs()[0], 'Enter');
+      expect(document.activeElement).toBe(r.inputs()[1]);
       r.type(1, 'ab');
-      press(r.inputs()[1], 'Enter');
+      press(r.inputs()[1], ' ');
+      expect(document.activeElement).toBe(r.inputs()[2]);
       // A phone's keyboard that sends no key for a space puts it in the field.
       r.type(2, 'zo ');
-      expect(r.held().slice(0, 4)).toEqual(['car', 'abandon', 'zone', '']);
+      expect(document.activeElement).toBe(r.inputs()[3]);
+      expect(r.held().slice(0, 4)).toEqual(['car', 'ab', 'zo', '']);
+      // A space in an empty field goes nowhere.
+      press(r.inputs()[3], ' ');
       expect(document.activeElement).toBe(r.inputs()[3]);
     });
 
-    it('take a word that is tapped', async () => {
+    it('send from the last field on done only with twelve list words, and empty nothing', async () => {
       const r = await page();
-      r.type(0, 'ca');
-      await r.page.press('cable');
-      expect(r.held()[0]).toBe('cable');
-      expect(document.activeElement).toBe(r.inputs()[1]);
+      r.type(0, r.words.slice(0, 11).join(' '));
+      r.type(11, r.words[11].slice(0, 2));
+      const before = r.net.calls.length;
+      press(r.inputs()[11], 'Enter');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(r.net.calls).toHaveLength(before);
+      expect(r.held()).toEqual([...r.words.slice(0, 11), r.words[11].slice(0, 2)]);
+      expect(document.activeElement).toBe(r.inputs()[11]);
+      r.type(11, r.words[11]);
+      press(r.inputs()[11], 'Enter');
+      await r.page.sees('Where is your old phone?');
     });
 
-    it('drop what is typed right after a word was taken at four letters, also a typo', async () => {
+    it('keep the focus where it is when the twelfth word is in, and say so without taking it', async () => {
       const r = await page();
-      r.type(0, 'cabi');
-      r.type(1, 'm');
-      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
-      expect(r.inputs()[1].hasAttribute('aria-invalid')).toBe(false);
-      expect(r.root.querySelector('.suggest button')).toBeNull();
-      // Letters that do start a word are dropped all the same.
-      for (const letter of 'zoo') r.type(1, letter);
-      expect(r.held()[1]).toBe('');
-    });
-
-    it.each([
-      ['a space', (input: HTMLInputElement) => press(input, ' ')],
-      ['the key for next', (input: HTMLInputElement) => press(input, 'Enter')],
-      ['a tap on the field', (input: HTMLInputElement) => input.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
-    ])('start the next word after %s', async (_, end) => {
-      const r = await page();
-      r.type(0, 'cabi');
-      r.type(1, 'n');
-      end(r.inputs()[1]);
-      expect(r.held().slice(0, 2)).toEqual(['cabin', '']);
-      expect(document.activeElement).toBe(r.inputs()[1]);
-      r.type(1, 'zo');
-      expect(r.held()[1]).toBe('zo');
-    });
-
-    it('start the next word after a space that a keyboard puts in the field', async () => {
-      const r = await page();
-      r.type(0, 'cabi');
-      r.type(1, 'n ');
-      r.type(1, 'zo');
-      expect(r.held().slice(0, 2)).toEqual(['cabin', 'zo']);
-    });
-
-    it('start the next word after a pause of 0.8 s, counted from the last letter', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      try {
-        const r = await page();
-        r.type(0, 'aban');
-        for (const letter of 'don') {
-          vi.advanceTimersByTime(700);
-          r.type(1, letter);
-        }
-        expect(r.held()[1]).toBe('');
-        vi.advanceTimersByTime(800);
-        r.type(1, 'z');
-        expect(r.held()[1]).toBe('z');
-      } finally {
-        vi.useRealTimers();
-      }
+      const said = r.root.querySelector('.phrase .unseen')!;
+      expect(said.getAttribute('aria-live')).toBe('polite');
+      r.words.forEach((word, i) => r.type(i, word));
+      expect(r.held()).toEqual(r.words);
+      expect(document.activeElement).toBe(r.inputs()[11]);
+      expect(said.textContent).toBe('All 12 words are in.');
+      expect(r.page.text()).toContain('12 of 12 words');
     });
 
     it('mark a word that the list lacks at once, say which one was meant, and send nothing', async () => {
@@ -883,8 +931,10 @@ describe('the restore page', () => {
       const paper = r.words.map((w, i) => `${i + 1}. ${w.toUpperCase()}`).join('\n');
       const paste = new Event('paste', { bubbles: true, cancelable: true });
       Object.assign(paste, { clipboardData: { getData: () => paper } });
+      r.inputs()[8].focus();
       r.inputs()[8].dispatchEvent(paste);
       expect(r.held()).toEqual(r.words);
+      expect(document.activeElement).toBe(r.inputs()[8]);
     });
 
     it('do not cut a paste of more than twelve words', async () => {
@@ -894,14 +944,18 @@ describe('the restore page', () => {
       expect(r.held()).toEqual(Array(12).fill(''));
     });
 
-    it('stay as they are while a word is mended, and do not fill a word again while it is deleted', async () => {
+    it('stay as they are while a word is mended, and fill nothing in', async () => {
       const r = await page();
       r.type(0, r.words.join(' '));
       r.type(4, 'abando', 'deleteContentBackward');
       expect(r.held()[4]).toBe('abando');
       r.type(4, 'zebr');
-      expect(r.held()).toEqual(r.words.map((w, i) => (i === 4 ? 'zebra' : w)));
-      expect(document.activeElement).not.toBe(r.inputs()[5]);
+      expect(r.held()).toEqual(r.words.map((w, i) => (i === 4 ? 'zebr' : w)));
+      expect(document.activeElement).toBe(r.inputs()[4]);
+      // Leaving the field fills nothing in either: it is marked, with the word that was meant.
+      r.inputs()[5].focus();
+      expect(r.held()[4]).toBe('zebr');
+      expect(r.inputs()[4].getAttribute('aria-invalid')).toBe('true');
     });
 
     it('name the first field that is empty', async () => {
