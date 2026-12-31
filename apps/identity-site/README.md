@@ -143,6 +143,7 @@ The email check (`POST {identityServices}/api/vouch/email/start` and `/verify`, 
 - The email step says three things, each true of the identity services: one address has one ID; the address is no login and brings nothing back; only a keyed hash of it is stored (`email_hmac`). Change the text when one of them changes.
 - The email comes first so that a used address shows up before anybody writes 12 words. The token is for one DID, so the key is made when the page opens; nobody sees its words and nothing is published before the check is done.
 - The paper is checked by tapping (`src/paper.ts`): three places, each with the right word among six of the BIP-39 list, the others not in the phrase. Random taps pass once in 216 tries. A wrong tap asks for other places. A place that comes back offers the same six, so that two rounds do not give the word away.
+- The words have the time limit of `/restore` (`src/timeLimit.ts`), from the first time they are shown until the paper is checked: after 10 minutes, 2 minutes out of sight, or when the page is left, the words and the key are wiped and nothing is published. "Start again" makes a new ID, with a new email check.
 - A token that ran out while the person was writing (`403 vouch`) asks for the email once more. The words stay the same and are not shown again.
 - A failed publish leaves nothing sealed, and the page offers to try again. The private record comes last and may fail: the identity stands without it.
 
