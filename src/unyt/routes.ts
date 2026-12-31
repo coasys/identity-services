@@ -1,14 +1,15 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, count, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
+import { bodyLimit } from 'hono/body-limit';
 import { getDb } from '../db';
 import { unytAgents, vouches } from '../db/schema';
 import { MEMBRANE_HEADER, requireMembrane } from '../middleware/membrane';
 import { rateLimit } from '../middleware/rate-limit';
 import { createOpenAPIApp, ErrorResponseSchema } from '../openapi';
 import { emailHmac, envNumber } from '../vouch/service';
-import { joiningConfig, requestJoiningProof, UnytJoinError, type JoiningProof } from './joining';
+import { fetchProvision, joinAgent, joiningConfig, UnytJoinError, type JoiningProof } from './joining';
 
-/** Provisioned agent keys per identity, unless MAX_AGENTS_PER_IDENTITY says otherwise. */
+/** Agent keys (reserved, joined or provisioned) per identity, unless MAX_AGENTS_PER_IDENTITY says otherwise. */
 export const DEFAULT_MAX_AGENTS_PER_IDENTITY = 3;
 
 /** 20 join requests an hour per identity (cached answers included). An executor asks once per
@@ -17,6 +18,16 @@ const joinRateLimit = rateLimit({
   max: 20,
   windowSeconds: 3600,
   keyFn: (c) => `unyt-join:${c.get('membranePass').did}`,
+});
+
+/** The largest body the membrane reads (it hashes the whole body before any other check). */
+export const MAX_JOIN_BODY_BYTES = 16 * 1024;
+
+const joinBodyLimit = bodyLimit({
+  maxSize: MAX_JOIN_BODY_BYTES,
+  onError: () => {
+    throw new UnytJoinError(413, 'body-too-large', `the body may have at most ${MAX_JOIN_BODY_BYTES} bytes`);
+  },
 });
 
 const JoinBodySchema = z
@@ -69,6 +80,7 @@ const joinRoute = createRoute({
     401: error('`membrane-required` (no header) or `membrane-invalid` (the message names the failed check)'),
     403: error('`email-not-vouched`: the address does not vouch the identity of the pass'),
     409: error('`agent-limit`: the identity has its maximum of agent keys; `agent-already-joined`: the key is taken'),
+    413: error(`\`body-too-large\`: the body has more than ${MAX_JOIN_BODY_BYTES} bytes`),
     429: error('`RATE_LIMITED`: 20 requests an hour per identity'),
     502: error('`joining-failed`: the joining service refused (its code and status are in the message)'),
     503: error('`joining-unconfigured`: a setting of the joining service (or VOUCH_SECRET) is missing'),
@@ -84,6 +96,7 @@ export function createUnytRoutes(
   now: () => number = () => Math.floor(Date.now() / 1000),
 ) {
   const routes = createOpenAPIApp();
+  routes.use('/join', joinBodyLimit);
   routes.use('/join', requireMembrane(now));
   routes.use('/join', joinRateLimit);
 
@@ -102,46 +115,63 @@ export function createUnytRoutes(
       .where(and(eq(vouches.emailHmac, await emailHmac(secret, email)), eq(vouches.did, did)));
     if (!vouch) throw new UnytJoinError(403, 'email-not-vouched', 'the address does not vouch this identity');
 
-    const kept = async (): Promise<JoiningProof | null> => {
+    /** The row of the agent key, or `409 agent-already-joined` when another identity holds it. */
+    const held = async () => {
       const [row] = await db.select().from(unytAgents).where(eq(unytAgents.agentKey, agentKey));
-      if (!row) return null;
-      if (row.did !== did) {
+      if (row && row.did !== did) {
         throw new UnytJoinError(409, 'agent-already-joined', 'this agent key belongs to another identity');
       }
-      return JSON.parse(row.provision) as JoiningProof;
+      return row;
     };
-    const cached = await kept();
-    if (cached) return c.json(cached, 200);
+    const kept = (provision: string) => c.json(JSON.parse(provision) as JoiningProof, 200);
+    const mine = and(eq(unytAgents.agentKey, agentKey), eq(unytAgents.did, did));
 
-    const max = envNumber(c.env.MAX_AGENTS_PER_IDENTITY, DEFAULT_MAX_AGENTS_PER_IDENTITY);
-    if (!Number.isSafeInteger(max) || max < 0) {
-      throw new UnytJoinError(503, 'joining-unconfigured', 'MAX_AGENTS_PER_IDENTITY is not a whole number');
-    }
-    const [{ held } = { held: 0 }] = await db
-      .select({ held: count() })
-      .from(unytAgents)
-      .where(eq(unytAgents.did, did));
-    if (held >= max) {
-      throw new UnytJoinError(409, 'agent-limit', `this identity already has ${max} agent keys`);
-    }
-
+    let row = await held();
+    if (row?.provision) return kept(row.provision);
     const config = joiningConfig(c.env);
-    let proof: JoiningProof;
-    try {
-      proof = await requestJoiningProof(config, fetcher, agentKey, email, did, new Date());
-    } catch (e) {
-      // A parallel request of the same identity may have joined the key first.
-      if (e instanceof UnytJoinError && e.code === 'agent-already-joined') {
-        const raced = await kept();
-        if (raced) return c.json(raced, 200);
+    if (!row) {
+      const max = envNumber(c.env.MAX_AGENTS_PER_IDENTITY, DEFAULT_MAX_AGENTS_PER_IDENTITY);
+      if (!Number.isSafeInteger(max) || max < 0) {
+        throw new UnytJoinError(503, 'joining-unconfigured', 'MAX_AGENTS_PER_IDENTITY is not a whole number');
       }
-      throw e;
+      // The count and the reservation are one statement, so parallel requests cannot pass the cap.
+      const createdAt = Date.now();
+      const reserved = await c.env.DB.prepare(
+        'INSERT INTO unyt_agents (agent_key, did, created_at) SELECT ?1, ?2, ?3 ' +
+          'WHERE (SELECT COUNT(*) FROM unyt_agents WHERE did = ?2) < ?4 ON CONFLICT (agent_key) DO NOTHING',
+      )
+        .bind(agentKey, did, createdAt, max)
+        .run();
+      row = reserved.meta.changes === 1 ? { agentKey, did, session: null, provision: null, createdAt } : await held();
+      if (!row) throw new UnytJoinError(409, 'agent-limit', `this identity already has ${max} agent keys`);
+      if (row.provision) return kept(row.provision);
     }
-    await db
-      .insert(unytAgents)
-      .values({ agentKey, did, provision: JSON.stringify(proof), createdAt: Date.now() })
-      .onConflictDoNothing();
-    return c.json((await kept()) ?? proof, 200);
+
+    let session = row.session;
+    if (!session) {
+      try {
+        session = await joinAgent(config, fetcher, agentKey, email, did, new Date());
+      } catch (e) {
+        // A failed join uses up nothing: its reservation goes.
+        await db.delete(unytAgents).where(and(mine, isNull(unytAgents.session)));
+        if (!(e instanceof UnytJoinError && e.code === 'agent-already-joined')) throw e;
+        // A parallel request of the same identity may have joined the key first.
+        const raced = await held();
+        if (raced?.provision) return kept(raced.provision);
+        if (!raced?.session) throw e;
+        session = raced.session;
+      }
+      // Kept before the provision call, so a failed provision is retried without a second join;
+      // an upsert, as a parallel failed join of the same identity may have deleted the reservation.
+      await db
+        .insert(unytAgents)
+        .values({ agentKey, did, session, createdAt: Date.now() })
+        .onConflictDoUpdate({ target: unytAgents.agentKey, set: { session }, setWhere: eq(unytAgents.did, did) });
+    }
+
+    const proof = await fetchProvision(config, fetcher, session);
+    await db.update(unytAgents).set({ provision: JSON.stringify(proof) }).where(mine);
+    return c.json(proof, 200);
   });
 
   return routes;

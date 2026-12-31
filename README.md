@@ -115,12 +115,14 @@ Content-Type: application/json
 
 The answer has the keys the provision has (`membrane_proofs` always). Steps:
 
-1. **Membrane.** The header carries a pass the identity store signed (`{did, key, exp}`) and this request signed by the pass's key (ad4m `ad4m-identity-core/src/membrane.rs`, checked by `@coasys/identity-wasm`'s `verifyMembrane`, the check of the link server and the bootstrap store gateway). `aud` is the request URL's host (with its port, if any), the body hash is over the raw body bytes. The pass must be signed by one of `STORE_KEYS`.
-2. **Rate limit.** 20 requests an hour per identity (the pass's `did`), cached answers included; counted per isolate.
-3. **Vouch.** A `vouches` row must bind the address (`email_hmac`, as vouching computes it: `canonicalEmail`, `VOUCH_SECRET`) to the pass's `did`.
-4. **Cache.** An agent key already provisioned for this identity answers the kept provision, with no call to the joining service; one provisioned for another identity answers `409 agent-already-joined`.
-5. **Cap.** An identity may have `MAX_AGENTS_PER_IDENTITY` provisioned agent keys (default 3). Only provisioned keys count, so a failed join uses up nothing. Two parallel requests for two new keys can both pass the count (one more key than the cap): the count and the insert are not one transaction.
-6. **Join.** `POST {JOINING_SERVICE_URL}/v1/join` with `X-Partner-Api-Key` and `{agent_key, claims: {email}, delegated_verification: {partner_id, verified_at: now, verification_method: "coasys_id_vouch", reference_id: did, attested_claims: {email}}}`; on `{status: "ready", session}`, `GET …/v1/join/{session}/provision`. The provision (legacy `membrane_proofs`, or `roles.<role>.{membrane_proof, dna_modifiers}`, `network_config`, `linker_urls`) is kept in `unyt_agents` (agent key, did, answer; no address) and answered.
+1. **Size.** A body over 16 KB answers `413 body-too-large` before anything reads it.
+2. **Membrane.** The header carries a pass the identity store signed (`{did, key, exp}`) and this request signed by the pass's key (ad4m `ad4m-identity-core/src/membrane.rs`, checked by `@coasys/identity-wasm`'s `verifyMembrane`, the check of the link server and the bootstrap store gateway). `aud` is the request URL's host (with its port, if any), the body hash is over the raw body bytes. The pass must be signed by one of `STORE_KEYS`.
+3. **Rate limit.** 20 requests an hour per identity (the pass's `did`), cached answers included; counted per isolate.
+4. **Vouch.** A `vouches` row must bind the address (`email_hmac`, as vouching computes it: `canonicalEmail`, `VOUCH_SECRET`) to the pass's `did`.
+5. **Cache.** An agent key already provisioned for this identity answers the kept provision, with no call to the joining service; a key held by another identity (in any state) answers `409 agent-already-joined`.
+6. **Reservation and cap.** A new key gets its `unyt_agents` row (agent key, did; no session, no provision, no address) before any call to the joining service, in one statement that inserts only while the identity has fewer than `MAX_AGENTS_PER_IDENTITY` rows (default 3), so parallel requests cannot pass the cap. Every row of the identity counts: reserved, joined and provisioned. No row inserted means the cap (`409 agent-limit`), or the key's row already exists: another identity's is `409 agent-already-joined`, this identity's carries on from where it stands.
+7. **Join.** `POST {JOINING_SERVICE_URL}/v1/join` with `X-Partner-Api-Key` and `{agent_key, claims: {email}, delegated_verification: {partner_id, verified_at: now, verification_method: "coasys_id_vouch", reference_id: did, attested_claims: {email}}}`. On `{status: "ready", session}` the session is stored in the row at once. A failed join deletes the row (while it has no session), so it uses up nothing; if the joining service answers `409 agent_already_joined` and a parallel request of this identity has stored a session or provision meanwhile, that one is used.
+8. **Provision.** `GET …/v1/join/{session}/provision`. The provision (legacy `membrane_proofs`, or `roles.<role>.{membrane_proof, dna_modifiers}`, `network_config`, `linker_urls`) is kept in the row and answered. A failed provision keeps the row with its session: the next request for the key goes straight to the provision call, with no second join.
 
 Errors are the Worker's `{error: {code, message}, correlationId}`:
 
@@ -130,8 +132,9 @@ Errors are the Worker's `{error: {code, message}, correlationId}`:
 | 401 | `membrane-required` | no `X-Coasys-Membrane` header |
 | 401 | `membrane-invalid` | the header fails the check; the message starts with the failed check (`audience`, `body`, `pass-signature`, `pass-expired`, …); also when `STORE_KEYS` is empty |
 | 403 | `email-not-vouched` | no vouch binds this address to the pass's `did` |
-| 409 | `agent-limit` | the identity has `MAX_AGENTS_PER_IDENTITY` provisioned keys |
-| 409 | `agent-already-joined` | the key is kept for another identity, or the joining service has it (`409 agent_already_joined`) and we keep no provision for it |
+| 409 | `agent-limit` | the identity has `MAX_AGENTS_PER_IDENTITY` keys (reserved, joined or provisioned) |
+| 409 | `agent-already-joined` | the key is held by another identity, or the joining service has it (`409 agent_already_joined`) and we keep no session for it |
+| 413 | `body-too-large` | the body has more than 16 KB |
 | 429 | `RATE_LIMITED` | the rate limit (`Retry-After` set) |
 | 502 | `joining-failed` | the joining service refused or failed: its code and HTTP status are in the message (never its own message text) |
 | 503 | `joining-unconfigured` | `JOINING_SERVICE_URL`, `JOINING_SERVICE_PARTNER_ID` or `JOINING_SERVICE_API_KEY` is missing (the message names which), `VOUCH_SECRET` is unusable, or `MAX_AGENTS_PER_IDENTITY` is not a whole number |

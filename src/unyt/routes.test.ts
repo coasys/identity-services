@@ -11,7 +11,7 @@ import { createOpenAPIApp } from '../openapi';
 import { canonicalJson, encodeProofValue, signingBytes, vouchingKeyFromSeed, type VouchingKey } from '../vouch/note';
 import { emailHmac } from '../vouch/service';
 import { parseProvision, VERIFICATION_METHOD } from './joining';
-import { createUnytRoutes } from './routes';
+import { createUnytRoutes, MAX_JOIN_BODY_BYTES } from './routes';
 
 // ── Fixtures ───────────────────────────────────────────────────────
 
@@ -384,12 +384,10 @@ describe('POST /api/unyt/join: joining', () => {
     expect(await rows()).toHaveLength(0);
   });
 
-  it('answers 502 joining-failed for another upstream 409, a provision error, a join that is not ready, and an empty provision', async () => {
+  it('answers 502 joining-failed for another upstream 409, a join that is not ready, or no answer, and keeps nothing', async () => {
     const cases: Array<[(call: Call) => Response, string]> = [
       [() => Response.json({ error: { code: 'conflict' } }, { status: 409 }), 'conflict (HTTP 409)'],
-      [(call) => (call.method === 'GET' ? new Response('down', { status: 500 }) : joiningService(call)), 'provision_failed (HTTP 500)'],
       [() => Response.json({ status: 'pending', session: 's' }), 'status-pending'],
-      [(call) => (call.method === 'GET' ? Response.json({ roles: {} }) : joiningService(call)), 'empty-provision'],
       [() => { throw new TypeError('network'); }, 'network-error'],
     ];
     for (const [respond, message] of cases) {
@@ -398,8 +396,106 @@ describe('POST /api/unyt/join: joining', () => {
       expect(res.status, message).toBe(502);
       expect(res.body.error.code).toBe('joining-failed');
       expect(res.body.error.message).toContain(message);
+      expect(await rows()).toHaveLength(0);
     }
+  });
+
+  it('answers 502 joining-failed for a provision error or an empty provision, and keeps the session', async () => {
+    const cases: Array<[Response, string]> = [
+      [new Response('down', { status: 500 }), 'provision_failed (HTTP 500)'],
+      [Response.json({ roles: {} }), 'empty-provision'],
+    ];
+    for (const [provision, message] of cases) {
+      await testEnv.DB.prepare('DELETE FROM unyt_agents').run();
+      answer = (call) => (call.method === 'GET' ? provision : joiningService(call));
+      const res = await join();
+      expect(res.status, message).toBe(502);
+      expect(res.body.error.code).toBe('joining-failed');
+      expect(res.body.error.message).toContain(message);
+      expect(await rows()).toEqual([
+        { agent_key: AGENT(1), did: DID_A, session: 'sess/1', provision: null, created_at: expect.any(Number) },
+      ]);
+    }
+  });
+
+  it('after a failed provision, a second request gets the proof with no second join', async () => {
+    answer = (call) => (call.method === 'GET' ? new Response('down', { status: 500 }) : joiningService(call));
+    expect((await join()).status).toBe(502);
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'GET']);
+
+    calls = [];
+    answer = joiningService;
+    const again = await join();
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(PROOF);
+    expect(calls.map((call) => call.url)).toEqual(['https://joining.example/v1/join/sess%2F1/provision']);
+    expect(JSON.parse((await rows())[0]!.provision as string)).toEqual(PROOF);
+  });
+
+  it('a failed join deletes its reservation: the cap slot is free again', async () => {
+    const useEnv = { ...configured, MAX_AGENTS_PER_IDENTITY: '1' };
+    answer = () => Response.json({ error: { code: 'claim_not_allowed' } }, { status: 422 });
+    expect((await join({ agentKey: AGENT(1) }, { useEnv })).status).toBe(502);
     expect(await rows()).toHaveLength(0);
+
+    answer = joiningService;
+    const next = await join({ agentKey: AGENT(2) }, { useEnv });
+    expect(next.status).toBe(200);
+    expect(await rows()).toMatchObject([{ agent_key: AGENT(2), did: DID_A }]);
+  });
+
+  it('joins a key whose reservation has no session (a request that ended before the join answered)', async () => {
+    await testEnv.DB.prepare('INSERT INTO unyt_agents (agent_key, did, created_at) VALUES (?, ?, ?)')
+      .bind(AGENT(1), DID_A, Date.now())
+      .run();
+    const res = await join();
+    expect(res.status).toBe(200);
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'GET']);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('counts reserved and joined keys toward the cap', async () => {
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('INSERT INTO unyt_agents (agent_key, did, created_at) VALUES (?, ?, ?)').bind(AGENT(1), DID_A, 1),
+      testEnv.DB.prepare('INSERT INTO unyt_agents (agent_key, did, session, created_at) VALUES (?, ?, ?, ?)').bind(AGENT(2), DID_A, 's', 1),
+    ]);
+    await provisioned(AGENT(3), DID_A);
+    const res = await join({ agentKey: AGENT(4) });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('agent-limit');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('holds the cap for parallel requests for new keys', async () => {
+    const results = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => join({ agentKey: AGENT(n) })));
+    const statuses = results.map((res) => res.status).sort();
+    expect(statuses).toEqual([200, 200, 200, 409, 409, 409]);
+    expect(results.filter((res) => res.status === 409).every((res) => res.body.error.code === 'agent-limit')).toBe(true);
+    expect(await rows()).toHaveLength(3);
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(3);
+  });
+
+  it('answers 413 body-too-large for a body over 16 KB, before the membrane, and takes one of exactly 16 KB', async () => {
+    const sized = (bytes: number) => {
+      const body = { agentKey: AGENT(1), email: EMAIL, pad: '' };
+      body.pad = 'x'.repeat(bytes - JSON.stringify(body).length);
+      return JSON.stringify(body);
+    };
+    const over = await join({}, { header: null, body: sized(MAX_JOIN_BODY_BYTES + 1) });
+    expect(over.status).toBe(413);
+    expect(over.body.error.code).toBe('body-too-large');
+    expect(over.body.correlationId).toBeDefined();
+
+    // Without a Content-Length the limit counts the bytes of the stream.
+    const stream = new Blob([sized(MAX_JOIN_BODY_BYTES + 1)]).stream();
+    const ctx = createExecutionContext();
+    const streamed = await app.request(URL_JOIN, { method: 'POST', body: stream, duplex: 'half' } as RequestInit, configured, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(streamed.status).toBe(413);
+    expect(((await streamed.json()) as { error: { code: string } }).error.code).toBe('body-too-large');
+
+    expect((await join({}, { body: sized(MAX_JOIN_BODY_BYTES) })).status).toBe(200);
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 
   it('answers 503 joining-unconfigured, naming what is missing, before any upstream call', async () => {

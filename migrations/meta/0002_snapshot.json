@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e61d2173-5e0f-402f-aa5e-f711ea3ae16d",
+  "id": "910dbfd6-c534-49bf-b084-28f7450802ac",
   "prevId": "153f25ec-744e-48f7-9803-cb2d04227439",
   "tables": {
     "captcha_spent": {
@@ -45,11 +45,18 @@
           "notNull": true,
           "autoincrement": false
         },
+        "session": {
+          "name": "session",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "provision": {
           "name": "provision",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "created_at": {

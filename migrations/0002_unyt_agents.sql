@@ -1,7 +1,8 @@
 CREATE TABLE `unyt_agents` (
 	`agent_key` text PRIMARY KEY NOT NULL,
 	`did` text NOT NULL,
-	`provision` text NOT NULL,
+	`session` text,
+	`provision` text,
 	`created_at` integer NOT NULL
 );
 --> statement-breakpoint

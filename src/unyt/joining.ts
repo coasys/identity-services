@@ -119,18 +119,18 @@ async function call(fetcher: typeof fetch, step: string, url: string, init: Requ
 }
 
 /**
- * Joins `agentKey` with the attested `email` of the identity `did` and answers its provision.
+ * Joins `agentKey` with the attested `email` of the identity `did` and answers the session.
  * Throws `409 agent-already-joined` when the joining service already has the key, and
  * `502 joining-failed` (with the upstream code and status) for any other refusal.
  */
-export async function requestJoiningProof(
+export async function joinAgent(
   config: JoiningConfig,
   fetcher: typeof fetch,
   agentKey: string,
   email: string,
   did: string,
   now: Date,
-): Promise<JoiningProof> {
+): Promise<string> {
   const join = await call(fetcher, 'join', `${config.baseUrl}/join`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Partner-Api-Key': config.apiKey },
@@ -159,13 +159,14 @@ export async function requestJoiningProof(
     throw failed('join', `status-${status}`);
   }
   if (typeof joined.session !== 'string' || !joined.session) throw failed('join', 'no-session');
+  return joined.session;
+}
 
-  const provision = await call(
-    fetcher,
-    'provision',
-    `${config.baseUrl}/join/${encodeURIComponent(joined.session)}/provision`,
-    { method: 'GET' },
-  );
+/** The provision of a joined `session`, or `502 joining-failed` (with the upstream code and status). */
+export async function fetchProvision(config: JoiningConfig, fetcher: typeof fetch, session: string): Promise<JoiningProof> {
+  const provision = await call(fetcher, 'provision', `${config.baseUrl}/join/${encodeURIComponent(session)}/provision`, {
+    method: 'GET',
+  });
   if (!provision.ok) throw failed('provision', (await upstreamCode(provision)) ?? 'provision_failed', provision.status);
   const proof = parseProvision(await provision.json().catch(() => null));
   if (Object.keys(proof.membrane_proofs).length === 0) throw failed('provision', 'empty-provision');
