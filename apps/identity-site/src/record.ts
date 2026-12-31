@@ -86,9 +86,20 @@ export class RecordClosed extends Error {
 }
 
 const NAME_MAX = 64;
-/** A name from the record or a host, for a person to read: one short line with nothing invisible in it. */
+/**
+ * A name from the record or a host, for a person to read: one short line with nothing invisible in it (also no
+ * filler that is a letter, like U+3164), and at most four marks on a letter, so that no stack of them covers other lines.
+ */
 export const shownName = (text: string): string =>
-  [...text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').trim()].slice(0, NAME_MAX).join('').trimEnd();
+  [
+    ...text
+      .replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, '')
+      .replace(/(\p{M}{4})\p{M}+/gu, '$1')
+      .trim(),
+  ]
+    .slice(0, NAME_MAX)
+    .join('')
+    .trimEnd();
 
 const TRIES = 5;
 const RETRY_MS = 300;
