@@ -136,7 +136,7 @@ Errors are the Worker's `{error: {code, message}, correlationId}`:
 | 409 | `agent-already-joined` | the key is held by another identity, or the joining service has it (`409 agent_already_joined`) and we keep no session for it |
 | 413 | `body-too-large` | the body has more than 16 KB |
 | 429 | `RATE_LIMITED` | the rate limit (`Retry-After` set) |
-| 502 | `joining-failed` | the joining service refused or failed: its code and HTTP status are in the message (never its own message text) |
+| 502 | `joining-failed` | the joining service refused or failed: its code and HTTP status are in the message (never its own message text); a redirect counts as a refusal and is never followed |
 | 503 | `joining-unconfigured` | `JOINING_SERVICE_URL`, `JOINING_SERVICE_PARTNER_ID` or `JOINING_SERVICE_API_KEY` is missing (the message names which), `VOUCH_SECRET` is unusable, or `MAX_AGENTS_PER_IDENTITY` is not a whole number |
 
 The address goes to the joining service and nowhere else: it is never stored, logged or put in an error.

@@ -112,7 +112,8 @@ const failed = (step: string, code: string, status?: number) =>
 
 async function call(fetcher: typeof fetch, step: string, url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetcher(url, { ...init, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    // A redirect is a refusal: fetch would send the partner key (and the join's address) on to its target.
+    return await fetcher(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   } catch (e) {
     throw failed(step, e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network-error');
   }
