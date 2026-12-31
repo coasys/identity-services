@@ -60,18 +60,32 @@ export function rateLimit(config: RateLimitConfig) {
   });
 }
 
-/** Client IP: CF-Connecting-IP, then X-Forwarded-For, then 'unknown'. */
+/**
+ * The client as a rate-limit key: CF-Connecting-IP, then X-Forwarded-For, then 'unknown'. An IPv4
+ * address counts whole; an IPv6 address by its /64, since one client usually holds a whole /64.
+ */
 export function getClientIp(c: Context): string {
   const cfIp = c.req.header('CF-Connecting-IP');
   // Behind Cloudflare, CF-Connecting-IP is the real client IP. In wrangler
   // dev, workerd sets it to loopback, so skip that and let X-Forwarded-For
   // (useful for local tests) take precedence.
   if (cfIp && !cfIp.startsWith('127.') && cfIp !== '::1') {
-    return cfIp;
+    return ipKey(cfIp);
   }
-  return (
-    c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ??
-    cfIp ??
-    'unknown'
-  );
+  const ip = c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ?? cfIp;
+  return ip ? ipKey(ip) : 'unknown';
+}
+
+/** `ip` itself for IPv4 (also when written IPv4-mapped); the first 64 bits, as `a:b:c:d::/64`, for IPv6. */
+function ipKey(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1);
+  const [head, tail] = ip.split('::');
+  const front = head ? head.split(':') : [];
+  const back = tail ? tail.split(':') : [];
+  const groups = [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (parseInt(g, 16) || 0).toString(16))
+    .join(':')}::/64`;
 }

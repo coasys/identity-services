@@ -89,7 +89,31 @@ describe('getClientIp', () => {
   });
 
   it('falls back to the loopback CF-Connecting-IP, then "unknown"', async () => {
-    expect(await ipOf({ 'CF-Connecting-IP': '::1' })).toBe('::1');
+    expect(await ipOf({ 'CF-Connecting-IP': '127.0.0.1' })).toBe('127.0.0.1');
+    expect(await ipOf({ 'CF-Connecting-IP': '::1' })).toBe('0:0:0:0::/64');
     expect(await ipOf({})).toBe('unknown');
+  });
+
+  // An ISP or a cloud host hands one client a whole /64: counted per address, it would have 2^64 keys.
+  it('counts an IPv6 client by its /64, however the address is written', async () => {
+    const key = '2001:db8:1:2::/64';
+    expect(await ipOf({ 'CF-Connecting-IP': '2001:db8:1:2::1' })).toBe(key);
+    expect(await ipOf({ 'CF-Connecting-IP': '2001:0db8:0001:0002:aaaa:bbbb:cccc:dddd' })).toBe(key);
+    expect(await ipOf({ 'CF-Connecting-IP': '2001:DB8:1:2:FFFF::' })).toBe(key);
+    expect(await ipOf({ 'CF-Connecting-IP': '2001:db8:1:3::1' })).toBe('2001:db8:1:3::/64');
+    expect(await ipOf({ 'CF-Connecting-IP': '2001:db8::1:2:3:4' })).toBe('2001:db8:0:0::/64');
+  });
+
+  it('counts an IPv4-mapped IPv6 address as its IPv4 address', async () => {
+    expect(await ipOf({ 'CF-Connecting-IP': '::ffff:1.2.3.4' })).toBe('1.2.3.4');
+  });
+
+  it('lets two addresses of one /64 share one limit', async () => {
+    const limited = new Hono<AppEnv>();
+    limited.onError(errorHandler);
+    limited.use('/test', rateLimit({ max: 1, windowSeconds: 60, keyFn: (c) => `t:${getClientIp(c)}` }));
+    limited.get('/test', (c) => c.json({ ok: true }));
+    expect((await call(limited, '/test', { 'CF-Connecting-IP': '2001:db8:1:2::1' })).status).toBe(200);
+    expect((await call(limited, '/test', { 'CF-Connecting-IP': '2001:db8:1:2::2' })).status).toBe(429);
   });
 });
