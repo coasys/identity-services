@@ -11,6 +11,11 @@ describe('canonicalEmail', () => {
     ['jo.hn+x@outlook.com', 'jo.hn@outlook.com'],
     ['john+x@icloud.com', 'john@icloud.com'],
     ['john+x@proton.me', 'john@proton.me'],
+    // Proton: `.`, `_` and `-` are transparent, and no other account can own a variant
+    ['j.o_h-n+x@proton.me', 'john@proton.me'],
+    ['J_ohn@protonmail.com', 'john@protonmail.com'],
+    ['jo-hn@pm.me', 'john@pm.me'],
+    ['jo.hn+x@protonmail.ch', 'john@protonmail.ch'],
     ['john+x@fastmail.com', 'john@fastmail.com'],
   ])('%s is %s', (typed, canonical) => {
     expect(canonicalEmail(typed)).toBe(canonical);
@@ -25,6 +30,8 @@ describe('canonicalEmail', () => {
     'john-x@gmail.com',
     '+tag@gmail.com', // names no mailbox
     '.+tag@gmail.com',
+    '_+tag@proton.me', // names no mailbox
+    'john@pm.me.example.org',
   ])('leaves %s alone', (typed) => {
     expect(canonicalEmail(typed)).toBe(typed);
   });
