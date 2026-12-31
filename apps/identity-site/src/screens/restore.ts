@@ -1,5 +1,7 @@
 import { masterEntropyFromWords } from '@coasys/identity-wasm';
 
+import type { BrowserKeyVault } from '../browserKey';
+import { heldId } from '../erase';
 import { shownAddress, within } from '../hosts';
 import {
   actions,
@@ -30,6 +32,10 @@ export type RestoreFor = 'restore' | 'list' | 'change';
 
 export interface RestoreDeps extends WordsDeps {
   stage: Stage;
+  /** A browser that is linked holds an identity too. */
+  linked: Pick<BrowserKeyVault, 'load'>;
+  /** Erases the identity `scid` from this browser, as "Use a different ID" does: before another one is put here. */
+  erase: (scid: string) => Promise<void>;
   wants?: RestoreFor;
   goOn?: GoOn;
 }
@@ -161,10 +167,18 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
   };
 
   const decide = async (words: Words): Promise<void> => {
-    const here = await vault.load().catch((failure: unknown) => {
-      throw new NotKept(failure);
-    });
-    if (here && here.scid !== words.scid && !(await replaces())) return startAgain();
+    const [here, held] = await Promise.all([vault.load(), heldId({ vault, linked: deps.linked })]).catch(
+      (failure: unknown) => {
+        throw new NotKept(failure);
+      },
+    );
+    // One browser holds one identity: the one here goes, with all it kept, before the words put another one here.
+    if (held !== undefined && held !== words.scid) {
+      if (!(await replaces())) return startAgain();
+      await deps.erase(held).catch((failure: unknown) => {
+        throw new NotKept(failure);
+      });
+    }
     if (wants === 'change') return change(words, false);
     if (wants === 'list' && here?.scid === words.scid) return keep(words);
     if (await isLost()) return change(words, true);

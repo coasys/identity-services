@@ -62,8 +62,14 @@ export const createOn = (stage: Stage, goOn?: GoOn, onRestore?: () => void): Pro
     onRestore,
   });
 
+/** Erases the identity `scid` from this browser and tells the other tabs. */
+const erase = async (scid: string): Promise<void> => {
+  await eraseIdentity(kept, scid);
+  tellRemoved();
+};
+
 export const restoreOn = (stage: Stage, goOn?: GoOn, wants?: RestoreFor): Promise<void> =>
-  runRestore({ ...words, stage, goOn, wants });
+  runRestore({ ...words, stage, goOn, wants, linked: kept.linked, erase });
 
 export const linkOn = (stage: Stage, onLinked?: () => void): Promise<void> =>
   runLinkPage({
@@ -74,8 +80,5 @@ export const linkOn = (stage: Stage, onLinked?: () => void): Promise<void> =>
     hint: browserName(navigator.userAgent),
     origin: window.location.origin,
     onLinked,
-    unlink: async ({ scid }) => {
-      await eraseIdentity(kept, scid);
-      tellRemoved();
-    },
+    unlink: ({ scid }) => erase(scid),
   });

@@ -11,16 +11,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostOn, linkStore, mePage, phoneWithIdentity, recordOn } from '../../tests/linkStore.ts';
 import { person } from '../../tests/page.ts';
 import { memoryBrowserKeyVault, memoryMasterVault, memoryRecordVault } from '../../tests/vault.ts';
-import type { LinkedKey } from '../browserKey.ts';
+import { type LinkedKey, makeKey } from '../browserKey.ts';
 import { liveKeys } from '../browsers.ts';
 import type { CaptchaAnswer, CaptchaBox } from '../captcha.ts';
 import { PhoneHosts } from '../hosts.ts';
+import { eraseIdentity } from '../erase.ts';
 import { checkFile } from '../keyLog.ts';
 import { Stage } from '../look/parts.ts';
 import { sealMaster, sealNext, withMaster } from '../masterVault.ts';
 import type { PhoneRecord } from '../record.ts';
 import { finishChange, Words } from '../rotation.ts';
 import { StoreClient, StoreDown } from '../store.ts';
+import { approvedHosts, rememberHost, usedHosts } from '../usedHosts.ts';
 import { VouchError, type VouchFailure } from '../vouch.ts';
 import { masterSigner } from '../webSigner.ts';
 import { Screen } from './connect.ts';
@@ -467,13 +469,17 @@ async function twoPhones() {
 function restoreOn(
   net: Net,
   phone: Pick<Awaited<ReturnType<typeof twoPhones>>['fresh'], 'vault' | 'state' | 'record'>,
+  linked = memoryBrowserKeyVault().vault,
 ) {
+  const kept = { vault: phone.vault, linked, state: phone.state.vault, storage: window.localStorage };
   const deps = (over: Partial<RestoreDeps> = {}): RestoreDeps => ({
     stage: new Stage(document.createElement('div')),
     vault: phone.vault,
+    linked,
     state: phone.state.vault,
     store: net.store,
     record: phone.record,
+    erase: (scid) => eraseIdentity(kept, scid),
     sleep: async () => undefined,
     ...over,
   });
@@ -737,6 +743,50 @@ describe('the restore page', () => {
     await r.page.press('I still have it');
     await r.page.sees('Welcome back');
     expect(fresh.saved()).toMatchObject({ scid: old.scid });
+  });
+
+  it('erases the ID it replaces, with the hosts that ID approved for apps', async () => {
+    const { net, old, fresh, words } = await twoPhones();
+    await sealMaster(fresh.vault, 'other', { index: 0, secret: new Uint8Array(32).fill(9) });
+    window.localStorage.clear();
+    approvedHosts(window.localStorage).add('https://coasys.app', 'garden.example', []);
+    rememberHost(window.localStorage, 'https://garden.example');
+    const r = await restoreOn(net, fresh).open();
+    await r.give(words);
+    await r.page.press('Replace it');
+    await r.page.press('I still have it');
+    await r.page.sees('Welcome back');
+    expect(fresh.saved()).toMatchObject({ scid: old.scid });
+    expect(approvedHosts(window.localStorage).has('https://coasys.app', 'garden.example')).toBe(false);
+    expect(usedHosts(window.localStorage)).toEqual({});
+  });
+
+  it('asks before it replaces the ID of a linked browser, and erases that ID’s key', async () => {
+    const { net, old, fresh, words } = await twoPhones();
+    const linked = memoryBrowserKeyVault({ ...(await makeKey()), scid: 'other', keyId: 'd9' });
+    window.localStorage.clear();
+    approvedHosts(window.localStorage).add('https://coasys.app', 'garden.example', []);
+    const r = await restoreOn(net, fresh, linked.vault).open();
+    await r.give(words);
+    await r.page.sees('This browser holds another ID');
+    expect(fresh.saved()).toBeUndefined();
+    await r.page.press('Replace it');
+    await r.page.press('I still have it');
+    await r.page.sees('Welcome back');
+    expect(fresh.saved()).toMatchObject({ scid: old.scid });
+    expect(linked.saved()).toBeUndefined();
+    expect(approvedHosts(window.localStorage).has('https://coasys.app', 'garden.example')).toBe(false);
+  });
+
+  it('keeps a linked browser’s other ID when the person stops', async () => {
+    const { net, fresh, words } = await twoPhones();
+    const linked = memoryBrowserKeyVault({ ...(await makeKey()), scid: 'other', keyId: 'd9' });
+    const r = await restoreOn(net, fresh, linked.vault).open();
+    await r.give(words);
+    await r.page.press('Stop');
+    await r.page.sees('of 12 words');
+    expect(fresh.saved()).toBeUndefined();
+    expect(linked.saved()).toMatchObject({ scid: 'other' });
   });
 
   it('restores the identity when the list does not load, and asks for the words again', async () => {

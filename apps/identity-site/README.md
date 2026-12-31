@@ -173,7 +173,7 @@ The services send a code only after a captcha, and a native app has no page of t
 
 ## With the 12 words (`/restore`, `src/screens/restore.ts`, `src/rotation.ts`)
 
-The words name the identity (`GET /v1/keys/{first key}`), and its key log proves it. Then the page asks about the old phone.
+The words name the identity (`GET /v1/keys/{first key}`), and its key log proves it. When this browser holds another ID (its master key, a change of it, or a linked browser's key), the page asks first ("This browser holds another ID"); on "Replace it" that ID is erased from this browser, as on its removal below, hosts approved for apps included, before anything of the new one is sealed. Then the page asks about the old phone.
 
 - **"I still have it":** the current master key is sealed here. The key log does not change.
 - **"It's lost":** the person ticks what stays; nothing is ticked for them. The master key is replaced by the next one of the recovery phrase (`rotate`), and everything else is locked out (`revoke`), in one append. The old phone can sign nothing after that. The recovery phrase stays the same.
