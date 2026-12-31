@@ -25,9 +25,7 @@ pnpm typecheck           # tsc --noEmit
 pnpm test                # vitest in workerd (Workers pool), local D1
 pnpm db:generate         # drizzle-kit: SQL migration from src/db/schema.ts
 pnpm db:migrate:local    # apply migrations to the local D1
-pnpm deploy:dev          # wrangler deploy --env dev
-pnpm deploy:staging      # wrangler deploy --env staging
-pnpm deploy:production   # wrangler deploy --env production
+pnpm deploy:dev          # wrangler deploy --env dev; staging and production deploy only through .github/workflows/deploy.yml
 ```
 
 The site (`apps/identity-site`) has its own scripts; the Worker's are unchanged. Run `unset NODE_ENV` before `pnpm install` so dev dependencies install.
