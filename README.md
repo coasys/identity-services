@@ -10,9 +10,9 @@ The public HTTP services of the Coasys identity stack: one Cloudflare Worker (Ho
 
 The Worker serves only the path `/api/*` of each host, and the captcha widget page on a host of its own (`check.coasys.id`, `staging-check.coasys.id`, `dev-check.coasys.id`). The rest of each host is the identity site (Cloudflare Pages, project `coasys-id`: `/`, `/create`, `/restore`, `/connect`, `/o`), and the DID context (`/ns/…`), which stays free. The split is by route: the Worker never serves a site page, and the site has no `/api` page. The site deploys with the Worker from the same commit (`.github/workflows/deploy.yml`) and is described in `apps/identity-site/README.md`.
 
-Contents: email check and vouching (`/api/vouch`). The hosting index is a separate service and does not live here.
+Contents: email check and vouching (`/api/vouch`), and the Unyt (HoloFuel) joining proof of a vouched identity's agent key (`/api/unyt/join`), which replaces the hosting index (coasys/adam-executor-index).
 
-Not in scope: user accounts on executors, billing, executor provisioning.
+Not in scope: user accounts on executors, billing, provisioning executors.
 
 ## Commands
 
@@ -46,7 +46,7 @@ pnpm ad4m:pin [commit]   # print, or move, the ad4m pin of the site (below)
 
 ### The ad4m pin
 
-The site uses `@coasys/ad4m`, `@coasys/connect` and `@coasys/identity-wasm` from ad4m. They are one pin, in the root `package.json` under `pnpm.overrides`: three `https://pkg.pr.new/coasys/ad4m/<package>@<commit>` snapshot URLs on the same commit (now ad4m `8f50337e674a`). To move it, for example to the commit where ad4m PR #1870 landed on `dev`: `pnpm ad4m:pin <full 40-character commit>`. That rewrites the three URLs, runs `pnpm install`, and writes the tarballs' sha512 into `pnpm-lock.yaml`. Commit `package.json` and the lockfile together.
+The site uses `@coasys/ad4m`, `@coasys/connect` and `@coasys/identity-wasm` from ad4m. They are one pin, in the root `package.json` under `pnpm.overrides`: three `https://pkg.pr.new/coasys/ad4m/<package>@<commit>` snapshot URLs on the same commit (now ad4m `0c8725c59eab`). The Worker uses `@coasys/identity-wasm` too, for the membrane check (`verifyMembrane`), under the same pin. To move it, for example to the commit where ad4m PR #1870 landed on `dev`: `pnpm ad4m:pin <full 40-character commit>`. That rewrites the three URLs, runs `pnpm install`, and writes the tarballs' sha512 into `pnpm-lock.yaml`. Commit `package.json` and the lockfile together.
 
 The API description is at `/api/openapi.json` (JSON only; no page on this host loads a script), health at `/api/health`.
 
@@ -58,10 +58,11 @@ src/openapi.ts            OpenAPIHono factory (validation errors in the error sh
 src/env.ts                Worker bindings, vars and secrets
 src/db/                   getDb and the Drizzle schema
 src/vouch/                vouching: routes, service, signed notes, tests, Rust test vectors
+src/unyt/                 Unyt joining: the route, the joining-service client, tests
 src/captcha/              the captcha before email/start: config, providers (Turnstile, local), single use, widget page
 src/lib/errors.ts         AppError and its subclasses
 src/lib/email-sender.ts   mail senders (http, allowlist, log)
-src/middleware/           error handler, request logger, rate limiter
+src/middleware/           error handler, request logger, rate limiter, membrane check
 src/test-setup.ts         applies migrations/ to the test D1
 apps/identity-site/       the coasys.id static site: its own package (Vite, happy-dom, Playwright), README.md inside
 scripts/ad4m-pin.mjs      moves the three ad4m snapshot pins together
@@ -98,6 +99,46 @@ An email check that vouches one identity per address. The identity store admits 
 - **Mail:** `EMAIL_SENDER` = `http` (`POST EMAIL_API_URL {from, to:[…], subject, text}`, Bearer `EMAIL_API_KEY`), `allowlist` (http, only to `EMAIL_ALLOWLIST` addresses or `@domains`; others are dropped silently) or `log` (dev and test: the mail, code included, goes to the log). With `EMAIL_SENDER` unset, `email/start` answers `503`.
 - **Captcha:** `CAPTCHA` = `turnstile`, `off` or `local`, no default; `LOCAL_CAPTCHA_SECRET` (secret, optional, at least 32 characters; `CAPTCHA=local` falls back to `VOUCH_SECRET`); `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (secret), `CAPTCHA_PAGE_ORIGIN`, `CAPTCHA_SITE_ORIGINS`. Without a complete setting `email/start` answers `503`. `off`, `local` (a captcha served by the Worker itself, with no network, see docs/captcha.md) and the public test keys work only in development with `EMAIL_SENDER=log`.
 - **Config:** secrets `VOUCH_SIGNING_KEY` (64-hex Ed25519 seed), `VOUCH_SECRET` (at least 32 characters, **never rotate**), `VOUCH_STORE_CREDENTIAL`, `EMAIL_API_KEY`; optional `VOUCH_STORE_CREDENTIAL_PREVIOUS`, `VOUCH_ADMIN_TOKEN`; vars `VOUCH_START_DELAY_MS`, `VOUCH_MAX_SENDS_PER_HOUR`. If a required vouch value is missing or bad, every vouch route answers `503 {error:"vouch-unavailable"}`. `wrangler.toml` `[vars]` holds dev values only; its `VOUCH_SIGNING_KEY` is the identity store's public TEST key, which the smoke test refuses. `.dev.vars.example` lists the local overrides.
+
+## Unyt joining
+
+`POST /api/unyt/join` gets the Unyt (HoloFuel) joining proof of an executor's agent key from the Holo joining service (github.com/Holo-Host/joining-service, delegated verification), for an identity whose address vouches it. It replaces `POST /hosts/:id/request-membrane-proof` of the hosting index. The ad4m executor calls it, server to server (no CORS).
+
+```
+POST /api/unyt/join
+X-Coasys-Membrane: <membrane header>
+Content-Type: application/json
+{ "agentKey": "uhCAk…", "email": "person@example.com" }
+
+200 { "membrane_proofs": {...}, "roles": {...}, "network_config": {...}, "linker_urls": [...] }
+```
+
+The answer has the keys the provision has (`membrane_proofs` always). Steps:
+
+1. **Membrane.** The header carries a pass the identity store signed (`{did, key, exp}`) and this request signed by the pass's key (ad4m `ad4m-identity-core/src/membrane.rs`, checked by `@coasys/identity-wasm`'s `verifyMembrane`, the check of the link server and the bootstrap store gateway). `aud` is the request URL's host (with its port, if any), the body hash is over the raw body bytes. The pass must be signed by one of `STORE_KEYS`.
+2. **Rate limit.** 20 requests an hour per identity (the pass's `did`), cached answers included; counted per isolate.
+3. **Vouch.** A `vouches` row must bind the address (`email_hmac`, as vouching computes it: `canonicalEmail`, `VOUCH_SECRET`) to the pass's `did`.
+4. **Cache.** An agent key already provisioned for this identity answers the kept provision, with no call to the joining service; one provisioned for another identity answers `409 agent-already-joined`.
+5. **Cap.** An identity may have `MAX_AGENTS_PER_IDENTITY` provisioned agent keys (default 3). Only provisioned keys count, so a failed join uses up nothing. Two parallel requests for two new keys can both pass the count (one more key than the cap): the count and the insert are not one transaction.
+6. **Join.** `POST {JOINING_SERVICE_URL}/v1/join` with `X-Partner-Api-Key` and `{agent_key, claims: {email}, delegated_verification: {partner_id, verified_at: now, verification_method: "coasys_id_vouch", reference_id: did, attested_claims: {email}}}`; on `{status: "ready", session}`, `GET …/v1/join/{session}/provision`. The provision (legacy `membrane_proofs`, or `roles.<role>.{membrane_proof, dna_modifiers}`, `network_config`, `linker_urls`) is kept in `unyt_agents` (agent key, did, answer; no address) and answered.
+
+Errors are the Worker's `{error: {code, message}, correlationId}`:
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `VALIDATION` | the body is not `{agentKey, email}` (`agentKey` a `uhCAk…` agent key) |
+| 401 | `membrane-required` | no `X-Coasys-Membrane` header |
+| 401 | `membrane-invalid` | the header fails the check; the message starts with the failed check (`audience`, `body`, `pass-signature`, `pass-expired`, …); also when `STORE_KEYS` is empty |
+| 403 | `email-not-vouched` | no vouch binds this address to the pass's `did` |
+| 409 | `agent-limit` | the identity has `MAX_AGENTS_PER_IDENTITY` provisioned keys |
+| 409 | `agent-already-joined` | the key is kept for another identity, or the joining service has it (`409 agent_already_joined`) and we keep no provision for it |
+| 429 | `RATE_LIMITED` | the rate limit (`Retry-After` set) |
+| 502 | `joining-failed` | the joining service refused or failed: its code and HTTP status are in the message (never its own message text) |
+| 503 | `joining-unconfigured` | `JOINING_SERVICE_URL`, `JOINING_SERVICE_PARTNER_ID` or `JOINING_SERVICE_API_KEY` is missing (the message names which), `VOUCH_SECRET` is unusable, or `MAX_AGENTS_PER_IDENTITY` is not a whole number |
+
+The address goes to the joining service and nowhere else: it is never stored, logged or put in an error.
+
+- **Config:** vars per env `STORE_KEYS` (comma-separated multikeys, the universe seed's `identityStore.keys` in ad4m `seeds/`: dev and staging are set; production's seed has no key yet, so production refuses every membrane until it is filled), `JOINING_SERVICE_URL` (base URL, with or without `/v1`), `JOINING_SERVICE_PARTNER_ID`, `MAX_AGENTS_PER_IDENTITY`; secret `JOINING_SERVICE_API_KEY` (`wrangler secret put JOINING_SERVICE_API_KEY --env <env>`). `JOINING_SERVICE_URL` and `JOINING_SERVICE_PARTNER_ID` are empty in every env of `wrangler.toml` until the partner account exists: the route answers `503` until then.
 
 ## Deploying
 

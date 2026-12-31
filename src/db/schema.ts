@@ -61,3 +61,17 @@ export const captchaSpent = sqliteTable('captcha_spent', {
   tokenHash: text('token_hash').primaryKey(),
   expiresAt: integer('expires_at').notNull(),
 });
+
+// ── Unyt joining ────────────────────────────────────────────────────
+
+/** An agent key the joining service provisioned for an identity, and its provision (no address). */
+export const unytAgents = sqliteTable(
+  'unyt_agents',
+  {
+    agentKey: text('agent_key').primaryKey(),
+    did: text('did').notNull(),
+    provision: text('provision').notNull(), // JSON JoiningProof, the route's answer
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('unyt_agents_did_idx').on(t.did)],
+);

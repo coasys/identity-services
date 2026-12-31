@@ -24,11 +24,27 @@ export interface Env {
   CAPTCHA_PAGE_ORIGIN?: string; // the widget page's own origin, e.g. https://check.coasys.id
   CAPTCHA_SITE_ORIGINS?: string; // comma-separated origins that may frame it, e.g. https://coasys.id
   CORS_ORIGINS?: string; // comma-separated exact https origins that may read /api/vouch/* from a browser; unset: none
+  // The Coasys membrane: see middleware/membrane.ts
+  STORE_KEYS?: string; // comma-separated multikeys of the universe's identity store (seed `identityStore.keys`); empty: every membrane fails
+  // Unyt joining: see README.md "Unyt joining"
+  JOINING_SERVICE_URL?: string; // base URL of the Holo joining service (with or without /v1)
+  JOINING_SERVICE_PARTNER_ID?: string; // our partner id at the joining service
+  JOINING_SERVICE_API_KEY?: string; // secret: sent as X-Partner-Api-Key
+  MAX_AGENTS_PER_IDENTITY?: string; // provisioned agent keys per identity (default 3)
+}
+
+/** The pass of a checked membrane: the identity a request is for, and its device key. */
+export interface MembranePass {
+  did: string;
+  key: string;
+  exp: number;
 }
 
 export type AppEnv = {
   Bindings: Env;
   Variables: {
     correlationId: string;
+    /** Set by `requireMembrane()` on the routes behind it. */
+    membranePass: MembranePass;
   };
 };
