@@ -1,0 +1,457 @@
+/*
+  What the two visitor pages share: the colours they add to `tokens.css`, the drawings of you and your devices, the practice
+  list and the footer. Mint is you. Each key has a hue of its own, which shows on its device and
+  inside you: orange is the phone, cyan the laptop, pale blue the server. Grey no longer counts, or is not there
+  yet. Coral is loss, and nothing else. Paper is what you keep yourself.
+*/
+:root {
+  --deep: #131533;
+  --glow: #2f3468;
+  --hero:
+    radial-gradient(60% 55% at 92% 4%, rgb(117 255 190 / 24%), transparent 70%),
+    radial-gradient(55% 60% at 0% 30%, rgb(109 38 183 / 50%), transparent 72%), var(--deep);
+  --you: #4fd6a0;
+  --edge: #4fd6a0;
+  --off: #8a93ab;
+  --loss: #ff9a9a;
+  --ember: #3a1f33;
+  --k1: #ffba94;
+  --k2: #91e3fd;
+  --k3: #c9d1ff;
+  --k4: #e9c9ff;
+  --k5: #c1ffdf;
+  --ink: #131533;
+  --on-key: #131533;
+  --screen: #0d0f26;
+  --paper: #f7f2e6;
+  --flying: #f7f2e6;
+  --paper-loss: #b3263c;
+
+  /* Your signature, on paper. */
+  --paper-you: #0b7a4b;
+
+  /* The ground of what Coasys runs today. */
+  --today: #373b63;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --deep: #def2e9;
+    --glow: #fff;
+    --hero: radial-gradient(70% 62% at 50% 10%, #fff, transparent) var(--deep);
+    --you: #4fd6a0;
+    --edge: #0b7a4b;
+    --off: #6f7889;
+    --loss: #b3263c;
+    --ember: #ffe1e1;
+    --k1: #a34610;
+    --k2: #0b6a93;
+    --k3: #4a5cb0;
+    --k4: #8f40ae;
+    --k5: #0f6f4e;
+    --on-key: #fff;
+    --screen: #fff;
+    --paper: #fffaec;
+    --flying: #131533;
+  }
+}
+
+.k1 {
+  --k: var(--k1);
+}
+
+.k2 {
+  --k: var(--k2);
+}
+
+.k3 {
+  --k: var(--k3);
+}
+
+.k4 {
+  --k: var(--k4);
+}
+
+.k5 {
+  --k: var(--k5);
+}
+
+/* The 12 words are paper. */
+.kw {
+  --k: var(--paper);
+  --on-key: #131533;
+}
+
+.off {
+  --k: var(--off);
+  --me: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* A device: its case has the hue of its key, and you are in it while the key counts. */
+.dev {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.case {
+  fill: var(--k);
+}
+
+.screen,
+.led {
+  fill: var(--screen);
+}
+
+.slit {
+  stroke: var(--screen);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+/* (`--me` goes through the `use` of a drawing; a selector would not.) */
+.me {
+  fill: var(--you);
+  opacity: var(--me, 1);
+}
+
+.i {
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The practice list: one signed line for each change, on paper. */
+.sheet {
+  padding: 14px 30px 24px;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+
+.tag {
+  color: var(--paper-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.log {
+  list-style: none;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: 26px 26px 52px 1fr 34px;
+  align-items: center;
+  height: 66px;
+  border-top: 1px solid var(--paper-line);
+}
+
+.log b {
+  color: var(--paper-muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.log .sg {
+  width: 19px;
+  height: 19px;
+}
+
+.log .kind {
+  width: 42px;
+  height: 42px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--k);
+  color: var(--on-key);
+}
+
+.sig {
+  justify-self: end;
+  width: min(160px, 100%);
+  height: 42px;
+  margin-right: 20px;
+  fill: none;
+  stroke: var(--paper-you);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ok {
+  color: var(--paper-you);
+  stroke-width: 3.2;
+}
+
+/* On paper, the paper is dark. */
+.log .kw .kind {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* A line about a key that no longer counts. */
+.log .old .kind {
+  background: none;
+  box-shadow: inset 0 0 0 2px #8f8878;
+  color: var(--paper-muted);
+}
+
+.log .forged .ok,
+.log .forged .kind {
+  color: var(--paper-loss);
+}
+
+.log .forged .kind {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--paper-loss);
+}
+
+.log .forged .sig {
+  stroke: var(--paper-loss);
+}
+
+/* The 12 words, written by hand on paper. */
+.slip {
+  position: relative;
+  z-index: 2;
+  width: 420px;
+  padding: 30px 32px 28px;
+  border-radius: 3px;
+  background: var(--paper);
+  box-shadow: 0 18px 44px rgb(13 15 38 / 34%);
+  color: var(--ink);
+  transform: rotate(-2.2deg);
+}
+
+.words {
+  columns: 2;
+  column-gap: 30px;
+  counter-reset: word;
+  list-style: none;
+}
+
+.words li {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  border-bottom: 1px solid var(--paper-line);
+  counter-increment: word;
+  break-inside: avoid;
+}
+
+.words li::before {
+  width: 26px;
+  color: var(--paper-muted);
+  font-size: 14px;
+  content: counter(word);
+}
+
+.word {
+  height: 24px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+}
+
+.slip .btn {
+  width: 100%;
+  margin-top: 24px;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.slip .btn:active {
+  border-color: var(--paper-loss);
+  background: var(--paper-loss);
+}
+
+/* A finger leaves no hover behind. */
+@media (hover: hover) {
+  .slip .btn:hover {
+    border-color: var(--paper-loss);
+    background: var(--paper-loss);
+  }
+}
+
+/* Where the list is kept: today on one side, what comes later on the other. */
+.host {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  text-align: center;
+}
+
+.host figure {
+  margin: 0;
+  padding: 84px 24px 72px;
+}
+
+.host .now {
+  background: var(--today);
+  color: #fff;
+}
+
+.host .then {
+  background: var(--page);
+}
+
+.scene {
+  width: 100%;
+  max-width: 380px;
+}
+
+.host figcaption {
+  margin-top: 26px;
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.host .pill {
+  margin-right: 6px;
+  font-size: 17px;
+  letter-spacing: 0;
+  vertical-align: 5px;
+}
+
+.host .now .pill {
+  border-color: #fff;
+  background: #fff;
+  color: var(--ink);
+}
+
+.host small {
+  display: block;
+  color: var(--muted);
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.paper-sheet {
+  fill: var(--paper);
+  stroke: var(--paper-you);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.plate {
+  fill: var(--ink);
+}
+
+.mark {
+  fill: #fff;
+}
+
+.then .scene {
+  fill: none;
+  stroke: var(--off);
+  stroke-width: 2.4;
+  stroke-dasharray: 5 5;
+  stroke-linejoin: round;
+}
+
+.then g {
+  fill: var(--page);
+}
+
+/* The footer stands on you. */
+.foot {
+  background: var(--you);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.foot .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  align-items: center;
+  padding-top: 18px;
+  padding-bottom: 26px;
+}
+
+.foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
+.foot .by {
+  margin-right: auto;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.foot :focus-visible {
+  outline-color: var(--ink);
+}
+
+@media (width < 800px) {
+  .sheet {
+    padding: 12px 18px 18px;
+  }
+
+  .log li {
+    grid-template-columns: 22px 24px 48px 1fr 30px;
+    height: 58px;
+  }
+
+  .log .kind {
+    width: 38px;
+    height: 38px;
+    padding: 7px;
+  }
+
+  .sig {
+    margin-right: 12px;
+  }
+
+  .slip {
+    width: min(330px, 84vw);
+    padding: 18px 24px 22px;
+  }
+
+  .words li {
+    height: 33px;
+  }
+
+  .slip .btn {
+    margin-top: 18px;
+  }
+
+  .host {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .host figure {
+    padding: 56px 20px 48px;
+  }
+
+  .scene {
+    max-width: 270px;
+  }
+
+  .foot .by {
+    width: 100%;
+  }
+}

@@ -5,11 +5,21 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "wrangler dev",
+    "deploy:dev": "wrangler deploy --env dev",
     "deploy:staging": "wrangler deploy --env staging",
     "deploy:production": "wrangler deploy --env production",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint .",
+    "site:dev": "pnpm --filter ./apps/identity-site dev",
+    "site:build": "pnpm --filter ./apps/identity-site build",
+    "site:build:all": "pnpm --filter ./apps/identity-site build:all",
+    "site:typecheck": "pnpm --filter ./apps/identity-site typecheck",
+    "site:test": "pnpm --filter ./apps/identity-site test",
+    "site:e2e": "pnpm --filter ./apps/identity-site test:e2e",
+    "ad4m:pin": "node scripts/ad4m-pin.mjs",
+    "copy:check": "node scripts/copy-check.mjs",
+    "copy:test": "node --test scripts/copy-check-test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
@@ -17,7 +27,6 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.1",
-    "@scalar/hono-api-reference": "^0.12.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.5",
     "zod": "^4.5.2"
@@ -30,5 +39,12 @@
     "typescript": "^7.0.2",
     "vitest": "~4.1.11",
     "wrangler": "^4.127.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@a537e3db4d9fdb160cc33a68c10970f22346ba79",
+      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@a537e3db4d9fdb160cc33a68c10970f22346ba79",
+      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@a537e3db4d9fdb160cc33a68c10970f22346ba79"
+    }
   }
 }

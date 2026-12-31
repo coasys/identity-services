@@ -1,0 +1,18 @@
+{
+  "authDomain": "https://dev.coasys.id",
+  "captchaPage": "https://dev-check.coasys.id",
+  "nativeApp": {
+    "name": "Coasys",
+    "ids": ["org.coasys.app.dev", "org.coasys.app.dev.debug"],
+    "androidCertificates": {},
+    "appleTeamId": null
+  },
+  "identityServices": "https://dev.coasys.id",
+  "store": "https://store-dev.coasys.app",
+  "apps": { "https://dev.coasys.app": "Coasys", "https://app.coasys.app": "Coasys Browser" },
+  "unlistedApps": true,
+  "exampleHost": "dev.ad4m.dev",
+  "connectExtra": ["http://127.0.0.1:*", "ws://127.0.0.1:*", "http://localhost:*", "ws://localhost:*"],
+  "pagesProject": "coasys-id",
+  "pagesBranch": "development"
+}

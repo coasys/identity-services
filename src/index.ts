@@ -1,15 +1,23 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { apiReference } from '@scalar/hono-api-reference';
+import { purgeCaptcha } from './captcha/check';
+import { captchaPageHost } from './captcha/page';
 import { getDb } from './db';
 import { errorHandler } from './middleware/error-handler';
+import { corsForListedOrigins } from './middleware/cors';
 import { loggerMiddleware } from './middleware/logger';
 import { createOpenAPIApp } from './openapi';
+import { createVouchRoutes } from './vouch/routes';
+import { purgeVouching } from './vouch/service';
+import type { Env } from './env';
 import { sql } from 'drizzle-orm';
 
 const app = createOpenAPIApp();
 
 app.use('*', loggerMiddleware());
 app.onError(errorHandler);
+
+// The captcha widget page has a host of its own, which serves nothing else.
+app.use('*', captchaPageHost());
 
 const HealthResponseSchema = z
   .object({
@@ -22,7 +30,7 @@ const HealthResponseSchema = z
 
 const healthRoute = createRoute({
   method: 'get',
-  path: '/health',
+  path: '/api/health',
   tags: ['Health'],
   summary: 'Health check',
   description: 'Reports whether the Worker can reach its D1 database.',
@@ -55,23 +63,35 @@ app.openapi(healthRoute, async (c) => {
   return db === 'connected' ? c.json(body, 200) : c.json(body, 503);
 });
 
-// Feature routes (vouching, hosting index, app registry) are mounted here.
+// Every route sits under /api: the Worker serves only that path of coasys.id, so the
+// rest of the domain (the DID context under /ns, the offer page /o) stays free.
+app.use('/api/vouch/*', corsForListedOrigins());
+app.route('/api/vouch', createVouchRoutes());
 
-app.doc31('/openapi.json', {
+app.doc31('/api/openapi.json', {
   openapi: '3.1.0',
   info: {
     title: 'Coasys Identity Services API',
     version: '0.1.0',
     description: 'Public services of the Coasys identity stack.',
   },
-  tags: [{ name: 'Health', description: 'Service health' }],
+  tags: [
+    { name: 'Health', description: 'Service health' },
+    { name: 'Vouch', description: 'Email checks and vouching notes for identities' },
+  ],
   servers: [
     { url: 'http://localhost:8787', description: 'Local development' },
-    { url: 'https://api-staging.coasys.app', description: 'Staging' },
-    { url: 'https://api.coasys.app', description: 'Production' },
+    { url: 'https://dev.coasys.id', description: 'Development' },
+    { url: 'https://staging.coasys.id', description: 'Staging' },
+    { url: 'https://coasys.id', description: 'Production' },
   ],
 });
 
-app.get('/docs', apiReference({ spec: { url: '/openapi.json' }, theme: 'default' }));
-
-export default { fetch: app.fetch };
+export default {
+  fetch: app.fetch,
+  // Cron: drop expired checks, unredeemed expired tokens, old send counters and used captcha tokens.
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(purgeVouching(env));
+    ctx.waitUntil(purgeCaptcha(env));
+  },
+};

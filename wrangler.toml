@@ -14,31 +14,127 @@ migrations_dir = "migrations"
 # Top-level [vars] are not inherited by [env.*]: set each env's own.
 [vars]
 ENVIRONMENT = "development"
+# Vouching (dev). VOUCH_SIGNING_KEY is the identity store's public TEST vouching
+# key (seed sha256("test vouching key"), multikey z6MkkerCtVWDv6pzz5RYY8QW953r8ifCBtQ9m9QxkTcNQ9q2):
+# never use it deployed.
+VOUCH_SIGNING_KEY = "983db3eb86f708cc0c497c47fefa7e12ff3b0a3cebb63cda9f732884e55ae095"
+VOUCH_SECRET = "dev-vouch-secret-minimum-32-characters!"
+VOUCH_STORE_CREDENTIAL = "dev-store-credential"
+VOUCH_START_DELAY_MS = "1500"
+# Dev mail goes to the worker log (codes included)
+EMAIL_SENDER = "log"
+# CAPTCHA is not set here on purpose: there is no default. `.dev.vars` says `off` or `local`, or uses the test keys.
+# `local` needs no network: the widget page issues the tokens, signed with LOCAL_CAPTCHA_SECRET (else VOUCH_SECRET below).
 
-# ── Staging ──────────────────────────────────────────────────────────
+# Each deployed environment serves only /api/* of its coasys.id host, so the rest of
+# the domain (the DID context under /ns, the offer page /o) stays free, and the captcha
+# widget page on a host of its own.
+
+# ── Development (the development universe: dev.coasys.id) ───────────
+
+[env.dev]
+name = "coasys-identity-services-dev"
+routes = [
+  { pattern = "dev.coasys.id/api/*", zone_name = "coasys.id" },
+  { pattern = "dev-check.coasys.id/*", zone_name = "coasys.id" },
+]
+
+# Secrets (wrangler secret put --env dev): as staging, see coasys/ops deploy/identity-services.md. Dev keys
+# and mail settings may be made by the team; staging and production ones only by
+# the humans who hold them.
+[env.dev.vars]
+ENVIRONMENT = "dev"
+VOUCH_START_DELAY_MS = "1500"
+EMAIL_SENDER = "http"
+EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
+EMAIL_FROM = "REPLACE_WITH_DEV_EMAIL_FROM"
+# The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
+CAPTCHA = "turnstile"
+TURNSTILE_SITE_KEY = "REPLACE_WITH_DEV_TURNSTILE_SITE_KEY"
+CAPTCHA_PAGE_ORIGIN = "https://dev-check.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://dev.coasys.id,https://coasys-id.invalid,capacitor://coasys-id.invalid"
+# Origins that may read /api/vouch/* from a browser. Development only: the Coasys ID app (Capacitor, host name
+# `coasys-id.invalid`, which no resolver answers, so no other page can load from it): https:// on Android,
+# capacitor:// on iOS. Staging and production
+# set none on purpose (tests/cors-config.test.ts). The origin decides nothing: see src/middleware/cors.ts.
+CORS_ORIGINS = "https://coasys-id.invalid,capacitor://coasys-id.invalid"
+
+[env.dev.triggers]
+crons = ["17 * * * *"]
+
+[[env.dev.d1_databases]]
+binding = "DB"
+database_name = "identity-services-dev"
+# OPERATOR: replace with the id from `wrangler d1 create identity-services-dev`
+database_id = "REPLACE_WITH_DEV_DB_ID"
+migrations_dir = "migrations"
+
+# ── Staging (the staging universe: staging.coasys.id) ────────────────
 
 [env.staging]
 name = "coasys-identity-services-staging"
-routes = [{ pattern = "api-staging.coasys.app", custom_domain = true }]
+routes = [
+  { pattern = "staging.coasys.id/api/*", zone_name = "coasys.id" },
+  { pattern = "staging-check.coasys.id/*", zone_name = "coasys.id" },
+]
 
+# Secrets (wrangler secret put --env staging): VOUCH_SIGNING_KEY VOUCH_SECRET
+# VOUCH_STORE_CREDENTIAL EMAIL_API_KEY TURNSTILE_SECRET_KEY; optional VOUCH_ADMIN_TOKEN and
+# VOUCH_STORE_CREDENTIAL_PREVIOUS (only during a rotation). See coasys/ops runbooks/identity-services-keys.md.
 [env.staging.vars]
 ENVIRONMENT = "staging"
+VOUCH_START_DELAY_MS = "1500"
+# Open sign-up, as on dev: everybody may get the code mail; the captcha and the rate limits protect the
+# mail account. For a closed test, set EMAIL_SENDER = "allowlist" and EMAIL_ALLOWLIST as a Worker secret
+# (wrangler secret put EMAIL_ALLOWLIST --env staging): this repository is public, so a list of addresses
+# never goes in this file.
+EMAIL_SENDER = "http"
+# Mailgun (EU), staging's own sending domain mg.staging.coasys.id (a subdomain: staging.coasys.id is the
+# site's record). EMAIL_FROM must be on that verified domain; the URL path and EMAIL_FROM change together.
+# EMAIL_API_KEY (a sending key of that domain) is a secret.
+EMAIL_API_STYLE = "mailgun"
+EMAIL_API_URL = "https://api.eu.mailgun.net/v3/mg.staging.coasys.id/messages"
+EMAIL_FROM = "Coasys ID <noreply@mg.staging.coasys.id>"
+# The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
+CAPTCHA = "turnstile"
+TURNSTILE_SITE_KEY = "0x4AAAAAAHKNN75qIKyyAOtc"
+CAPTCHA_PAGE_ORIGIN = "https://staging-check.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://staging.coasys.id"
+
+# Purge expired vouching rows hourly
+[env.staging.triggers]
+crons = ["17 * * * *"]
 
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "identity-services-staging"
-# OPERATOR: replace with the id from `wrangler d1 create identity-services-staging`
-database_id = "REPLACE_WITH_STAGING_DB_ID"
+database_id = "1ffbc481-88f6-4621-89c3-a078957d9e70"
 migrations_dir = "migrations"
 
-# ── Production ───────────────────────────────────────────────────────
+# ── Production (the production universe: coasys.id) ──────────────────
 
 [env.production]
 name = "coasys-identity-services-prod"
-routes = [{ pattern = "api.coasys.app", custom_domain = true }]
+routes = [
+  { pattern = "coasys.id/api/*", zone_name = "coasys.id" },
+  { pattern = "check.coasys.id/*", zone_name = "coasys.id" },
+]
 
+# Secrets (wrangler secret put --env production): as staging, see coasys/ops deploy/identity-services.md.
 [env.production.vars]
 ENVIRONMENT = "production"
+VOUCH_START_DELAY_MS = "1500"
+EMAIL_SENDER = "http"
+EMAIL_API_URL = "REPLACE_WITH_EMAIL_API_URL"
+EMAIL_FROM = "REPLACE_WITH_PRODUCTION_EMAIL_FROM"
+# The captcha before email/start (docs/captcha.md). TURNSTILE_SECRET_KEY is a secret.
+CAPTCHA = "turnstile"
+TURNSTILE_SITE_KEY = "REPLACE_WITH_PRODUCTION_TURNSTILE_SITE_KEY"
+CAPTCHA_PAGE_ORIGIN = "https://check.coasys.id"
+CAPTCHA_SITE_ORIGINS = "https://coasys.id"
+
+[env.production.triggers]
+crons = ["17 * * * *"]
 
 [[env.production.d1_databases]]
 binding = "DB"

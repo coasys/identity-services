@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev, staging, main]
   pull_request:
   # The deploy workflow runs CI first and deploys only when it passes.
   workflow_call:
@@ -35,12 +35,45 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # The identity site's UI strings against the term list of docs/ui-copy.md, and the check's own tests.
+      - name: UI copy
+        run: |
+          pnpm copy:test
+          pnpm copy:check
+
       - name: Typecheck
         run: pnpm typecheck
 
       # Runs in workerd with a local D1 binding.
       - name: Test
         run: pnpm test
+
+  # The coasys.id static site (apps/identity-site): its own package, built with Vite, tested in happy-dom.
+  site:
+    name: Site typecheck, tests, builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm site:typecheck
+
+      # Unit tests, and tests/build.test.ts, which builds each environment and checks its files.
+      - name: Test
+        run: pnpm site:test
+
+      - name: Build every environment
+        run: pnpm site:build:all
 
   secrets:
     name: Secret scan (gitleaks)
@@ -61,7 +94,8 @@ jobs:
           tar xzf gitleaks.tgz gitleaks
           ./gitleaks version
 
-      # Whole history: a secret removed in a later commit is still leaked.
-      # Allowlisted public test values live in .gitleaks.toml.
+      # The whole history of the commit under test: a secret removed in a later commit is
+      # still leaked. Only HEAD's history, not every fetched branch: each branch's own
+      # .gitleaks.toml allowlists the public test values its commits add.
       - name: Scan
-        run: ./gitleaks git --no-banner --redact --config .gitleaks.toml --exit-code 1 .
+        run: ./gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts=HEAD --exit-code 1 .
