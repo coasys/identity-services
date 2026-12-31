@@ -107,6 +107,7 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
       const key = await (deps.run ?? runLink)({
         store,
         vault,
+        masterVault: deps.masterVault,
         hint: deps.hint,
         origin: deps.origin,
         signal: stop.signal,
@@ -184,8 +185,14 @@ export async function runLinkPage(deps: LinkPageDeps): Promise<void> {
         'A web page can’t have an app’s access. This browser wasn’t linked. Open coasys.id on your phone and scan a new code.',
       ],
       ended: ['Linking stopped', 'This browser wasn’t linked.'],
+      taken: [
+        'This browser has an ID now',
+        'It was set up in another tab while you linked. If your phone added this browser, remove it there.',
+      ],
     }[end];
-    stage.show(title, paragraph(text), actions(button('Show a new code', () => void start(), 'main')));
+    // A new code would link this browser to a second ID.
+    const next = end === 'taken' ? linkTo('My ID', '/me', 'main') : button('Show a new code', () => void start(), 'main');
+    stage.show(title, paragraph(text), actions(next));
   };
 
   await check();

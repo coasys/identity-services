@@ -72,7 +72,7 @@ A browser without the master key gets a key of its own from the phone that holds
 2. `/d` on the phone warns that this signs in another browser, scans the code with the camera and sends an offer that only that key can take. The phone's own camera app opens the same page with the link in the fragment; the page takes it out of the address, shows the same warning and waits for the person's yes. A phone with no identity creates one or brings one back first, on this page.
 3. The computer shows which identity it would join. After the person's yes it claims the offer and shows a match code. This yes is a step of its own on purpose: without it, somebody else's phone that scans the code could join this browser to an identity that is not the person's, with no act of the person at the computer.
 4. The person types that code on the phone: one try, within 3 minutes. The master key then signs the `add`. A wrong code, a late one or Cancel deletes the offer.
-5. The browser replays the key log, finds its key there and saves it.
+5. The browser replays the key log, finds its key there and saves it. It claims nothing, and saves nothing, when another tab has put a master key or a linked key in this browser meanwhile (asked again under the key's lock): "This browser has an ID now".
 
 The QR code commits to a value that only the claim reveals, and the match code covers it, so nobody who swaps the QR code can search for an offer that gives the same code (`src/linkCode.ts`). The code also says who shows it, a browser or an app. The phone's page reads that first and asks the question for that kind; the core opens nothing for the other kind (`NotASignIn`, `NotAnApp`). The computer's page refuses the offer of an app's key (`NotASignInOffer`).
 
