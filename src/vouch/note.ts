@@ -251,6 +251,16 @@ export async function verifyBytes(
 ): Promise<boolean> {
   const publicKey = decodeEd25519Multikey(key);
   if (!publicKey) return false;
+  return verifyEd25519(bytes, publicKey, signature);
+}
+
+/** Ed25519 verification of `signature` over `bytes` by the 32-byte public key `publicKey`. */
+export async function verifyEd25519(
+  bytes: Bytes,
+  publicKey: Bytes,
+  signature: Bytes,
+): Promise<boolean> {
+  if (publicKey.length !== 32 || signature.length !== 64) return false;
   const imported = (await crypto.subtle.importKey('raw', publicKey, { name: 'Ed25519' }, false, [
     'verify',
   ])) as CryptoKey;

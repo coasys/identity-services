@@ -8,8 +8,16 @@ import type { Env } from '../env';
 import { errorHandler } from '../middleware/error-handler';
 import { resetRateLimitCounters } from '../middleware/rate-limit';
 import { createOpenAPIApp } from '../openapi';
-import { canonicalJson, encodeProofValue, signingBytes, vouchingKeyFromSeed, type VouchingKey } from '../vouch/note';
+import {
+  canonicalJson,
+  decodeEd25519Multikey,
+  encodeProofValue,
+  signingBytes,
+  vouchingKeyFromSeed,
+  type VouchingKey,
+} from '../vouch/note';
 import { emailHmac } from '../vouch/service';
+import { agentPublicKey, decodeBase64Url, encodeBase64Url } from './agent-signature';
 import { parseProvision, VERIFICATION_METHOD } from './joining';
 import { createUnytRoutes, MAX_JOIN_BODY_BYTES } from './routes';
 
@@ -21,7 +29,17 @@ const AUD = 'coasys.id';
 const URL_JOIN = `https://${AUD}/api/unyt/join`;
 const EMAIL = 'Person@Example.org';
 const API_KEY = 'test-partner-api-key';
-const AGENT = (n: number) => `uhCAk${String(n).padStart(48, 'A')}`;
+const ORIGIN = `https://${AUD}`;
+
+/** An AgentPubKey `uhCAk…`: prefix, the 32-byte Ed25519 key, 4 location bytes. */
+function agentKeyOf(publicKey: Uint8Array, prefix = [0x84, 0x20, 0x24]): string {
+  return `u${encodeBase64Url(new Uint8Array([...prefix, ...publicKey, 1, 2, 3, 4]))}`;
+}
+
+/** Agent keys 1 to 9, each with the key pair that signs for it. */
+let agents: Array<{ key: string; signer: VouchingKey }>;
+const AGENT = (n: number) => agents[n]!.key;
+const signerOf = (agentKey: string) => agents.find((agent) => agent?.key === agentKey)?.signer;
 
 const encoder = new TextEncoder();
 let store: VouchingKey;
@@ -40,6 +58,11 @@ beforeAll(async () => {
   device = await vouchingKeyFromSeed('33'.repeat(32));
   DID_A = `did:scid:coasys:1:${bodyHash(encoder.encode('alice'))}`;
   DID_B = `did:scid:coasys:1:${bodyHash(encoder.encode('bob'))}`;
+  agents = [];
+  for (let n = 1; n <= 9; n++) {
+    const signer = await vouchingKeyFromSeed(`a${n}`.repeat(32));
+    agents[n] = { key: agentKeyOf(decodeEd25519Multikey(signer.multikey)!), signer };
+  }
   configured = {
     ...testEnv,
     STORE_KEYS: ` ${store.multikey} `,
@@ -49,11 +72,7 @@ beforeAll(async () => {
   };
 });
 
-function base64Url(text: string): string {
-  let binary = '';
-  for (const byte of encoder.encode(text)) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
+const base64Url = (text: string) => encodeBase64Url(encoder.encode(text));
 
 interface MembraneOptions {
   did?: string;
@@ -147,21 +166,59 @@ async function provisioned(agentKey: string, did: string) {
     .run();
 }
 
+interface JoinInput {
+  agentKey?: string;
+  email?: string;
+  /** The body's `did` (the membrane pass's DID unless given). */
+  did?: string;
+  /** The body's `audience` (the origin of the URL unless given). */
+  audience?: string;
+  issuedAt?: number;
+}
+
 interface JoinOptions extends MembraneOptions {
   header?: string | null;
   body?: string;
   useEnv?: Env;
   url?: string;
+  /** The X-Unyt-Agent-Signature header: null leaves it out; by default `signer` signs the body. */
+  signature?: string | null;
+  /** The key that signs (the key pair of the body's agent key unless given). */
+  signer?: VouchingKey;
+  /** The body the agent key signs, when it is not the one sent. */
+  signedBody?: string;
 }
 
-/** POST /api/unyt/join with a membrane signed for exactly the body sent (unless a test says otherwise). */
-async function join(input: { agentKey?: string; email?: string } = {}, options: JoinOptions = {}) {
-  const body = options.body ?? JSON.stringify({ agentKey: input.agentKey ?? AGENT(1), email: input.email ?? EMAIL });
+/** The JSON body of a join request as an executor makes it. */
+function joinBody(input: JoinInput = {}, url = URL_JOIN, passDid = DID_A): string {
+  return JSON.stringify({
+    agentKey: input.agentKey ?? AGENT(1),
+    email: input.email ?? EMAIL,
+    did: input.did ?? passDid,
+    audience: input.audience ?? new URL(url).origin,
+    issuedAt: input.issuedAt ?? NOW,
+  });
+}
+
+/**
+ * POST /api/unyt/join with a membrane signed for exactly the body sent, and the body signed by the
+ * key pair of its agent key (unless a test says otherwise).
+ */
+async function join(input: JoinInput = {}, options: JoinOptions = {}) {
+  const url = options.url ?? URL_JOIN;
+  const agentKey = input.agentKey ?? AGENT(1);
+  const body = options.body ?? joinBody(input, url, options.did);
   const header = options.header === undefined ? await membrane(body, options) : options.header;
+  const signer = options.signer ?? signerOf(agentKey) ?? agents[1]!.signer;
+  const signature =
+    options.signature === undefined
+      ? encodeBase64Url(await signer.sign(encoder.encode(options.signedBody ?? body)))
+      : options.signature;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (header !== null) headers['X-Coasys-Membrane'] = header;
+  if (signature !== null) headers['X-Unyt-Agent-Signature'] = signature;
   const ctx = createExecutionContext();
-  const res = await app.request(options.url ?? URL_JOIN, { method: 'POST', headers, body }, options.useEnv ?? configured, ctx);
+  const res = await app.request(url, { method: 'POST', headers, body }, options.useEnv ?? configured, ctx);
   await waitOnExecutionContext(ctx);
   const text = await res.text();
   return { status: res.status, body: text ? JSON.parse(text) : null, text };
@@ -211,8 +268,8 @@ describe('POST /api/unyt/join: the membrane', () => {
   });
 
   it('refuses a body other than the one signed', async () => {
-    const signed = JSON.stringify({ agentKey: AGENT(1), email: EMAIL });
-    const res = await join({}, { header: await membrane(signed), body: JSON.stringify({ agentKey: AGENT(2), email: EMAIL }) });
+    const signed = joinBody();
+    const res = await join({}, { header: await membrane(signed), body: joinBody({ agentKey: AGENT(2) }) });
     expect(res.status).toBe(401);
     expect(res.body.error.message).toMatch(/^body: /);
     expect(calls).toHaveLength(0);
@@ -238,10 +295,139 @@ describe('POST /api/unyt/join: the membrane', () => {
     expect(res.status).toBe(401);
   });
 
-  it('answers 400 for a signed body that is not {agentKey, email}', async () => {
+  it('answers 400 for a signed body that is not {agentKey, email, did, audience, issuedAt}', async () => {
     const res = await join({ agentKey: 'not-a-key' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION');
+    for (const body of [
+      JSON.stringify({ agentKey: AGENT(1), email: EMAIL }),
+      JSON.stringify({ agentKey: AGENT(1), email: EMAIL, did: DID_A, audience: ORIGIN, issuedAt: NOW + 0.5 }),
+    ]) {
+      expect((await join({}, { body })).body.error.code).toBe('VALIDATION');
+    }
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// ── The agent signature ────────────────────────────────────────────
+
+describe('POST /api/unyt/join: the agent key signs the body', () => {
+  beforeEach(() => vouch(EMAIL, DID_A));
+
+  /** A refusal: 403 agent-signature-invalid naming `check`, and nothing kept or asked upstream. */
+  async function refused(res: Awaited<ReturnType<typeof join>>, check: string) {
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('agent-signature-invalid');
+    expect(res.body.error.message).toMatch(new RegExp(`^${check}: `));
+    expect(res.body.correlationId).toBeDefined();
+    expect(calls).toHaveLength(0);
+    expect(await rows()).toHaveLength(0);
+  }
+
+  it('joins a body signed by its agent key, for this identity, this origin and now', async () => {
+    const res = await join();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(PROOF);
+    expect(await rows()).toMatchObject([{ agent_key: AGENT(1), did: DID_A }]);
+  });
+
+  it('refuses a request without the header, or with an empty one', async () => {
+    for (const signature of [null, '']) await refused(await join({}, { signature }), 'signature-header');
+  });
+
+  it('refuses a header that is not a 64-byte signature in base64url, and never echoes it', async () => {
+    const good = encodeBase64Url(await agents[1]!.signer.sign(encoder.encode(joinBody())));
+    const cases = [
+      'not base64url!',
+      `${good}==`, // padding
+      good.slice(0, -2), // 63 bytes
+      encodeBase64Url(new Uint8Array(65)),
+    ];
+    for (const signature of cases) {
+      const res = await join({}, { signature });
+      await refused(res, 'signature-header');
+      expect(res.text).not.toContain(signature);
+    }
+  });
+
+  it('refuses a signature by another key', async () => {
+    await refused(await join({}, { signer: agents[2]!.signer }), 'signature');
+  });
+
+  it("refuses a language that joins an agent key of its own with the person's membrane", async () => {
+    // The language signs with a key it holds, but asks for an agent key it does not hold.
+    await refused(await join({ agentKey: AGENT(3) }, { signer: agents[4]!.signer }), 'signature');
+  });
+
+  it('refuses a body changed after signing', async () => {
+    for (const signedBody of [joinBody({ email: 'other@example.org' }), joinBody({ issuedAt: NOW - 1 }), `${joinBody()} `]) {
+      await refused(await join({}, { signedBody }), 'signature');
+    }
+  });
+
+  it('verifies the raw bytes, not the parsed JSON: the same fields in another order and spacing join', async () => {
+    const body = JSON.stringify({ issuedAt: NOW, audience: ORIGIN, did: DID_A, email: EMAIL, agentKey: AGENT(1) }, null, 2);
+    expect((await join({}, { body })).status).toBe(200);
+  });
+
+  it('refuses a body that names another identity than the membrane pass', async () => {
+    await vouch('bob@example.org', DID_B);
+    await refused(await join({ did: DID_B }), 'did');
+    // Another identity cannot reuse a body signed for the first either.
+    await refused(await join({}, { did: DID_B, body: joinBody() }), 'did');
+  });
+
+  it('refuses a body for another audience', async () => {
+    for (const audience of ['https://staging.coasys.id', `${ORIGIN}/`, `${ORIGIN}/api/unyt/join`, 'coasys.id', 'http://coasys.id']) {
+      await refused(await join({ audience }), 'audience');
+    }
+  });
+
+  it('takes the port into the audience when the URL has one', async () => {
+    const url = 'http://localhost:8787/api/unyt/join';
+    await refused(await join({ audience: 'http://localhost' }, { url, aud: 'localhost:8787' }), 'audience');
+    expect((await join({}, { url, aud: 'localhost:8787' })).status).toBe(200);
+  });
+
+  it('refuses issuedAt more than 300 s in the past or the future, and takes the edges', async () => {
+    await refused(await join({ issuedAt: NOW - 301 }), 'issued-at');
+    await refused(await join({ issuedAt: NOW + 301 }), 'issued-at');
+    expect((await join({ issuedAt: NOW - 300 })).status).toBe(200);
+    expect((await join({ issuedAt: NOW + 300 })).status).toBe(200);
+  });
+
+  it('checks the signature before the vouch: an unvouched identity without one gets 403 agent-signature-invalid', async () => {
+    await testEnv.DB.prepare('DELETE FROM vouches').run();
+    await refused(await join({}, { signature: null }), 'signature-header');
+  });
+
+  it('a replay within the window by the same identity gets the kept answer', async () => {
+    const body = joinBody();
+    const signature = encodeBase64Url(await agents[1]!.signer.sign(encoder.encode(body)));
+    const first = await join({}, { body, signature });
+    expect(first.status).toBe(200);
+    calls = [];
+    const again = await join({}, { body, signature });
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('agent keys and base64url', () => {
+  it('reads the Ed25519 key of an AgentPubKey, and refuses another prefix or length', () => {
+    const key = new Uint8Array(32).fill(7);
+    expect(Array.from(agentPublicKey(agentKeyOf(key))!)).toEqual(Array.from(key));
+    expect(agentPublicKey(agentKeyOf(key, [0x84, 0x21, 0x24]))).toBeNull(); // a DNA hash
+    expect(agentPublicKey(agentKeyOf(key, [0x84, 0x20]))).toBeNull();
+    expect(agentPublicKey(agentKeyOf(key).slice(1))).toBeNull(); // no multibase u
+    expect(agentPublicKey(`${agentKeyOf(key)}AAAA`)).toBeNull();
+  });
+
+  it('decodes only canonical base64url without padding', () => {
+    expect(Array.from(decodeBase64Url('AQID')!)).toEqual([1, 2, 3]);
+    expect(Array.from(decodeBase64Url('-_8')!)).toEqual([0xfb, 0xff]);
+    for (const text of ['AQ==', 'A', 'AR', '+/8', 'AQ I']) expect(decodeBase64Url(text), text).toBeNull();
   });
 });
 
@@ -477,7 +663,7 @@ describe('POST /api/unyt/join: joining', () => {
 
   it('answers 413 body-too-large for a body over 16 KB, before the membrane, and takes one of exactly 16 KB', async () => {
     const sized = (bytes: number) => {
-      const body = { agentKey: AGENT(1), email: EMAIL, pad: '' };
+      const body = { agentKey: AGENT(1), email: EMAIL, did: DID_A, audience: ORIGIN, issuedAt: NOW, pad: '' };
       body.pad = 'x'.repeat(bytes - JSON.stringify(body).length);
       return JSON.stringify(body);
     };
@@ -558,8 +744,14 @@ describe('the deployed wiring (worker.fetch)', () => {
   it('describes the route in /api/openapi.json', async () => {
     const ctx = createExecutionContext();
     const res = await worker.fetch(new Request('https://coasys.id/api/openapi.json'), configured, ctx);
-    const doc = (await res.json()) as { paths: Record<string, Record<string, unknown>> };
-    expect(doc.paths['/api/unyt/join']?.post).toBeDefined();
+    const doc = (await res.json()) as {
+      paths: Record<string, { post?: { parameters?: Array<{ name: string; in: string }> } }>;
+      components: { schemas: Record<string, { required?: string[] }> };
+    };
+    const post = doc.paths['/api/unyt/join']?.post;
+    expect(post).toBeDefined();
+    expect(post!.parameters).toContainEqual(expect.objectContaining({ name: 'x-unyt-agent-signature', in: 'header' }));
+    expect(doc.components.schemas.UnytJoinBody?.required?.sort()).toEqual(['agentKey', 'audience', 'did', 'email', 'issuedAt']);
   });
 });
 
