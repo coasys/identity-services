@@ -22,6 +22,7 @@ import { type MasterVault, sealMaster } from '../masterVault';
 import { PaperCheck } from '../paper';
 import type { PhoneRecord } from '../record';
 import { type StoreClient, StoreRefused } from '../store';
+import { TimeLimit } from '../timeLimit';
 import type { VouchClient } from '../vouch';
 import { ready } from '../wasm';
 import { emailStep } from './email';
@@ -94,8 +95,11 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
   let written = false;
   /** The person left, or got another ID: nothing of this one is kept, and nothing of it may be sealed. */
   let over = false;
+  /** From the first time the words are shown until the paper is checked. */
+  let limit: TimeLimit | undefined;
   const wipe = (): void => {
     over = true;
+    limit?.stop();
     made.entropy.fill(0);
     log.master.secret.fill(0);
     words.fill('');
@@ -128,6 +132,15 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
   });
 
   const showWords = (token: string): void => {
+    limit ??= new TimeLimit();
+    limit.then(() => {
+      wipe();
+      stage.show(
+        'Time ran out',
+        problem('Your recovery phrase was cleared before you confirmed it. Start again to get a new one.'),
+        actions(button('Start again', () => void runCreate(deps), 'main')),
+      );
+    });
     const list = node('ol', '', 'words');
     list.append(...words.map((word) => node('li', word)));
     stage.show(
@@ -167,6 +180,7 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
         return showCheck(token, 'Some words don’t match. Check your paper and try again.');
       }
       written = true;
+      limit?.stop();
       made.entropy.fill(0);
       words.fill('');
       await publish(token);

@@ -281,6 +281,49 @@ describe('the create page', () => {
     expect(w.kept.saved()).toBeUndefined();
   });
 
+  describe('the time limit of the words', () => {
+    const MINUTE = 60_000;
+    beforeEach(
+      () => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true }),
+    );
+    afterEach(() => void vi.useRealTimers());
+
+    it('wipes the words ten minutes after they were shown, also on the paper check, and publishes nothing', async () => {
+      const w = await start();
+      await w.toCode();
+      await w.page.sees('Write these');
+      await vi.advanceTimersByTimeAsync(9 * MINUTE);
+      await w.page.press('I wrote them down');
+      const fill = vi.spyOn(Uint8Array.prototype, 'fill');
+      await vi.advanceTimersByTimeAsync(MINUTE + 1000);
+      await w.page.sees('Time ran out');
+      const zeroed = fill.mock.contexts
+        .filter((_, i) => fill.mock.calls[i][0] === 0)
+        .map((bytes) => (bytes as Uint8Array).length);
+      fill.mockRestore();
+      expect(zeroed).toEqual(expect.arrayContaining([16, 32]));
+      expect(w.shown()).toEqual([]);
+      expect(w.root.querySelector('.pick')).toBeNull();
+      expect(w.net.calls).toEqual([]);
+      expect(w.kept.saved()).toBeUndefined();
+      // The start again, with an ID of its own.
+      await w.page.press('Start again');
+      await w.page.sees('What’s your email?');
+    });
+
+    it('lets a publish that began go to its end', async () => {
+      const w = await start();
+      await w.toCode();
+      await w.page.sees('Write these');
+      const words = w.shown();
+      await w.page.press('I wrote them down');
+      await w.tap(words);
+      await w.page.sees('Your ID is ready');
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(w.page.text()).toContain('Your ID is ready');
+    });
+  });
+
   it('leads back to the app that sent the person', async () => {
     const go = vi.fn();
     const w = await start({ goOn: { text: 'Continue to Coasys', go } });
