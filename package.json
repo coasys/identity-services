@@ -6,8 +6,6 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy:dev": "wrangler deploy --env dev",
-    "deploy:staging": "wrangler deploy --env staging",
-    "deploy:production": "wrangler deploy --env production",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint .",
