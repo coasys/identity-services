@@ -82,6 +82,8 @@ it('adds a bot after the person compared the code, lists it with its mark, and r
 it('never makes a device of what claims the link, whatever the other side says', async () => {
   const w = await world();
   const link = await w.toLink();
+  // The pinned identity-wasm makes the offer string of the version that the apps read.
+  expect(new URL(link).hash.startsWith('#coasys:offer:2:')).toBe(true);
   expect(w.offer().signed).toMatchObject({ offer: { kind: 'bot' } });
   const thief = botOn(w.net);
   await thief.claim(link, { canKeepMaster: true, hint: 'My computer' });

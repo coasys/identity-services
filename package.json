@@ -43,9 +43,9 @@
   },
   "pnpm": {
     "overrides": {
-      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8",
-      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8",
-      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8"
+      "@coasys/ad4m": "https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@a518e55f0e0f864d9c0e74f76660c7cef9ab5bd6",
+      "@coasys/connect": "https://pkg.pr.new/coasys/ad4m/@coasys/connect@a518e55f0e0f864d9c0e74f76660c7cef9ab5bd6",
+      "@coasys/identity-wasm": "https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@a518e55f0e0f864d9c0e74f76660c7cef9ab5bd6"
     }
   }
 }
