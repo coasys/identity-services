@@ -4,7 +4,7 @@ import { base58, linkStore, mePage, phoneWithIdentity, unbase58 } from '../tests
 import { person } from '../tests/page.ts';
 import { memoryBrowserKeyVault, memoryMasterVault } from '../tests/vault.ts';
 import { isDeviceLink, openDeviceLink } from './approveLink.ts';
-import { forget, linkStatus } from './browserKey.ts';
+import { forget, linkStatus, makeKey } from './browserKey.ts';
 import { liveKeys } from './browsers.ts';
 import { browserSigner, pageSigner } from './browserSigner.ts';
 import { CameraError } from './camera.ts';
@@ -49,6 +49,7 @@ async function world() {
   onTestFinished(net.close);
   const phone = await phoneWithIdentity(net);
   const kept = memoryBrowserKeyVault();
+  const master = memoryMasterVault();
   const codes: string[] = [];
   const clock = { offset: 0 };
   const go = vi.fn();
@@ -58,7 +59,7 @@ async function world() {
     await Promise.race([
       runLinkPage({
         stage: new Stage(root),
-        masterVault: memoryMasterVault().vault,
+        masterVault: master.vault,
         vault: kept.vault,
         store: net.store,
         unlink: (key) => forget(kept.vault, key.signMultikey),
@@ -110,7 +111,7 @@ async function world() {
     await vi.waitFor(() => expect(pc.root.querySelector('.match')).not.toBeNull());
     return { pc, mobile, code: pc.root.querySelector('.match')!.textContent };
   };
-  return { net, phone, kept, codes, clock, go, computer, phonePage, toCode };
+  return { net, phone, kept, master, codes, clock, go, computer, phonePage, toCode };
 }
 
 describe('linking a browser', () => {
@@ -219,6 +220,43 @@ describe('linking a browser', () => {
     await mobile.sees('Browser added');
     await pc.sees('This browser is linked');
     expect(w.net.logs.get(w.phone.scid)).toHaveLength(3);
+  });
+
+  it('keeps the key another tab linked while the phone approved, and says so', async () => {
+    const w = await world();
+    const { pc, mobile, code } = await w.toCode();
+    const other = { ...(await makeKey()), scid: 'did:scid:other', keyId: 'd7' };
+    w.kept.set(other);
+    mobile.type(code);
+    await mobile.press('Add this browser');
+    await mobile.sees('Browser added');
+    await pc.sees('This browser has an ID now');
+    expect(w.kept.saved()).toBe(other);
+  });
+
+  it('saves no linked key next to an ID another tab set up meanwhile', async () => {
+    const w = await world();
+    const { pc, mobile, code } = await w.toCode();
+    w.master.set({ scid: 'did:scid:other' } as never);
+    mobile.type(code);
+    await mobile.press('Add this browser');
+    await mobile.sees('Browser added');
+    await pc.sees('This browser has an ID now');
+    expect(w.kept.saved()).toBeUndefined();
+  });
+
+  it('claims nothing when another tab put an ID here before the person said yes', async () => {
+    const w = await world();
+    const pc = await w.computer();
+    await vi.waitFor(() => expect(w.codes).toHaveLength(1));
+    const mobile = await w.phonePage();
+    await mobile.press('Scan the code');
+    await pc.sees('Is this your ID?');
+    w.master.set({ scid: 'did:scid:other' } as never);
+    await pc.press('Yes, it’s mine');
+    await pc.sees('This browser has an ID now');
+    expect([...w.net.offers.values()].some((o) => o.state === 'claimed')).toBe(false);
+    await mobile.press('Cancel');
   });
 });
 

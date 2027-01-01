@@ -2,6 +2,7 @@ import { checkMessage, openMessage, preInboxAddress, ticketScid } from '@coasys/
 
 import { type BrowserKeyVault, type LinkedKey, makeKey, sign, withEnc } from './browserKey';
 import { newLinkCode } from './linkCode';
+import type { MasterVault } from './masterVault';
 import type { StoreClient } from './store';
 import { ready } from './wasm';
 
@@ -22,7 +23,7 @@ interface OfferTicket {
 }
 
 /** Why a link ended without a linked browser. */
-export type LinkEnd = 'expired' | 'refused' | 'cancelled' | 'app-offer' | 'ended';
+export type LinkEnd = 'expired' | 'refused' | 'cancelled' | 'app-offer' | 'ended' | 'taken';
 
 export class LinkEnded extends Error {
   constructor(readonly end: LinkEnd) {
@@ -34,6 +35,8 @@ export class LinkEnded extends Error {
 export interface LinkRun {
   store: StoreClient;
   vault: BrowserKeyVault;
+  /** The master key's vault: one browser holds one identity, so a link ends when another tab put one here. */
+  masterVault: Pick<MasterVault, 'load'>;
   /** What this browser calls itself on the phone. Nothing proves it. */
   hint: string;
   /** Where this site is served: the QR code opens its `/d`. */
@@ -96,6 +99,7 @@ export async function runLink(run: LinkRun): Promise<LinkedKey> {
     const mine = await run.onIdentity(ticket.scid);
     live();
     if (!mine) throw new LinkEnded('cancelled');
+    if (await taken(run.vault)) throw new LinkEnded('taken');
 
     const answer = await code.answer(ticket);
     if (!answer) throw new LinkEnded('ended');
@@ -115,8 +119,16 @@ export async function runLink(run: LinkRun): Promise<LinkedKey> {
     });
     if (!keyId) throw new LinkEnded('ended');
     const linked: LinkedKey = { ...key, scid: ticket.scid, keyId };
-    await run.vault.exclusive((tx) => tx.save(linked));
+    // Asked again inside the lock: another tab may have linked or set up an ID while the phone approved.
+    await run.vault.exclusive(async (tx) => {
+      if (await taken(tx)) throw new LinkEnded('taken');
+      await tx.save(linked);
+    });
     return linked;
+  }
+
+  async function taken(linked: { load(): Promise<LinkedKey | undefined> }): Promise<boolean> {
+    return (await run.masterVault.load()) !== undefined || (await linked.load()) !== undefined;
   }
 
   async function waitForTicket(): Promise<OfferTicket> {
