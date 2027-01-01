@@ -112,8 +112,9 @@ CAPTCHA_SITE_ORIGINS = "https://staging.coasys.id"
 # (ad4m seeds/staging.json identityStore.keys). Empty: every membrane is refused.
 STORE_KEYS = "z6MkqKssg6vN33QzZxxa2uAoFk7QCtoHgCtYk6QJDSeKobBN"
 # Unyt joining (README.md "Unyt joining"). Empty: the route answers 503 joining-unconfigured.
-# JOINING_SERVICE_API_KEY is a secret.
-JOINING_SERVICE_URL = ""
+# JOINING_SERVICE_API_KEY is a secret. Staging joins Unyt's dev network, the one whose signer the
+# staging seed trusts (ad4m seeds/staging.json unytTrustedSigners), so staging pays no real HoloFuel.
+JOINING_SERVICE_URL = "https://joining.unyt.dev"
 JOINING_SERVICE_PARTNER_ID = ""
 MAX_AGENTS_PER_IDENTITY = "3"
 
