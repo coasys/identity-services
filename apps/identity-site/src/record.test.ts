@@ -315,6 +315,23 @@ describe('the devices on a person’s own page', () => {
   });
 });
 
+it('offers a host by its name as a person reads it: one short line, nothing invisible', () => {
+  const listed = {
+    record: { devices: {} },
+    hosts: [
+      { keyId: 'd1', name: `Bank‮\nhost ${'x'.repeat(100)}`, kind: 'server' as const, url: 'https://one.example', loopback: false },
+      { keyId: 'd2', name: '​', kind: 'server' as const, url: 'https://two.example', loopback: false },
+    ],
+    unlisted: [],
+    stale: false,
+    recoverable: true,
+  };
+  const names = Object.fromEntries(hostOptions(listed, {}).map((o) => [o.url, o.name]));
+  expect(names['https://one.example']).toBe(`Bankhost ${'x'.repeat(55)}`);
+  // Nothing left to read: the address stands for it.
+  expect(names['https://two.example']).toBe('two.example');
+});
+
 it('offers no address the core refused, and keeps the kind of a host whose name changes', async () => {
   // Another client wrote an address in the clear: the core leaves the host out of `hosts`.
   const listed = {
