@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const ENVS = ['production', 'staging', 'development', 'e2e'];
-/** Where an app that `apps` does not list may ask, after a warning. Never where people keep a real identity. */
+/** Where an app that `apps` does not list may ask, after a warning, and where an app or `connectExtra` may use `http`
+ * on this computer. Never where people keep a real identity. */
 const UNLISTED_APPS_IN = ['development', 'e2e'];
 
 /**
@@ -41,5 +42,26 @@ export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = 
   if (!result.storeKey?.startsWith('did:key:')) {
     throw new Error("COASYS_STORE_KEY must name the store's head key as a did:key");
   }
+  checkApps(result);
   return result;
+}
+
+const LOOPBACK = ['127.0.0.1', '[::1]', 'localhost'];
+
+/**
+ * Each app is an exact `https` origin (`http` on this computer in `development` and `e2e`), each of its callbacks stays
+ * on that origin, and only those two builds add `connectExtra` sources.
+ */
+export function checkApps({ env, apps, connectExtra }) {
+  const local = UNLISTED_APPS_IN.includes(env);
+  if (connectExtra.length && !local) throw new Error(`connectExtra is only for ${UNLISTED_APPS_IN.join(' and ')}`);
+  for (const [origin, entry] of Object.entries(apps)) {
+    const url = URL.canParse(origin) ? new URL(origin) : undefined;
+    const plain = local && url?.protocol === 'http:' && LOOPBACK.includes(url.hostname);
+    if (url?.origin !== origin || (url.protocol !== 'https:' && !plain)) {
+      throw new Error(`apps: "${origin}" must be an exact https origin (http only on this computer, in development and e2e)`);
+    }
+    const away = (typeof entry === 'string' ? [] : (entry.callbacks ?? [])).find((p) => new URL(p, origin).origin !== origin);
+    if (away !== undefined) throw new Error(`apps: callback "${away}" of "${origin}" must stay on its origin`);
+  }
 }
