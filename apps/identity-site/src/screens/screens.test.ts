@@ -597,6 +597,25 @@ describe('the restore page', () => {
     expect(masters(net, old.scid)).toBe(2);
   });
 
+  it('counts the change as done when another tab kept it first', async () => {
+    const { net, old, fresh, words } = await twoPhones();
+    const { open, deps } = restoreOn(net, fresh);
+    const append = net.store.appendEvents.bind(net.store);
+    // Another tab of this browser (a page that resumes the change) sees the log and keeps the key before this one.
+    vi.spyOn(net.store, 'appendEvents').mockImplementation(async (...args) => {
+      await append(...args);
+      expect(await finishChange(deps())).toBe('done');
+    });
+    const r = await open();
+    await r.give(words);
+    await r.page.press('Lock it out');
+    await r.page.press('Lock out the rest');
+    await r.page.sees('Old phone locked out');
+    expect(masters(net, old.scid)).toBe(2);
+    expect(fresh.saved()).toMatchObject({ scid: old.scid, index: 1 });
+    expect(fresh.waiting()).toBeUndefined();
+  });
+
   it('asks again when a device was added while the person was choosing', async () => {
     const { net, old, fresh, words } = await twoPhones();
     const r = await restoreOn(net, fresh).open();

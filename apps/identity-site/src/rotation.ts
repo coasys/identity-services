@@ -13,6 +13,7 @@ import {
   type MasterKey,
   type MasterVault,
   type SealedNext,
+  sameSeal,
   sealMaster,
   sealNext,
   unsealed,
@@ -287,6 +288,9 @@ export async function finishChange(deps: Pick<WordsDeps, 'vault' | 'state' | 'st
     if (end.state === 'done') {
       // Another tab may have sealed a newer change since `next` was read: then that one is to be finished.
       if (await vault.exclusive((tx) => tx.keepNext(next))) return 'done';
+      // Or another tab kept this one first: `keepNext` keeps the seal as it is.
+      const held = await vault.load();
+      if (held && sameSeal(held, next)) return 'done';
       return finishChange(deps);
     }
     if (end.state === 'again') return 'again';
