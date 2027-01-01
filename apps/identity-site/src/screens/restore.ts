@@ -1,6 +1,6 @@
 import { masterEntropyFromWords } from '@coasys/identity-wasm';
 
-import { shownAddress, within } from '../hosts';
+import { shownAddress } from '../hosts';
 import {
   actions,
   bold,
@@ -17,9 +17,9 @@ import {
   type Stage,
   why,
 } from '../look/parts';
-import { RecordClosed, type RecordHost, shownName } from '../record';
+import { type Listed, RecordClosed, type RecordHost, shownName } from '../record';
 import { NO_ID, type Problem, problemOf, storeSilent, WRONG_TOGETHER } from '../restoreProblem';
-import { ChangeRefused, type KnownDevice, NotKept, Words, type WordsDeps } from '../rotation';
+import { ChangeRefused, type KnownDevice, NotKept, shareMaster, Words, type WordsDeps } from '../rotation';
 import { TimeLimit, TimeUp } from '../timeLimit';
 import { ready } from '../wasm';
 import { wordFields } from '../wordFields';
@@ -34,8 +34,12 @@ export interface RestoreDeps extends WordsDeps {
   goOn?: GoOn;
 }
 
-/** Reading and sealing the list again is a few calls to the store. */
-const LIST_MS = 30_000;
+/**
+ * Reading and sealing the list again is a few calls to the store, each with a time limit of its own (`StoreClient`).
+ * After this long the page says that it takes longer, and still waits for the end: the write goes on under the lock
+ * of every tab whatever the page shows, so the list may well be saved, and the next step would only wait for that lock.
+ */
+export const LIST_SLOW_MS = 30_000;
 
 /** The words as the wasm wants them: lower case, split on any white space. */
 export const wordsOf = (text: string): string[] => text.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -314,9 +318,14 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
   ): Promise<void> => {
     stage.wait('Opening your list of devices');
     let trouble: unknown;
+    let listed: Listed | undefined;
     for (let startOver = false; ;) {
+      const slow = setTimeout(
+        () => stage.wait('Opening your list of devices', 'This is taking longer than usual. Keep this page open.'),
+        LIST_SLOW_MS,
+      );
       try {
-        await within(LIST_MS, words.saveList(startOver));
+        listed = await words.saveList(startOver);
         trouble = undefined;
       } catch (failure) {
         trouble = failure;
@@ -325,9 +334,13 @@ export async function runRestore(deps: RestoreDeps): Promise<void> {
           stage.wait('Starting a new list');
           continue;
         }
+      } finally {
+        clearTimeout(slow);
       }
       break;
     }
+    // The new key for the apps that kept the old one. It needs no words, and a failure there changes nothing else.
+    if (listed) void shareMaster(deps, words.scid, listed);
     fields.clear();
     const hosts = check?.hosts ?? [];
     stage.show(

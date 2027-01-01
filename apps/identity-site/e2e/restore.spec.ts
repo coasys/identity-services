@@ -54,19 +54,19 @@ const open = async (): Promise<Page> => {
   return page;
 };
 
-test('a phrase typed four letters a word, with a short word taken by space', async () => {
+test('a phrase typed a word at a time, with the key for next between them', async () => {
   const page = await open();
   await shot(page, 'restore-1-empty');
   const words = phrase();
   await word(page, 1).click();
-  // As a person types: the whole focus goes where the page puts it.
-  // A word of four letters or more is taken at the fourth; a pause ends it, or the rest would be dropped with it.
-  for (const each of words) {
-    await page.keyboard.type(each.length > 3 ? each.slice(0, 4) : `${each} `);
-    if (each.length > 3) await page.waitForTimeout(900);
+  // As a person types: the focus moves only on the key for next, and stays in the last field when all are in.
+  for (const [i, each] of words.entries()) {
+    await page.keyboard.type(each);
+    await expect(word(page, i + 1)).toBeFocused();
+    if (i < 11) await page.keyboard.press('Enter');
   }
   expect(await values(page)).toEqual(words);
-  await expect(page.locator('.suggest')).toBeHidden();
+  await expect(word(page, 12)).toBeFocused();
   await expect(page.getByText('12 of 12 words')).toBeVisible();
   await shot(page, 'restore-4-all-in');
 
@@ -89,13 +89,16 @@ test('whole words typed with spaces fill the same fields', async () => {
   expect(await values(page)).toEqual(words);
 });
 
-test('what is typed on after a word was taken is dropped, a typo too', async () => {
+test('nothing is filled in for the person, and the focus stays in the field', async () => {
   const page = await open();
   await word(page, 1).click();
-  await page.keyboard.type('cabim');
-  expect((await values(page)).slice(0, 2)).toEqual(['cabin', '']);
-  await page.keyboard.type(' zoo ');
-  expect((await values(page)).slice(0, 3)).toEqual(['cabin', 'zoo', '']);
+  await page.keyboard.type('cabi');
+  expect((await values(page)).slice(0, 2)).toEqual(['cabi', '']);
+  await expect(word(page, 1)).toBeFocused();
+  await page.keyboard.type('m');
+  expect((await values(page)).slice(0, 2)).toEqual(['cabim', '']);
+  await expect(word(page, 1)).toHaveAttribute('aria-invalid', 'true');
+  await expect(word(page, 1)).toBeFocused();
 });
 
 test('words to tap, a word the list lacks, and mending one', async () => {
@@ -115,7 +118,7 @@ test('words to tap, a word the list lacks, and mending one', async () => {
   }
   await page.getByRole('button', { name: 'cable', exact: true }).click();
   expect((await values(page))[0]).toBe('cable');
-  await expect(word(page, 2)).toBeFocused();
+  await expect(word(page, 1)).toBeFocused();
 
   // The last field of the right column, with the keyboard's room taken.
   await word(page, 12).click();
@@ -134,8 +137,9 @@ test('words to tap, a word the list lacks, and mending one', async () => {
 
   // Back to the first field: what is typed takes the place of the word there.
   await word(page, 1).click();
-  await page.keyboard.type('zebr');
+  await page.keyboard.type('zebra');
   expect((await values(page)).slice(0, 3)).toEqual(['zebra', 'cabin', '']);
+  await expect(word(page, 1)).toBeFocused();
   await page.setViewportSize({ width: 390, height: 844 });
   await shot(page, 'restore-5-part');
 });
