@@ -702,6 +702,35 @@ describe('the error handler', () => {
     expect(typeof body.error.message).toBe('string');
   });
 
+  // The site shows "check the address" for a refusal that names `email:` (apps/identity-site/src/vouch.ts).
+  it.each([
+    'me@gmail',
+    'me@gmail,com',
+    'me @gmail.com',
+    'me@gmail.com.',
+    'me@@gmail.com',
+    '@gmail.com',
+    'me@',
+    'ｍｅ@gmail.com',
+    'm​e@gmail.com',
+    'josé@example.com',
+    `${'a'.repeat(250)}@b.co`,
+  ])('refuses the address %j with a message that names the email field', async (email) => {
+    const res = await app.request(
+      'http://localhost/api/vouch/email/start',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, did: 'did:scid:coasys:1:x' }),
+      },
+      testEnv,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('VALIDATION');
+    expect(body.error.message).toMatch(/^email: /);
+  });
+
   it('logs no SQL parameter of a database error', async () => {
     const lines: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(' ')));

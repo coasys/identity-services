@@ -8,7 +8,8 @@ import type { CaptchaAnswer } from './captcha';
  * The routes and answers are the vouching service's: `POST email/start` always answers `202 {}`
  * (it never says whether an address is known); `POST email/verify` answers `200 {token}`, `400
  * {error:"code", triesLeft}`, `429 {error:"tries"}`, `410 {error:"expired"}` or `409
- * {error:"already-vouched"}`.
+ * {error:"already-vouched"}`. A start whose address the services do not take answers `400 {error: {code:
+ * "VALIDATION", message}}` with an `email: ` part in the message; this page checks only for an `@`.
  */
 
 /** Why a code was not accepted: what the person can do next differs for each. */
@@ -18,6 +19,8 @@ export type VouchFailure =
   | { kind: 'expired' }
   | { kind: 'already-vouched' }
   | { kind: 'unavailable' }
+  /** The services do not take the address as an email address (a typo such as `me@gmail`). */
+  | { kind: 'address' }
   /** The services want a captcha, and got none or a used one. */
   | { kind: 'captcha-required' }
   | { kind: 'captcha-invalid' }
@@ -31,6 +34,13 @@ export class VouchError extends Error {
     this.name = 'VouchError';
   }
 }
+
+/** A validation refusal of the services that names the `email` field. */
+const refusesAddress = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return code === 'VALIDATION' && typeof message === 'string' && message.split('; ').some((part) => part.startsWith('email: '));
+};
 
 /** The routes sit on the site's own host, so the page's CSP needs nothing more than `'self'`. */
 export const VOUCH_BASE = '/api/vouch';
@@ -61,6 +71,7 @@ export class VouchClient {
     const response = await this.post('email/start', { email, did, captcha });
     if (response.status === 202) return;
     const { error } = (await response.json().catch(() => ({}))) as { error?: unknown };
+    if (response.status === 400 && refusesAddress(error)) throw new VouchError({ kind: 'address' });
     if (error === 'captcha-required' || error === 'captcha-invalid' || error === 'captcha-unavailable') {
       throw new VouchError({ kind: error });
     }
@@ -98,6 +109,8 @@ export function vouchMessage(failure: VouchFailure): string {
       return 'That code expired. Ask for a new one.';
     case 'already-vouched':
       return 'This email address belongs to another ID.';
+    case 'address':
+      return 'That doesn’t look like an email address. Check it and try again.';
     case 'captcha-required':
       return 'Complete the check, then try again.';
     case 'captcha-invalid':
