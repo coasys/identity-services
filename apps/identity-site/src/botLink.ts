@@ -80,11 +80,12 @@ export async function openBotLink(deps: BotLinkDeps): Promise<BotLink> {
     );
 
   const first = await events();
-  const { signedOffer, offerLink } = await withMaster(
+  const { signedOffer, offerString, offerLink } = await withMaster(
     vault,
     (master) =>
       openBotOffer(master, first, store.base, seconds()) as {
         signedOffer: StoreOffer['offer'] & { offer: { expires: number } };
+        offerString: string;
         offerLink: string;
       },
   );
@@ -130,7 +131,8 @@ export async function openBotLink(deps: BotLinkDeps): Promise<BotLink> {
         if (signal.aborted) throw new LinkFailure('Cancelled');
         onReach?.(!lost);
         if (found) {
-          const claim = checkBotClaim(signedOffer, found) as BotClaim;
+          // The match code covers the offer string's secret, which the store never sees.
+          const claim = checkBotClaim(signedOffer, offerString, found) as BotClaim;
           view = found;
           return claim;
         }

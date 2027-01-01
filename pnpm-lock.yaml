@@ -5,17 +5,17 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@coasys/ad4m': https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
-  '@coasys/connect': https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
-  '@coasys/identity-wasm': https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
+  '@coasys/ad4m': https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8
+  '@coasys/connect': https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8
+  '@coasys/identity-wasm': https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8
 
 importers:
 
   .:
     dependencies:
       '@coasys/identity-wasm':
-        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
-        version: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
+        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8
+        version: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8
       '@hono/zod-openapi':
         specifier: ^1.6.1
         version: 1.6.3(hono@4.13.19)(zod@4.6.7)
@@ -54,14 +54,14 @@ importers:
   apps/identity-site:
     dependencies:
       '@coasys/ad4m':
-        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
-        version: https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
+        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8
+        version: https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8
       '@coasys/connect':
-        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
-        version: https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
+        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8
+        version: https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8
       '@coasys/identity-wasm':
-        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
-        version: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8
+        specifier: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8
+        version: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8
       qr:
         specifier: 0.7.2
         version: 0.7.2
@@ -200,17 +200,17 @@ packages:
       vitest:
         optional: true
 
-  '@coasys/ad4m@https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8':
-    resolution: {integrity: sha512-laSAxT7Xo/i1YCo4mUpQ/p6ZjIaZjR/aBEwT9HFv16VX7AphhyTOxnFqnZRW9RrDS1Vkq6csVmUB53/WX7H4UA==, tarball: https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8}
+  '@coasys/ad4m@https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8':
+    resolution: {integrity: sha512-laSAxT7Xo/i1YCo4mUpQ/p6ZjIaZjR/aBEwT9HFv16VX7AphhyTOxnFqnZRW9RrDS1Vkq6csVmUB53/WX7H4UA==, tarball: https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8}
     version: 0.13.1-staging.31
     engines: {node: '>=22'}
 
-  '@coasys/connect@https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8':
-    resolution: {integrity: sha512-z4yuI2e6r8GUYWgJoToCk77j0x+AZ7eLeVDq1p9Nhr775rQ5fPZAIyEUBUzo6RTnuQtIItqLt+zY3B5f+1D53Q==, tarball: https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8}
+  '@coasys/connect@https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8':
+    resolution: {integrity: sha512-LGK9tW2gO9EVfX7bmbykfHBWKt/rqUKrlJt9/eYv8lHQWrTNf84/oWwvyTRUJTkcE0uv0OebD5sOcTwpFOuRJg==, tarball: https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8}
     version: 0.13.1-staging.31
 
-  '@coasys/identity-wasm@https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8':
-    resolution: {integrity: sha512-2VXKQGGGSFXjp4rNwp0/xBEGnCIq1V48vY/hNp8lnSblOb0v4rG6njZur6h05Yo02JAKilpd6I6/MrlUcHA3gw==, tarball: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8}
+  '@coasys/identity-wasm@https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8':
+    resolution: {integrity: sha512-O+5FtATSw4Uou912RxUDkpPdmjXIoJY19ClV2z23Jdfb9RdD2hVjyxg5OnCUe9Q/2Q+luvs78DQR+IKa/qkZ2A==, tarball: https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8}
     version: 0.13.1-staging.31
 
   '@cspotcode/source-map-support@0.8.1':
@@ -2516,7 +2516,7 @@ snapshots:
     optionalDependencies:
       vitest: 4.1.12(@types/node@26.6.6)(happy-dom@20.14.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  '@coasys/ad4m@https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8':
+  '@coasys/ad4m@https://pkg.pr.new/coasys/ad4m/@coasys/ad4m@8ff72adb6470fa1ce9618816508cee1cc556c0d8':
     dependencies:
       '@holochain/client': 0.16.0
       base64-js: 1.5.1
@@ -2526,9 +2526,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@coasys/connect@https://pkg.pr.new/coasys/ad4m/@coasys/connect@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8': {}
+  '@coasys/connect@https://pkg.pr.new/coasys/ad4m/@coasys/connect@8ff72adb6470fa1ce9618816508cee1cc556c0d8': {}
 
-  '@coasys/identity-wasm@https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@0c8725c59eabdfc17fab2e4b21b6aef4ab56b0f8': {}
+  '@coasys/identity-wasm@https://pkg.pr.new/coasys/ad4m/@coasys/identity-wasm@8ff72adb6470fa1ce9618816508cee1cc556c0d8': {}
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:

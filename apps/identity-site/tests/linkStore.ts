@@ -272,9 +272,12 @@ export function base58(text: string): string {
 const openOfferString = (text: string) =>
   JSON.parse(unbase58(text.split(':').at(-1)!)) as { scid: string; offerId: string; s: string };
 
-/** The match code of an offer string, by its definition in ad4m (`link.rs`): base32 of the first 30 bits of the hash. */
-function codeOf(scid: string, offerId: string, deviceKey: string): string {
-  const digest = createHash('sha256').update(canonical({ scid, offerId, deviceKey, domain: 'coasys:match' })).digest();
+/**
+ * The match code of an offer string, by its definition in ad4m (`link.rs`, `MatchPath::Offer`): base32 of the first
+ * 30 bits of the hash. It covers the string's `s`, which the store never sees.
+ */
+function codeOf(scid: string, offerId: string, deviceKey: string, s: string): string {
+  const digest = createHash('sha256').update(canonical({ scid, offerId, deviceKey, domain: 'coasys:match', s })).digest();
   const bits = digest.readUInt32BE(0) >>> 2;
   const signs = Array.from({ length: 6 }, (_, i) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[(bits >>> (25 - 5 * i)) & 31]);
   return `${signs.slice(0, 3).join('')} ${signs.slice(3).join('')}`;
@@ -301,7 +304,7 @@ export function botOn(net: ReturnType<typeof linkStore>) {
       const body = claim(ticket, key.signMultikey, key.encMultikey, canKeepMaster, hint, coSig, reveal) as object;
       const over = await net.elsewhere.claim(scid, offerId, { ...body, reveal: undefined, ...extra });
       if (over) throw new Error(`the link is over: ${over}`);
-      return codeOf(scid, offerId, key.signMultikey);
+      return codeOf(scid, offerId, key.signMultikey, s);
     },
   };
 }

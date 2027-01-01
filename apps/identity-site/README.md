@@ -104,7 +104,7 @@ The phone also links a Coasys app with the code that the app shows under "Link t
 "Add a bot" is on `/me` of the phone, which holds the master key. A bot writes in its own name, marked in the key log as the person's bot. It can't sign in as the person or change the ID. The steps are those of the desktop app:
 
 1. The page makes a `bot` offer (`openBotOffer`), puts it in the store and shows its one-time link with Copy and Share. The store takes one answer, within 5 minutes.
-2. The bot's executor claims the link. The page checks the claim (`checkBotClaim`) and shows the match code large. The person compares it with the code the bot shows, and gives the bot a name.
+2. The bot's executor claims the link. The page checks the claim (`checkBotClaim`, with the offer string that it opened: the match code covers its secret, which the store never sees) and shows the match code large. The person compares it with the code the bot shows, and gives the bot a name.
 3. After "Add" the page signs the `add` (`signBotAdd`) and publishes it. The key has the bot mark, whatever the claim says of itself. The name goes into the private record.
 
 | What happens | How it ends |
