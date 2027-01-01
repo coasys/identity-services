@@ -199,7 +199,7 @@ test('an app on a computer that is not linked: the computer is linked in the app
   await mobile.getByLabel('Code on the computer').fill(await codeOn(connect.popup));
   await mobile.getByRole('button', { name: 'Add this browser' }).click();
   await expect(mobile.getByText('Browser added')).toBeVisible();
-  await expect(connect.popup.getByRole('heading', { name: 'Sign in to Coasys?' })).toBeVisible({ timeout: 20_000 });
+  await expect(connect.popup.getByRole('heading', { name: 'Where do you want to sign in?' })).toBeVisible({ timeout: 20_000 });
   await connect.close();
   await mobile.close();
 });
@@ -233,8 +233,9 @@ test('a new host: the computer shows its code, the phone scans it and adds the h
   await link();
   const before = (await log()).length;
   const early = await openConnect(computer);
-  await expect(early.popup.getByText('You have no host yet')).toBeVisible();
+  await expect(early.popup.getByText('No hosts yet')).toBeVisible();
   await early.type(host.url);
+  await early.popup.getByRole('button', { name: 'Continue', exact: true }).click();
   await early.popup.getByRole('button', { name: 'Sign in', exact: true }).click();
   await early.popup.getByRole('checkbox', { name: 'I know this address' }).check();
   await early.popup.getByRole('button', { name: 'Continue' }).click();

@@ -117,7 +117,7 @@ test('an app sends a phone with no ID: the person creates one there and is signe
   await expect(popup.locator('.from')).toContainText(APP_ORIGIN);
   await shot(popup, '08-from-an-app-ready');
   await popup.getByRole('button', { name: 'Continue to Coasys' }).click();
-  await expect(popup.getByRole('heading', { name: 'Sign in to Coasys?' })).toBeVisible({ timeout: 20_000 });
+  await expect(popup.getByRole('heading', { name: 'Where do you want to sign in?' })).toBeVisible({ timeout: 20_000 });
   await type(host.url);
   const answer = await connect();
   expect(answer.type, answer.reason).toBe('connected');

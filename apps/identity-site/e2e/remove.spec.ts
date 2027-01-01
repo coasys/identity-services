@@ -113,7 +113,7 @@ test('removing it offline erases this browser’s copy, and every open tab react
   await scan.goto(`${SITE}/d`);
   await expect(scan.getByRole('button', { name: 'Scan the code' })).toBeVisible();
   const app = await openConnect(phone);
-  await expect(app.popup.getByText('You have no host yet')).toBeVisible({ timeout: 20_000 });
+  await expect(app.popup.getByText('No hosts yet')).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => localStorage.setItem('coasys-used-hosts', '{"https://garden.example":1}'));
   expect((await leftovers(page)).sort()).toEqual([
     'coasys-master-key/master/current',

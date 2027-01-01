@@ -1,4 +1,4 @@
-import type { HostList, HostOption, NoHosts } from '../hosts';
+import type { HostList, NoHosts } from '../hosts';
 import { hostUrl, isPrivateAddress } from '../hostUrl';
 import {
   actions,
@@ -19,6 +19,8 @@ import {
   type Stage,
   status,
 } from '../look/parts';
+import { nodePicker } from '../nodePicker';
+import { permissionView } from '../permissionView';
 import { JOIN_REFUSED, type SignupPolicy } from '../session';
 import { LINK_ROUTE, qrImage, USE_HERE } from './computer';
 
@@ -85,7 +87,7 @@ export class Screen {
     this.app = appName;
     this.stage.above = unlisted ? appCard('Unknown app', origin, false) : appCard(appName, origin);
     this.asks = [
-      paragraph(`It asks for ${asks}.`),
+      permissionView(asks),
       ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
     ];
   }
@@ -124,105 +126,59 @@ export class Screen {
     this.message('Can’t sign in here', 'This page can’t ask you to sign in.');
   }
 
-  private ask(...parts: HTMLElement[]): void {
-    this.stage.show(`Sign in to ${this.app}?`, ...this.asks, ...parts);
-  }
-
-  /**
-   * The person's go-ahead, with their own hosts to pick from; the first is picked already. One host is shown too, so
-   * the person sees where they sign in. A typed address is the way out. `named` is the host an app's message
-   * names: one of their own is picked already, and any other one is shown as what it is, and never picked for them. The
-   * answer is what `hostUrl` made of the address, which is also what the person read. `note` says
-   * why the picker comes where the person did not expect it (the silent sign-in at the app's host failed).
-   */
+  /** Keep the request in this window. Only the final Sign in button settles the pick. */
   pick(
     list: HostList,
     onPick: (host: string) => void,
-    { named, suggested = '', note }: { named?: string; suggested?: string; note?: string } = {},
+    options: { named?: string; note?: string; cancel?: () => void } = {},
   ): void {
-    const typed = (text = '') => this.typed(onPick, suggested, text);
-    const other = button('Use another address', () => typed(), 'txt');
-    const own = list.options.map((option) => ({ ...option, url: hostUrl(option.url) }));
-    const foreign = named !== undefined && !own.some(({ url }) => url === named) ? named : undefined;
-    if (!own.length && !foreign) {
-      const text = NO_HOSTS[list.why ?? 'none'][list.canAdd ? 'phone' : 'computer'];
-      // On the phone, with no host at all, and where nothing better is known, the address is the next step.
-      if (list.canAdd || list.why === 'failed' || list.why === 'none') typed(text);
-      else this.ask(caution(text), actions(other));
-      return;
+    const { named, note, cancel } = options;
+    const back = () => this.pick(list, onPick, options);
+    const picker = nodePicker(list.options, list.canAdd, named);
+    const consent = (host: string) => {
+      const own = picker.own.find(({ url }) => url === host);
+      const address = node('p', '', 'picked-address');
+      if (own) address.append(bold(own.name), ' · ');
+      address.append(host);
+      const sign = button('Sign in', () => {
+        sign.disabled = true;
+        onPick(host);
+      }, 'main');
+      this.stage.show(
+        `What can ${this.app} do?`,
+        address,
+        ...(host === named ? [quiet(`The app suggests this host.`)] : []),
+        ...this.asks,
+        actions(sign, button(`Back to hosts`, back, 'txt')),
+      );
+    };
+    const add = () => this.typed(consent, back);
+    const parts: HTMLElement[] = [];
+    if (note) parts.push(quiet(note));
+    if (!picker.own.length) {
+      const why = list.why ?? 'none';
+      const text = NO_HOSTS[why][list.canAdd ? 'phone' : 'computer'];
+      parts.push(why === 'none' ? paragraph(bold(`No hosts yet. `), text) : caution(text));
     }
-    const first = own.some(({ url }) => url === named) ? named : own[0]?.url;
-    const picker = choices('radio', own.length ? 'Your hosts' : 'Hosts', [
-      ...own.map((option) => ({
-        value: option.url,
-        title: option.name,
-        details: detailsOf(option),
-        chosen: option.url === first,
-      })),
-      ...(foreign
-        ? [{ value: foreign, title: foreign, details: ['Suggested by the app. It isn’t one of your hosts.'] }]
-        : []),
-    ]);
-    const go = button(
-      'Sign in',
-      () => {
-        const [chosen] = picker.chosen();
-        if (!chosen) return picker.element.querySelector('input')?.focus();
-        go.disabled = true;
-        onPick(chosen);
-      },
-      'main',
+    const hasChoices = !!picker.own.length || !!named;
+    const other = button(`Add another host`, add, hasChoices ? 'txt' : 'main');
+    let forward = other;
+    if (hasChoices) {
+      parts.push(picker.element, other);
+      forward = button('Continue', () => {
+        const [host] = picker.chosen();
+        if (host) consent(host);
+        else picker.element.querySelector('input')?.focus();
+      }, 'main');
+    }
+    if (!picker.hasLocal) {
+      parts.push(node('p', `Want to run a host on your computer? Get Coasys Browser.`, 'local-tip'));
+    }
+    this.stage.show(
+      'Where do you want to sign in?',
+      ...parts,
+      actions(forward, ...(cancel ? [button('Back to the app', cancel, 'txt')] : [])),
     );
-    this.ask(
-      ...(note ? [caution(note)] : []),
-      quiet(own.length === 1 && !foreign ? 'You’ll sign in to this host.' : 'Choose a host to sign in to.'),
-      picker.element,
-      actions(go, other),
-    );
-  }
-
-  /** A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing. */
-  cannotJoin(host: string, signup: 'by_invite' | 'no_one'): Promise<void> {
-    return new Promise((resolve) => {
-      this.stage.show(
-        'Can’t join this host',
-        node('p', host, 'address host'),
-        problem(signup === 'by_invite' ? JOIN_REFUSED.needsInvite : JOIN_REFUSED.closed),
-        actions(button('Back', () => resolve(), 'main')),
-      );
-    });
-  }
-
-  /**
-   * The step before a host that is not in the person's list: its whole address, what it means, and a tick, so that no
-   * run of clicks at one place gets through. Answers whether the person goes on.
-   */
-  newHost(host: string, canAdd: boolean, signup?: SignupPolicy): Promise<boolean> {
-    // A host of the person's own list that lost them is asked before this step (`signup`); a new host is not (see `cannotJoin`).
-    if (signup === 'by_invite' || signup === 'no_one') return this.cannotJoin(host, signup).then(() => false);
-    return new Promise((resolve) => {
-      const sure = choices('checkbox', 'Before you continue', [
-        { value: 'known', title: 'I know this address and who runs it' },
-      ]);
-      const go = (): void => {
-        if (sure.chosen().length) return resolve(true);
-        sure.element.querySelector('input')?.focus();
-      };
-      this.stage.show(
-        canAdd ? 'Add a new host?' : 'This isn’t one of your hosts',
-        node('p', host, 'address host'),
-        ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
-        canAdd
-          ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
-          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
-        paragraph('If an app or a link sent you here and you don’t know this address, stop.'),
-        sure.element,
-        actions(
-          button(canAdd ? 'Add this host' : 'Continue', go, 'danger'),
-          button('Stop', () => resolve(false)),
-        ),
-      );
-    });
   }
 
   /**
@@ -254,31 +210,74 @@ export class Screen {
     });
   }
 
-  /** The go-ahead with a field for the host's address. */
-  private typed(onPick: (host: string) => void, suggested: string, text = '', error = ''): void {
-    const where = field('Host address', { inputMode: 'url', value: suggested });
-    where.input.placeholder = 'host.example';
-    let gone = false;
+  /** A host that takes no one, or only by an invite link, would refuse the join: say so, and add nothing. */
+  cannotJoin(host: string, signup: 'by_invite' | 'no_one'): Promise<void> {
+    return new Promise((resolve) => {
+      this.stage.show(
+        'Can’t join this host',
+        node('p', host, 'address host'),
+        problem(signup === 'by_invite' ? JOIN_REFUSED.needsInvite : JOIN_REFUSED.closed),
+        actions(button('Back', () => resolve(), 'main')),
+      );
+    });
+  }
+
+  /**
+   * The step before a host that is not in the person's list: its whole address, what it means, and a tick, so that no
+   * run of clicks at one place gets through. Answers whether the person goes on.
+   */
+  newHost(host: string, canAdd: boolean, signup?: SignupPolicy, uncheckedCover = false): Promise<boolean> {
+    // A host of the person's own list that lost them is asked before this step (`signup`); a new host is not (see `cannotJoin`).
+    if (signup === 'by_invite' || signup === 'no_one') return this.cannotJoin(host, signup).then(() => false);
+    return new Promise((resolve) => {
+      const sure = choices('checkbox', 'Before you continue', [
+        { value: 'known', title: 'I know this address and who runs it' },
+      ]);
+      const go = (): void => {
+        if (sure.chosen().length) return resolve(true);
+        sure.element.querySelector('input')?.focus();
+      };
+      this.stage.show(
+        canAdd ? 'Add a new host?' : 'This isn’t one of your hosts',
+        node('p', host, 'address host'),
+        ...(isPrivateAddress(host) ? [quiet('This address works only on a private network.')] : []),
+        canAdd
+          ? caution(bold('It becomes one of your devices.'), ' It can do everything in your name until you remove it.')
+          : caution('Only your phone can add a host. If you continue, this host can see your ID.'),
+        paragraph('If an app or a link sent you here and you don’t know this address, stop.'),
+        ...(uncheckedCover ? [quiet('This browser can’t check that no other page covers this window.')] : []),
+        sure.element,
+        actions(
+          button(canAdd ? `Add this host` : 'Continue', go, 'danger'),
+          button('Stop', () => resolve(false)),
+        ),
+      );
+    });
+  }
+
+  /** Never prefill an address. The frame still requires newHost for every unlisted destination. */
+  private typed(consent: (host: string) => void, back: () => void, value = '', error = ''): void {
+    const where = field(`Address of the host`, { inputMode: 'url', value });
+    where.input.placeholder = 'home.example';
     const go = (): void => {
-      if (gone) return;
       if (!where.input.value.trim()) return where.input.focus();
       let host: string;
       try {
         host = hostUrl(where.input.value);
       } catch {
-        return this.typed(onPick, where.input.value, text, 'Enter a host address, like host.example.');
+        return this.typed(consent, back, where.input.value, 'Enter a secure address, like home.example.');
       }
-      gone = true;
-      onPick(host);
+      consent(host);
     };
-    this.ask(...(text ? [caution(text)] : []), ...(error ? [problem(error)] : []), form('Sign in', go, where.label));
+    this.stage.show(
+      `Add a host`,
+      paragraph(`Enter the address of the host you want to add.`),
+      ...(error ? [problem(error)] : []),
+      form('Continue', go, where.label),
+      actions(button('Back', back, 'txt')),
+    );
   }
 }
-
-const detailsOf = ({ address, onlyThere }: HostOption): string[] => [
-  address,
-  onlyThere ? 'Works only on the computer that runs it.' : '',
-];
 
 const step = (...pieces: Piece[]): HTMLLIElement => {
   const element = node('li');

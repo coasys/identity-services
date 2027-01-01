@@ -229,7 +229,7 @@ export function startFrame(deps: FrameDeps): () => void {
    * because it closes this window at an answer, before the person has read it.
    */
   const hostsOf = async (app: RegisteredApp): Promise<HostList | undefined> => {
-    if (!deps.hosts) return { options: [], why: 'failed', canAdd: true };
+    if (!deps.hosts) return { options: [], why: 'failed', canAdd: false };
     for (;;) {
       screen.message('One moment', 'Finding your hosts…');
       try {
@@ -275,25 +275,26 @@ export function startFrame(deps: FrameDeps): () => void {
    * named by the app, takes a step of its own first, whoever it is: a new host gets a key that acts as the person.
    */
   async function signIn(ask: Omit<LoginAsk, 'host' | 'mayAdd' | 'nowSeconds'>): Promise<LoginAnswer | undefined> {
-    const hosts = await hostsOf(ask.app);
-    if (!hosts) return undefined;
     const asked = namedHost(ask.request.host);
-    const own = asked !== undefined && hosts.options.some((option) => namedHost(option.url) === asked);
-    // A redirect link is anybody's: a host it names that is not the person's own is never shown to them.
-    const named = deps.redirect && !own ? undefined : asked;
-    // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
-    let approved = own && !!deps.approved?.allows(ask.origin, asked!, ask.capabilities);
+    const list = await hostsOf(ask.app);
     let note: string | undefined;
-    for (;;) {
-      let host: string;
-      if (approved && named) host = named;
-      else {
-        const shown = note;
-        note = undefined;
-        host = await new Promise<string>((resolve) =>
-          screen.pick(hosts, resolve, { named, suggested: deps.lastHost, note: shown }),
-        );
-      }
+    // Try an approved reload only once. A failed attempt returns to the picker.
+    let initial = true;
+    while (list) {
+      const hosts: HostList = list;
+      const own = hosts.options.some((option) => namedHost(option.url) === asked);
+      // A redirect link is anybody’s. Never show a foreign address from it.
+      const named = deps.redirect && !own ? undefined : asked;
+      const approved = initial && own && named && deps.approved?.allows(ask.origin, named, ask.capabilities);
+      initial = false;
+      const host = approved ? named : await new Promise<string>((resolve, reject) =>
+        screen.pick(hosts, resolve, {
+          named,
+          note,
+          cancel: () => reject(new Refused('declined', 'You did not sign in.')),
+        }),
+      );
+      note = undefined;
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
       if (!listed) {
@@ -305,7 +306,7 @@ export function startFrame(deps: FrameDeps): () => void {
           await screen.cannotJoin(host, policy);
           continue;
         }
-        mayAdd = true;
+        mayAdd = hosts.canAdd;
       }
       let watch: KeyWatch | undefined;
       let settledAt = 0;
@@ -317,9 +318,7 @@ export function startFrame(deps: FrameDeps): () => void {
         try {
           return await deps.signer!.login({ ...ask, host, mayAdd, nowSeconds: Math.floor(now() / 1000) });
         } catch (failure) {
-          // A silent try that fails (the host lost the key, or is offline): the person picks, and the app would name the same host at the next try.
           if (approved && !(failure instanceof NeedsLink)) {
-            approved = false;
             if (!(failure instanceof HostIsNew || isUnknown(failure))) note = `Couldn’t sign in at ${shownAddress(host)}. Try again.`;
             break;
           }
@@ -335,7 +334,7 @@ export function startFrame(deps: FrameDeps): () => void {
             continue;
           }
           // A host of the list that lost the person's key asks for a new one: that is a new host, too.
-          if (!(failure instanceof HostIsNew) || mayAdd) throw failure;
+          if (!(failure instanceof HostIsNew) || mayAdd || !hosts.canAdd) throw failure;
           if (!(await screen.newHost(host, hosts.canAdd, await signupOf(host)))) break;
           mayAdd = true;
         }
@@ -477,8 +476,7 @@ export const ANSWER_KEY = 'coasys-connect';
  * http(s) address.
  *
  * Anybody can write such a link, with the origin of a listed app in it. So a name, a description or an icon in it is
- * never read: this site knows the app's name. A `host` in it is only a name: it is signed in at without a pick only when
- * the person approved it for this app in this browser, and `signIn` never shows one that is not the person's own.
+ * never read: this site knows the app's name. A redirect can suggest only a saved address.
  */
 export function requestFromQuery(search: string): { request: SiteRequest; returnUrl: URL } | undefined {
   const q = new URLSearchParams(search);

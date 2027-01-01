@@ -188,8 +188,8 @@ describe('hosts join the list by being used', () => {
     await w.signIn('attic.example', keeper);
     const { options } = await keeper.list({ 'https://garden.example': 5, 'https://attic.example': 4 });
     expect(options).toEqual([
-      { name: 'Garden', url: 'https://garden.example', address: 'garden.example', onlyThere: false },
-      { name: 'Attic', url: 'https://attic.example', address: 'attic.example', onlyThere: false },
+      { name: 'Garden', url: 'https://garden.example', address: 'garden.example', onlyThere: false, lastUsed: 5 },
+      { name: 'Attic', url: 'https://attic.example', address: 'attic.example', onlyThere: false, lastUsed: 4 },
     ]);
   });
 

@@ -19,6 +19,8 @@ export interface HostOption {
   address: string;
   /** Only a browser on the computer that runs this host reaches it. */
   onlyThere: boolean;
+  /** Most recent sign-in in this browser (Unix ms). */
+  lastUsed?: number;
 }
 
 /** Why a list has nothing to offer. */
@@ -64,7 +66,7 @@ export function hostOptions(listed: Listed, used: Record<string, number>): HostO
   const usedAt = (url: string) => used[url] ?? used[hostUrl(url)] ?? 0;
   return [...listed.hosts]
     .sort((a, b) => usedAt(b.url) - usedAt(a.url) || keyNumber(b.keyId) - keyNumber(a.keyId))
-    .map(({ name, url, loopback }) => ({ name, url, address: shownAddress(url), onlyThere: loopback }));
+    .map(({ name, url, loopback }) => ({ name, url, address: shownAddress(url), onlyThere: loopback, lastUsed: usedAt(url) || undefined }));
 }
 
 const listOf = (listed: Listed | undefined, used: Record<string, number>, canAdd: boolean): HostList => {
