@@ -49,6 +49,10 @@ export function joiningConfig(env: Env): JoiningConfig {
     .filter(([, value]) => !value)
     .map(([name]) => name);
   if (missing.length) throw new UnytJoinError(503, 'joining-unconfigured', `not configured: ${missing.join(', ')}`);
+  // The partner key goes in a header: never over plain HTTP.
+  if (!/^https:\/\//i.test(values.JOINING_SERVICE_URL)) {
+    throw new UnytJoinError(503, 'joining-unconfigured', 'JOINING_SERVICE_URL must be an https URL');
+  }
   const trimmed = values.JOINING_SERVICE_URL.replace(/\/+$/, '');
   return {
     baseUrl: trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`,

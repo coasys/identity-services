@@ -141,7 +141,7 @@ Errors are the Worker's `{error: {code, message}, correlationId}`:
 
 The address goes to the joining service and nowhere else: it is never stored, logged or put in an error.
 
-- **Config:** vars per env `STORE_KEYS` (comma-separated multikeys, the universe seed's `identityStore.keys` in ad4m `seeds/`: dev and staging are set; production's seed has no key yet, so production refuses every membrane until it is filled), `JOINING_SERVICE_URL` (base URL, with or without `/v1`), `JOINING_SERVICE_PARTNER_ID`, `MAX_AGENTS_PER_IDENTITY`; secret `JOINING_SERVICE_API_KEY` (`wrangler secret put JOINING_SERVICE_API_KEY --env <env>`). `JOINING_SERVICE_URL` and `JOINING_SERVICE_PARTNER_ID` are empty in every env of `wrangler.toml` until the partner account exists: the route answers `503` until then.
+- **Config:** vars per env `STORE_KEYS` (comma-separated multikeys, the universe seed's `identityStore.keys` in ad4m `seeds/`: dev and staging are set; production's seed has no key yet, so production refuses every membrane until it is filled), `JOINING_SERVICE_URL` (`https://` base URL, with or without `/v1`; any other scheme answers `503 joining-unconfigured`, as the partner key must not travel in the clear), `JOINING_SERVICE_PARTNER_ID`, `MAX_AGENTS_PER_IDENTITY`; secret `JOINING_SERVICE_API_KEY` (`wrangler secret put JOINING_SERVICE_API_KEY --env <env>`). `JOINING_SERVICE_URL` and `JOINING_SERVICE_PARTNER_ID` are empty in every env of `wrangler.toml` until the partner account exists: the route answers `503` until then.
 
 ## Deploying
 

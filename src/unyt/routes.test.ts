@@ -506,6 +506,16 @@ describe('POST /api/unyt/join: joining', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('answers 503 joining-unconfigured for a JOINING_SERVICE_URL that is not https, before any upstream call', async () => {
+    for (const url of ['http://joining.example/', 'joining.example', 'ftp://joining.example']) {
+      const res = await join({}, { useEnv: { ...configured, JOINING_SERVICE_URL: url } });
+      expect(res.status, url).toBe(503);
+      expect(res.body.error.code).toBe('joining-unconfigured');
+      expect(res.body.error.message).toBe('JOINING_SERVICE_URL must be an https URL');
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it('answers 503 joining-unconfigured without a usable VOUCH_SECRET', async () => {
     const res = await join({}, { useEnv: { ...configured, VOUCH_SECRET: 'short' } });
     expect(res.status).toBe(503);
