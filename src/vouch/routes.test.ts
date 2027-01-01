@@ -96,7 +96,7 @@ async function tokenFor(email: string, did: string): Promise<string> {
 }
 
 /** Every value of every row of the vouching tables, as text. */
-const VOUCH_TABLES = ['vouch_checks', 'vouch_sends', 'vouch_tokens', 'vouches'];
+const VOUCH_TABLES = ['vouch_checks', 'vouch_sends', 'vouch_wrong_codes', 'vouch_tokens', 'vouches'];
 
 async function allVouchRows(): Promise<string> {
   const out: unknown[] = [];
