@@ -625,6 +625,15 @@ describe('endpoints', () => {
     expect([development, staging, production].map((env) => env.unlistedApps)).toEqual([true, false, false]);
   });
 
+  it('builds production with the production store key or with none, never with the staging one', () => {
+    const deploy = readFileSync(path.resolve('../../.github/workflows/deploy.yml'), 'utf8');
+    const keys = [...deploy.matchAll(/^\s*COASYS_STORE_KEY: (.+)$/gm)].map(([, value]) => value);
+    expect(keys).toHaveLength(1);
+    // `x && vars.A || vars.B` gives B when A is not set: production would trust the staging store, and the build's
+    // refusal of a missing key would never run. Only literals, which are never empty, may stand between `&&` and `||`.
+    expect(keys[0]).not.toMatch(/&&\s*vars\.\w+\s*\|\|/);
+  });
+
   it('names the phone’s app of each environment, and no value that nobody gave', () => {
     const app = (env: string) => endpoints(env, STORE_KEY).nativeApp;
     expect(app('production').ids).toEqual(['org.coasys.app']);
