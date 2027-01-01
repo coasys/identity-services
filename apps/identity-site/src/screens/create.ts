@@ -195,12 +195,16 @@ export async function runCreate(deps: CreateDeps): Promise<void> {
         // The email check is good for a short time only, and writing on paper takes as long as it takes.
         return showEmail('The email check expired. Check your email again. Your recovery phrase stays the same.');
       }
-      stage.show(
-        'Couldn’t create your ID',
-        problem(reasonOf(failure)),
-        actions(button('Try again', () => publish(token), 'main')),
-      );
-      return;
+      // `409 conflict`: the store holds this log, because an earlier publish got there and only its answer was lost.
+      // The SCID is the hash of event #0, so no other log can stand at it: go on as if it had answered.
+      if (!(failure instanceof StoreRefused && failure.status === 409 && failure.error === 'conflict')) {
+        stage.show(
+          'Couldn’t create your ID',
+          problem(reasonOf(failure)),
+          actions(button('Try again', () => publish(token), 'main')),
+        );
+        return;
+      }
     }
     try {
       if (over) throw new Error('the page was left');
