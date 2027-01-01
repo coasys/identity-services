@@ -868,6 +868,25 @@ describe('a renewal in a freshly opened popup', () => {
     expect(answers()).toEqual([]);
   });
 
+  it('is refused for a host approved here that is not in the list of the ID this browser holds now', async () => {
+    const s = signer();
+    // The host was approved for the app here, under an ID that is no longer this browser's.
+    const { send, answers, settle } = setup({ signer: s, hosts: async () => ({ options: [option('garden')], canAdd: true }) });
+    send({ type: 'renew', state: 's', executor: HOST, grantId: 'g1', challenge: { challenge: 'c' } });
+    await settle();
+    expect(s.renew).not.toHaveBeenCalled();
+    expect(answers()).toEqual([{ type: 'denied', state: 's', reason: 'not-approved' }]);
+  });
+
+  it('is refused when the browser’s link is over, and signs nothing', async () => {
+    const s = signer();
+    const { send, answers, settle } = setup({ signer: s, hosts: () => Promise.reject(new NeedsLink('Removed.')) });
+    send({ type: 'renew', state: 's', executor: HOST, grantId: 'g1', challenge: { challenge: 'c' } });
+    await settle();
+    expect(s.renew).not.toHaveBeenCalled();
+    expect(answers()).toEqual([{ type: 'denied', state: 's', reason: 'no-identity' }]);
+  });
+
   it('answers denied with a code when the master key cannot sign', async () => {
     const s = signer();
     s.renew.mockRejectedValueOnce(new Error('There is no ID in this browser.'));
