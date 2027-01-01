@@ -362,3 +362,15 @@ it('cleans a name', () => {
   expect(shownName('  My\u202e Mac\n\u200bBook ')).toBe('My MacBook');
   expect([...shownName('é'.repeat(100))]).toHaveLength(64);
 });
+
+it('shows no name that is blank to the eye, or that paints over the lines around it', () => {
+  // Hangul fillers and variation selectors are letters or marks, not format characters, and show nothing.
+  expect(shownName('ㅤ')).toBe('');
+  expect(shownName('ᅟᅠﾠ͏\u{e0100}')).toBe('');
+  expect(shownName('Myㅤ host')).toBe('My host');
+  // One letter under a stack of marks is drawn over the lines above and below it.
+  expect(shownName(`E${'͙̖'.repeat(31)}`)).toBe('E͙̖͙̖');
+  // The marks of real words stay.
+  expect(shownName('Tiếng Việt हिन्दी')).toBe('Tiếng Việt हिन्दी');
+  expect(shownName('Việt')).toBe('Việt');
+});
