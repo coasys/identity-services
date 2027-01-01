@@ -6,7 +6,8 @@ is made from a canonical form (`src/vouch/canonical-email.ts`):
 | Domain | Rule |
 |---|---|
 | `gmail.com`, `googlemail.com` | drop `+tag`, drop dots, one domain |
-| `outlook.com`, `hotmail.com`, `live.com`, `msn.com`, `icloud.com`, `me.com`, `mac.com`, `proton.me`, `protonmail.com`, `pm.me`, `fastmail.com`, `fastmail.fm` | drop `+tag` |
+| `proton.me`, `protonmail.com`, `pm.me`, `protonmail.ch` | drop `+tag`, drop `.`, `_` and `-` ([Proton](https://proton.me/support/change-username): they are "transparent", and no other account can take a variant); each domain stays apart |
+| `outlook.com`, `hotmail.com`, `live.com`, `msn.com`, `icloud.com`, `me.com`, `mac.com`, `fastmail.com`, `fastmail.fm` | drop `+tag` |
 | every other domain | trim and lowercase only |
 
 Elsewhere `john+x@` can be a mailbox of its own (the domain's operator decides), and merging it with
@@ -16,7 +17,7 @@ The hourly cap per address uses the same key.
 It does **not** catch: a person with several mailboxes; a domain with a catch-all; `+tag` at a company
 domain, also when Google or Microsoft hosts it; country domains such as `hotmail.fr`; aliases that look
 like other addresses (iCloud Hide My Email, Proton and Outlook aliases, `x@name.fastmail.com`,
-`me.com` against `icloud.com`); one name on Proton's three domains (`name@pm.me` against `name@proton.me`): we
+`me.com` against `icloud.com`); one name on Proton's four domains (`name@pm.me` against `name@proton.me`): we
 found no statement of Proton that nobody else can own the other address; disposable mail domains. An email check is a minimal check.
 More can be added after the beta.
 

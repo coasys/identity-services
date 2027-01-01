@@ -25,12 +25,17 @@ const PLUS_TAG_DOMAINS: ReadonlySet<string> = new Set([
   'proton.me',
   'protonmail.com',
   'pm.me',
+  'protonmail.ch',
   'fastmail.com',
   'fastmail.fm',
 ]);
 
 /** Gmail also ignores dots (https://support.google.com/mail/answer/7436150); googlemail.com is the same mailbox. */
 const GMAIL_DOMAINS: ReadonlySet<string> = new Set(['gmail.com', 'googlemail.com']);
+
+/** Proton treats `.`, `_` and `-` in a username as transparent, and no other account can take a variant
+ * (https://proton.me/support/change-username). Its four domains stay apart (docs/canonical-email.md). */
+const PROTON_DOMAINS: ReadonlySet<string> = new Set(['proton.me', 'protonmail.com', 'pm.me', 'protonmail.ch']);
 
 export function canonicalEmail(email: string): string {
   const address = email.trim().toLowerCase();
@@ -45,6 +50,7 @@ export function canonicalEmail(email: string): string {
   const plus = local.indexOf('+');
   let mailbox = plus < 0 ? local : local.slice(0, plus);
   if (gmail) mailbox = mailbox.replaceAll('.', '');
+  if (PROTON_DOMAINS.has(domain)) mailbox = mailbox.replace(/[._-]/g, '');
   // `+tag@…` names no mailbox: keep it apart from every other address.
   if (mailbox === '') return address;
   return `${mailbox}@${gmail ? 'gmail.com' : domain}`;

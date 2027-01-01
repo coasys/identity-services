@@ -302,6 +302,15 @@ describe('the aliases of one mailbox', () => {
     expect(mail.sent.slice(0, 3).map((m) => m.to)).toEqual([...ALIASES]);
   });
 
+  it('vouch one identity at Proton, whatever dots, dashes and underscores are typed', async () => {
+    await redeem(await tokenFor('john.smith@proton.me', DID_A), DID_A);
+    await start('john_smith@proton.me', DID_B);
+    expect(await verify('john-smith@proton.me', DID_B, mail.lastCode())).toMatchObject({
+      status: 409,
+      body: { error: 'already-vouched' },
+    });
+  });
+
   it('are different identities where a tag may be a mailbox of its own', async () => {
     await redeem(await tokenFor('john+a@example.org', DID_A), DID_A);
     expect((await redeem(await tokenFor('john+b@example.org', DID_B), DID_B)).status).toBe(200);
