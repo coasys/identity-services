@@ -702,6 +702,25 @@ describe('the error handler', () => {
     expect(typeof body.error.message).toBe('string');
   });
 
+  it.each([
+    ['a form', { 'Content-Type': 'application/x-www-form-urlencoded' }, 'email=a%40example.org&did=did%3Ax%3A1'],
+    ['plain text', { 'Content-Type': 'text/plain' }, JSON.stringify({ email: 'a@example.org', did: 'did:x:1' })],
+    ['no content type', {}, JSON.stringify({ email: 'a@example.org', did: 'did:x:1' })],
+  ])('answers 415, not 500, to %s, and logs no error', async (_, headers, body) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const request = new Request('http://localhost/api/vouch/email/start', { method: 'POST', headers, body });
+    // `fetch` adds text/plain for a string body: drop it for the case without one.
+    if (!('Content-Type' in headers)) request.headers.delete('Content-Type');
+    const res = await app.request(request, undefined, testEnv);
+    const logged = errors.mock.calls.filter((args) => args.map(String).join(' ').includes('unhandled error')).length;
+    errors.mockRestore();
+    expect(res.status).toBe(415);
+    const answer = (await res.json()) as any;
+    expect(answer.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(typeof answer.correlationId).toBe('string');
+    expect(logged).toBe(0);
+  });
+
   it('logs no SQL parameter of a database error', async () => {
     const lines: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(' ')));
