@@ -130,6 +130,20 @@ describe('reading the log', () => {
     expect(http.mock.calls[0][1]?.cache).toBe('no-store');
   });
 
+  it('reads a log of the most events a store keeps, and stops at a store that sends more', async () => {
+    const full = () => new Response(JSON.stringify({ events: Array.from({ length: 256 }, () => ({})) }));
+    const longest = vi.fn(async (_url: string) =>
+      _url.endsWith(`from=${64 * 256}`) ? new Response('{"events":[]}') : full(),
+    );
+    const read = await new StoreClient('https://store.test', 'did:key:z', longest as typeof fetch).events('abc');
+    expect(read).toHaveLength(64 * 256);
+    const endless = vi.fn(async (_url: string) => full());
+    await expect(
+      new StoreClient('https://store.test', 'did:key:z', endless as typeof fetch).events('abc'),
+    ).rejects.toThrow('longer');
+    expect(endless).toHaveBeenCalledTimes(65);
+  });
+
   it('answers undefined for a log the store does not have', async () => {
     const { client } = store(new Response('{"error":"not-found"}', { status: 404 }));
     expect(await client.events('abc')).toBeUndefined();

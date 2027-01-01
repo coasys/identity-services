@@ -7,6 +7,8 @@ export const VOUCH_FIELD = 'vouch';
 
 /** The most events a log page carries; a shorter page is the last. */
 const LOG_PAGE_EVENTS = 256;
+/** The most events a store keeps in a log (its `MAX_LOG_EVENTS`): 64 pages. */
+const MAX_LOG_EVENTS = 64 * LOG_PAGE_EVENTS;
 /** How long a signed inbox call stays good. */
 const INBOX_AUTH_SECONDS = 60;
 /** How long a read may take: a page may wait for one with the 12 words in memory. */
@@ -137,6 +139,7 @@ export class StoreClient {
       if (!page) return pages.length ? pages : undefined;
       pages.push(page);
       from += page.events.length;
+      if (from > MAX_LOG_EVENTS) throw new Error('The store sent a key log longer than any store keeps.');
       if (page.events.length < LOG_PAGE_EVENTS) return pages;
     }
   }
