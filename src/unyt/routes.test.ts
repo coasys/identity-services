@@ -120,7 +120,13 @@ const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     body: init?.body ? JSON.parse(String(init.body)) : undefined,
   };
   calls.push(call);
-  return answer(call);
+  const response = await answer(call);
+  // Like fetch: a redirect is followed with the same headers and body, unless the caller says otherwise.
+  const location = response.headers.get('Location');
+  if (location && [301, 302, 303, 307, 308].includes(response.status) && (init?.redirect ?? 'follow') === 'follow') {
+    return fetcher(location, init);
+  }
+  return response;
 }) as typeof fetch;
 
 let app: ReturnType<typeof createOpenAPIApp>;
@@ -381,6 +387,19 @@ describe('POST /api/unyt/join: joining', () => {
     expect(res.body.error.message).toContain('422');
     expect(res.text).not.toContain(EMAIL);
     expect(res.text).not.toContain(API_KEY);
+    expect(await rows()).toHaveLength(0);
+  });
+
+  it('never follows a redirect of the joining service: the partner key and the address stay with the configured URL', async () => {
+    answer = (call) =>
+      call.url.startsWith('https://joining.example/')
+        ? new Response(null, { status: 307, headers: { Location: 'https://elsewhere.example/v1/join' } })
+        : Response.json({ status: 'ready', session: 'sess/1' });
+    const res = await join();
+    expect(calls.filter((call) => !call.url.startsWith('https://joining.example/'))).toEqual([]);
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe('joining-failed');
+    expect(res.body.error.message).toContain('HTTP 307');
     expect(await rows()).toHaveLength(0);
   });
 
