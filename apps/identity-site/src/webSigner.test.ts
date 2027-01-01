@@ -218,7 +218,7 @@ describe('adding a host’s device', () => {
     const join = ops();
     await addHostedDevice(await deps(store, executor, join));
 
-    expect(join.checkClaim).toHaveBeenCalledWith(OFFER, { deviceKey: 'k' });
+    expect(join.checkClaim).toHaveBeenCalledWith(OFFER, 'offer-string', { deviceKey: 'k' });
     expect(executor.hostJoin).toHaveBeenCalledWith(`did:scid:coasys:1:${SCID.scid}`, 'offer-string', undefined);
     const posts = seen.filter((r) => r.method === 'POST');
     expect(posts.map((r) => r.url)).toEqual([

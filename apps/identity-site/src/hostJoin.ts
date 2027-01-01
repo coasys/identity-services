@@ -32,7 +32,7 @@ export interface JoinOps {
     storeUrl: string,
     nowSeconds: number,
   ) => { signedOffer: unknown; offerString: string };
-  checkClaim: (signedOffer: unknown, claimView: unknown) => unknown;
+  checkClaim: (signedOffer: unknown, offerString: string, claimView: unknown) => unknown;
   signAdd: (master: MasterKey, events: unknown[], signedOffer: unknown, claimView: unknown) => unknown;
   signStoreRequest: typeof signStoreRequest;
 }
@@ -135,7 +135,7 @@ export async function addHostedDevice(deps: JoinDeps): Promise<void> {
   }
 
   // A claim whose device signature does not cover the offer throws here: nothing is added for it.
-  const { deviceKey } = ops.checkClaim(signedOffer, claim) as { deviceKey: string };
+  const { deviceKey } = ops.checkClaim(signedOffer, offerString, claim) as { deviceKey: string };
 
   // The log may have grown during the wait: another tab, or this browser's own key.
   const head = (await store.events(scid)) ?? events;
