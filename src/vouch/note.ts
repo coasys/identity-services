@@ -184,7 +184,7 @@ export function hexToBytes(hex: string): Bytes | null {
   return out;
 }
 
-function base64UrlDecode(text: string): Bytes {
+export function base64UrlDecode(text: string): Bytes {
   const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
   const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
   const raw = atob(padded);

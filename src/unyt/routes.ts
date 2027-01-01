@@ -8,6 +8,7 @@ import { rateLimit } from '../middleware/rate-limit';
 import { createOpenAPIApp, ErrorResponseSchema } from '../openapi';
 import { emailHmac, envNumber } from '../vouch/service';
 import { fetchProvision, joinAgent, joiningConfig, UnytJoinError, type JoiningProof } from './joining';
+import { joiningMode, provisionSelf, selfConfig } from './self';
 
 /** Agent keys (reserved, joined or provisioned) per identity, unless MAX_AGENTS_PER_IDENTITY says otherwise. */
 export const DEFAULT_MAX_AGENTS_PER_IDENTITY = 3;
@@ -83,7 +84,10 @@ const joinRoute = createRoute({
     413: error(`\`body-too-large\`: the body has more than ${MAX_JOIN_BODY_BYTES} bytes`),
     429: error('`RATE_LIMITED`: 20 requests an hour per identity'),
     502: error('`joining-failed`: the joining service refused (its code and status are in the message)'),
-    503: error('`joining-unconfigured`: a setting of the joining service (or VOUCH_SECRET) is missing'),
+    503: error(
+      '`joining-unconfigured`: a setting of the joining service (or VOUCH_SECRET) is missing; ' +
+        '`joining-mode-refused`: JOINING_MODE=self outside dev and staging',
+    ),
   },
 });
 
@@ -107,6 +111,8 @@ export function createUnytRoutes(
     if (!secret || secret.length < 32) {
       throw new UnytJoinError(503, 'joining-unconfigured', 'not configured: VOUCH_SECRET');
     }
+    // Before any row is read: production never answers from a signer of its own.
+    const signer = joiningMode(c.env) === 'self' ? await selfConfig(c.env) : null;
 
     const db = getDb(c.env.DB);
     const [vouch] = await db
@@ -127,8 +133,10 @@ export function createUnytRoutes(
     const mine = and(eq(unytAgents.agentKey, agentKey), eq(unytAgents.did, did));
 
     let row = await held();
-    if (row?.provision) return kept(row.provision);
-    const config = joiningConfig(c.env);
+    // A kept provision is the joining service's. The signer of this Worker signs again at each request (below).
+    if (row?.provision && !signer) return kept(row.provision);
+    const config = signer ? null : joiningConfig(c.env);
+    let created = false;
     if (!row) {
       const max = envNumber(c.env.MAX_AGENTS_PER_IDENTITY, DEFAULT_MAX_AGENTS_PER_IDENTITY);
       if (!Number.isSafeInteger(max) || max < 0) {
@@ -142,10 +150,25 @@ export function createUnytRoutes(
       )
         .bind(agentKey, did, createdAt, max)
         .run();
-      row = reserved.meta.changes === 1 ? { agentKey, did, session: null, provision: null, createdAt } : await held();
+      created = reserved.meta.changes === 1;
+      row = created ? { agentKey, did, session: null, provision: null, createdAt } : await held();
       if (!row) throw new UnytJoinError(409, 'agent-limit', `this identity already has ${max} agent keys`);
-      if (row.provision) return kept(row.provision);
+      if (row.provision && !signer) return kept(row.provision);
     }
+
+    if (signer) {
+      // The signer needs no session and keeps no proof: the row only holds the key's place under the cap,
+      // and the proof is signed again at each request, so a new UNYT_DNA_HASH or a change of the mode
+      // never leaves an old proof behind. A signing that fails frees a place this request took.
+      return c.json(
+        await provisionSelf(signer, agentKey).catch(async (e: unknown) => {
+          if (created) await db.delete(unytAgents).where(and(mine, isNull(unytAgents.session), isNull(unytAgents.provision)));
+          throw e;
+        }),
+        200,
+      );
+    }
+    if (!config) throw new UnytJoinError(503, 'joining-unconfigured', 'not configured: JOINING_SERVICE_URL');
 
     let session = row.session;
     if (!session) {
