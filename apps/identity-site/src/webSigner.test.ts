@@ -1,7 +1,8 @@
 import { RpcError } from '@coasys/ad4m';
-import { createLog } from '@coasys/identity-wasm';
+import { createLog, KelChain, statementBytes } from '@coasys/identity-wasm';
 import { describe, expect, it, vi } from 'vitest';
 
+import { verifies } from '../tests/signature.ts';
 import { memoryMasterVault } from '../tests/vault.ts';
 import { HostIsNew, type LoginAsk, NeedsLink } from './frame.ts';
 import { addHostedDevice, type JoinOps } from './hostJoin.ts';
@@ -100,7 +101,22 @@ describe('the master signer', () => {
     expect(answer).toEqual({ executor: 'https://host.example', code: 'code-1', did: `did:scid:coasys:1:${SCID.scid}` });
     expect(calls).toEqual(['login']);
     const [proof, app] = vi.mocked(executor.loginWithKeyForWeb).mock.calls[0];
-    expect((proof as { sig: string }).sig).toEqual(expect.any(String));
+    // The log's master key signed exactly the statement of the person's ask, for the host it dialed.
+    const master = (KelChain.fold(SCID.events).state() as { masters: { sign: string }[] }).masters[0].sign;
+    expect(proof.statement).toEqual({
+      v: 1,
+      scid: `did:scid:coasys:1:${SCID.scid}`,
+      key: master,
+      executor: 'did:key:zExec',
+      audience: 'https://host.example',
+      challenge: 'ch',
+      issuedAt: 1_700_000_000,
+      purpose: 'login',
+      client: { kind: 'web', origin: 'https://notes.example' },
+      codeChallenge: 'pkce',
+      app: { appId: 'notes', capabilities: [] },
+    });
+    expect(await verifies(master, proof.sig, statementBytes(proof.statement))).toBe(true);
     // The host is told this site's name for the app, never one of the app's own.
     expect(app).toMatchObject({ name: 'Notes', origin: 'https://notes.example' });
     expect(executor.close).toHaveBeenCalled();

@@ -1,7 +1,9 @@
+import { statementBytes } from '@coasys/identity-wasm';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { base58, linkStore, mePage, phoneWithIdentity, unbase58 } from '../tests/linkStore.ts';
 import { person } from '../tests/page.ts';
+import { verifies } from '../tests/signature.ts';
 import { memoryBrowserKeyVault, memoryMasterVault } from '../tests/vault.ts';
 import { isDeviceLink, openDeviceLink } from './approveLink.ts';
 import { forget, linkStatus } from './browserKey.ts';
@@ -607,8 +609,12 @@ describe('a person’s own page', () => {
       const [proof] = vi.mocked(executor.loginWithKeyForWeb).mock.calls[0];
       expect(proof.statement).toMatchObject({
         key: key.signMultikey,
+        executor: 'did:key:zExec',
+        audience: 'https://host.example',
+        challenge: 'ch',
         client: { kind: 'web', origin: 'https://coasys.app' },
       });
+      expect(await verifies(key.signMultikey, proof.sig, statementBytes(proof.statement))).toBe(true);
       const renewed = await signer.renew({
         origin: 'https://coasys.app',
         executor: 'https://host.example',
@@ -616,7 +622,8 @@ describe('a person’s own page', () => {
         grantId: 'g1',
         nowSeconds: 1_700_000_000,
       });
-      expect(renewed.statement).toMatchObject({ purpose: 'renew', key: key.signMultikey, grant: 'g1' });
+      expect(renewed.statement).toMatchObject({ purpose: 'renew', key: key.signMultikey, grant: 'g1', challenge: 'c2' });
+      expect(await verifies(key.signMultikey, renewed.sig, statementBytes(renewed.statement))).toBe(true);
     });
 
     it('sends the person to the phone for a host that does not know them, and joins nothing', async () => {

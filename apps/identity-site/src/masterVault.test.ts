@@ -17,7 +17,16 @@ describe('the sealed master key', () => {
     expect(sealed.wrapKey.extractable).toBe(false);
     expect(sealed.wrapped.data).toHaveLength(48);
     await expect(crypto.subtle.exportKey('raw', sealed.wrapKey)).rejects.toThrow();
-    expect(Array.from(sealed.wrapped.data)).not.toEqual(Array.from(key().secret));
+    // The secret is in no run of the stored bytes, and only the non-extractable key opens them.
+    const data = Array.from(sealed.wrapped.data);
+    const secret = Array.from(key().secret);
+    expect(data.some((_, i) => secret.every((b, j) => data[i + j] === b))).toBe(false);
+    const opened = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: sealed.wrapped.iv as BufferSource },
+      sealed.wrapKey,
+      sealed.wrapped.data as BufferSource,
+    );
+    expect(Array.from(new Uint8Array(opened))).toEqual(secret);
   });
 
   it('keeps no entropy of the words: the sealed record holds a derived key and its index only', async () => {

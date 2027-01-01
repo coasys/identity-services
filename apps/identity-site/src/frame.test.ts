@@ -159,9 +159,12 @@ describe('the Connect frame', () => {
 
   it('refuses a request whose own origin field disagrees with the browser’s', async () => {
     const s = signer();
-    const { send, answers, settle } = setup({ signer: s });
+    const { send, answers, settle, root } = setup({ signer: s });
     send(request({ origin: 'https://other.example' }));
     await settle();
+    // Refused before the screen: there is no Sign in that a press could sign after.
+    expect(root.textContent).toContain('Can’t sign in here');
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Sign in');
     expect(answers()).toEqual([]);
     expect(s.login).not.toHaveBeenCalled();
   });
