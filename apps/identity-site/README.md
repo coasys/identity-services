@@ -29,6 +29,31 @@ The check is guidance only (`src/device.ts`, `looksLikePhone`): the browser's ow
 
 The site has no backend. It talks to the identity store, the identity services (the email check) and the executor, all over HTTP or WebSocket from the browser.
 
+## The app and the browser on one phone
+
+The person's ID is in the Coasys ID app, and an app's page in the phone's browser wants a sign-in. The browser gets a key of its own, as a computer does; no key passes between the two.
+
+1. The browser shows "Open the Coasys ID app" in place of the QR code: `<appScheme>://d?here=1#coasys:device:1:…`, the link of the QR code. `appScheme` is in `config/<env>.json` and is the id of the app. Without it, on a computer, and inside the app there is no such button (`phoneApp` in `src/appLink.ts`).
+2. The app asks "Sign in with your browser?", with the site's name and the warning. After the yes it sends the offer and shows the ID.
+3. The person goes back to the browser, which asks "Is this your ID?", then shows the code.
+4. The person types the code in the app, which adds the key, and goes back to the browser. It goes on by itself.
+
+A host that does not know the person takes the same way, with `<appScheme>://invite?here=1#host=…` and no code. A phone's browser with no ID that opens a computer's code or an invite link has the button too, without `here`; so does a linked browser that opens an invite link, because it cannot add a host. **An invite with a secret has no button:** another app could take the secret and use the invite. The page says so, and has the QR code, with the secret in it, for the app to scan from another screen; a browser with no ID can also go on by itself. What may go through the scheme is a list (`publicPart` in `src/appLink.ts`): a browser's code, or `host` alone.
+
+**Why a scheme.** iOS keeps a link to the page's own domain in the browser, so a universal link does not open the app from here. A second domain would, but it needs a host, a certificate and the Apple Team ID. Universal links are for a mail or another app.
+
+**What another app can do that registers the same scheme.** It can take the link. In it are the browser's public keys, a nonce, a commitment and an end time; for a host, its address.
+
+| It tries to | What stops it |
+| --- | --- |
+| sign in as the person | It has no key: the browser's private key stays there and cannot be exported, the master key is in the app |
+| link the browser to an ID of its own | "Is this your ID?" shows another ID than the person's app |
+| open the real app with a link of its own (any web page can do that, too) | The person typed no code yet: the code belongs to the link, and the person's browser shows none for a link that is not its own |
+
+**The code** protects the same as between two devices: it ties the identity, the offer and the key of this very browser together, and only the browser that made the link can show it. A page that shows the person a code of its own remains the limit, as with a QR code. So the app says on which page the code is.
+
+**Limits.** A page cannot ask whether an app is there: 2.5 s after the press, with the page still in front, it says "Nothing opened?". The QR code and "Back" (create, restore) are on the same screen. iOS has no way for the app to send the person back; the app says where to tap. Both systems stop a page that is not in front, so both sides make a failed call to the store again.
+
 ## The visitor pages and the look
 
 `index.html` and `how-it-works/index.html` hold all their text, so they can be read without a script. `/` asks the browser for a key first and stays blank until it knows (`src/holder.ts`, `data-who` in `src/site/home.css`); without a script, or after 2 s, the visitor's page shows.
@@ -78,7 +103,7 @@ The QR code commits to a value that only the claim reveals, and the match code c
 
 From then on `/connect` in that browser signs web sign-ins with that key. It ends when the phone removes it (`/me`, a `revoke` in the key log) or when the person unlinks it there. The key only signs in on web pages: it is marked as a browser's in the key log, and a host takes no app sign-in from it.
 
-**Hosts.** A linked browser signs in only to a host that already knows the person, because a new host needs an `add` by the master key. For another host the window of `/connect` shows the QR code of that host's `/invite` link and waits (`Screen.addOnPhone`, `phone` in `frame.ts`): the phone scans it on `/d`, asks the person about the host on `/invite` and adds it, the key log gets the host's key (`keyWatch.ts` looks every 2 seconds), and the window goes on with the same request. The host may still finish the join then, so for 30 seconds "not known" means "not yet". The app is told nothing meanwhile, because it closes the window at an answer. It learns the person's hosts from the private record.
+**Hosts.** A linked browser signs in only to a host that already knows the person, because a new host needs an `add` by the master key. For another host the window of `/connect` shows the QR code of that host's `/invite` link and waits (`Screen.addOnPhone`, `phone` in `frame.ts`): the phone scans it on `/d`, asks the person about the host on `/invite` and adds it, the key log gets the host's key (`keyWatch.ts` looks every 2 seconds), and the window goes on with the same request. The host may still finish the join then, so for 30 seconds "not known" means "not yet". A person with no host at all is offered the one of the build (`exampleHost`, development only) or an address. When the phone adds their first host meanwhile ("Add a host" at the end of a link, `/me#add`), the window shows it by itself. The app is told nothing meanwhile, because it closes the window at an answer. It learns the person's hosts from the private record.
 
 **How long a link lasts.** Until the phone removes it, or the person unlinks that browser. There is no time limit. Unlink erases the key in the browser only: its entry in the key log stays until the phone removes it.
 

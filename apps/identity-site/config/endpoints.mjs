@@ -5,6 +5,9 @@ const ENVS = ['production', 'staging', 'development', 'e2e'];
 /** Where an app that `apps` does not list may ask, after a warning. Never where people keep a real identity. */
 const UNLISTED_APPS_IN = ['development', 'e2e'];
 
+/** An app's own address scheme is its id (RFC 8252, 7.1). A web scheme here would make a link that opens a page. */
+const APP_SCHEME = /^[a-z][a-z0-9]*(\.[a-z0-9]+)+$/;
+
 /**
  * The endpoints this build serves: `config/<COASYS_ENV>.json`, `staging` when unset (a developer's
  * build must never point at production). The store's head key is deployment data, not source:
@@ -37,6 +40,10 @@ export function endpoints(env = process.env.COASYS_ENV ?? 'staging', storeKey = 
   const { origin } = new URL(result.captchaPage);
   if (origin !== result.captchaPage || origin === result.authDomain) {
     throw new Error("captchaPage must be an exact origin that is not the site's own");
+  }
+  // `appScheme`: what opens the Coasys ID app of this environment from a page (`src/appLink.ts`). Absent where there is no app yet.
+  if (result.appScheme !== undefined && !APP_SCHEME.test(result.appScheme)) {
+    throw new Error('appScheme must be the id of the app, like org.example.app');
   }
   if (!result.storeKey?.startsWith('did:key:')) {
     throw new Error("COASYS_STORE_KEY must name the store's head key as a did:key");

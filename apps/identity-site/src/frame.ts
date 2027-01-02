@@ -102,9 +102,9 @@ export interface FrameDeps {
   /**
    * Gives this browser a key first, where it has none: the person creates an ID or brings theirs back (a phone),
    * or links the browser (a computer), in this window, so that the app's request is still here after. It answers
-   * when the browser holds a key. `again`: the key that is here no longer counts. Absent: the signer says so.
+   * when the browser holds a key: `true` when it got one just now. `again`: the key that is here no longer counts. Absent: the signer says so.
    */
-  onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+  onboard?: (app: RegisteredApp, again?: boolean) => Promise<boolean | void>;
   /**
    * Who may join this host (`host.info`), asked before the step for a new host. `undefined`: it did not say, and the
    * step goes on as if the host takes people. Never throws.
@@ -112,9 +112,11 @@ export interface FrameDeps {
   signup?: (host: string) => Promise<SignupPolicy | undefined>;
   /**
    * How the person adds a host with their phone while this window waits: `link` is what the phone opens for it, and
-   * `watch` sees the new key in their log. Absent: a host that does not know them ends the request (`host-unknown`).
+   * `watch` sees the new key in their log. `app` makes the link for the app on this very phone. Absent: a host that does not know them ends the request (`host-unknown`).
    */
-  phone?: { link(host: string): string; watch(): KeyWatch };
+  phone?: { link(host: string): string; watch(): KeyWatch; app?: (link: string) => string | undefined };
+  /** The host this build offers to a person who has none yet: its own word, never an app's. */
+  firstHost?: string;
   /** The host to fill in where the person types an address. */
   lastHost?: string;
   /** The hosts this browser approved for an app, with the capabilities signed for: `has` is for renewals, `allows` for a sign-in without the picker. */
@@ -137,6 +139,7 @@ const SETTLE_MS = 30_000;
 /** The same where the wait only does not know better: the code is back soon. */
 const UNSURE_MS = 8000;
 const SETTLE_EVERY_MS = 1500;
+const LIST_TRIES = 8;
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 /** A name of a domain, a pointer or an action: an identifier or an address, with no room for a sentence. */
@@ -224,6 +227,9 @@ export function startFrame(deps: FrameDeps): () => void {
   const post = (origin: string, message: ConnectAnswer | ConnectRenewed | ConnectDenied) =>
     deps.host?.postMessage(message, origin);
 
+  /** This window gave the browser its key: the phone may still be saving the list for it. */
+  let linkedNow = false;
+
   /**
    * The person's hosts. `undefined`: this browser's link is over, and the screen says so. The app is told nothing,
    * because it closes this window at an answer, before the person has read it.
@@ -242,7 +248,7 @@ export function startFrame(deps: FrameDeps): () => void {
           return undefined;
         }
         await new Promise<void>((resolve) => screen.needsLink(failure.message, resolve));
-        await onboard(app, true);
+        if (await onboard(app, true)) linkedNow = true;
       }
     }
   };
@@ -260,10 +266,11 @@ export function startFrame(deps: FrameDeps): () => void {
    */
   async function onPhone(host: string, watch: KeyWatch): Promise<'added' | 'unsure' | 'check' | 'back'> {
     const stop = new AbortController();
+    const link = deps.phone!.link(host);
     try {
       return await Promise.race([
         watch.next(stop.signal),
-        screen.addOnPhone(shownAddress(host), deps.phone!.link(host)),
+        screen.addOnPhone(shownAddress(host), link, deps.phone!.app?.(link)),
       ]);
     } finally {
       stop.abort();
@@ -271,12 +278,27 @@ export function startFrame(deps: FrameDeps): () => void {
   }
 
   /**
+   * The hosts, read again until `ready`: the phone puts a key in the log first and saves the list after it, so a window
+   * that has just seen a new key may be faster than the list.
+   */
+  async function hostsAfter(app: RegisteredApp, ready: (list: HostList) => boolean): Promise<HostList | undefined> {
+    for (let tries = 1; ; tries++) {
+      const list = await hostsOf(app);
+      if (!list || ready(list) || tries === LIST_TRIES) return list;
+      await sleep(SETTLE_EVERY_MS);
+    }
+  }
+
+  /**
    * Signs in at the host the person picks. Only a host of their own list needs one press. Any other one, typed or
    * named by the app, takes a step of its own first, whoever it is: a new host gets a key that acts as the person.
    */
-  async function signIn(ask: Omit<LoginAsk, 'host' | 'mayAdd' | 'nowSeconds'>): Promise<LoginAnswer | undefined> {
-    const hosts = await hostsOf(ask.app);
-    if (!hosts) return undefined;
+  async function signIn(
+    ask: Omit<LoginAsk, 'host' | 'mayAdd' | 'nowSeconds'>,
+  ): Promise<LoginAnswer | undefined> {
+    const found = await hostsAfter(ask.app, (list) => !linkedNow || list.why !== 'not-shared');
+    if (!found) return undefined;
+    let hosts = found;
     const asked = namedHost(ask.request.host);
     const own = asked !== undefined && hosts.options.some((option) => namedHost(option.url) === asked);
     // A redirect link is anybody's: a host it names that is not the person's own is never shown to them.
@@ -284,15 +306,31 @@ export function startFrame(deps: FrameDeps): () => void {
     // The person approved this host for this app, for these capabilities, before (a reload signs in again): no pick is needed.
     let approved = own && !!deps.approved?.allows(ask.origin, asked!, ask.capabilities);
     let note: string | undefined;
+    let settledAt = 0;
+    const none = !hosts.canAdd && hosts.why === 'none' ? deps.phone?.watch() : undefined;
     for (;;) {
       let host: string;
       if (approved && named) host = named;
       else {
         const shown = note;
         note = undefined;
-        host = await new Promise<string>((resolve) =>
-          screen.pick(hosts, resolve, { named, suggested: deps.lastHost, note: shown }),
+        const picked = new Promise<string>((resolve) =>
+          screen.pick(hosts, resolve, { named, suggested: deps.lastHost, note: shown, first: deps.firstHost }),
         );
+        if (none && !hosts.options.length) {
+          // The phone may add the first host while this window asks for one.
+          const stop = new AbortController();
+          const first = await Promise.race([picked, none.next(stop.signal).then(() => undefined)]);
+          stop.abort();
+          if (first === undefined) {
+            const next = await hostsAfter(ask.app, (list) => !!list.options.length);
+            if (!next) return undefined;
+            hosts = next;
+            if (hosts.options.length) settledAt = now() + SETTLE_MS;
+            continue;
+          }
+          host = first;
+        } else host = await picked;
       }
       const listed = hosts.options.some((option) => namedHost(option.url) === host);
       let mayAdd = false;
@@ -308,7 +346,6 @@ export function startFrame(deps: FrameDeps): () => void {
         mayAdd = true;
       }
       let watch: KeyWatch | undefined;
-      let settledAt = 0;
       for (;;) {
         // The host may take its time, and the buttons of the screen before have done their work.
         screen.message('One moment', `Signing in at ${shownAddress(host)}…`);
@@ -351,7 +388,7 @@ export function startFrame(deps: FrameDeps): () => void {
     reply: Reply,
   ): Promise<void> {
     if (!deps.signer) throw new Refused('no-signer', 'This page can’t sign you in.');
-    await deps.onboard?.(app);
+    if (await deps.onboard?.(app)) linkedNow = true;
     const answer = await signIn({ request, app, origin, capabilities, screen });
     if (!answer) return;
     deps.approved?.add(origin, answer.executor, capabilities);

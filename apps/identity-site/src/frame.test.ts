@@ -50,10 +50,11 @@ function setup(
     visible?: (() => Promise<boolean>) | null;
     apps?: RegisteredApp[];
     hosts?: () => Promise<HostList>;
-    onboard?: (app: RegisteredApp, again?: boolean) => Promise<void>;
+    onboard?: FrameDeps['onboard'];
     unlistedApps?: boolean;
     signup?: (host: string) => Promise<SignupPolicy | undefined>;
     phone?: FrameDeps['phone'];
+    firstHost?: string;
     now?: () => number;
   } = {},
 ) {
@@ -80,6 +81,7 @@ function setup(
     visible: opts.visible === undefined ? async () => true : opts.visible,
     now: opts.now ?? (() => 1_700_000_000_000),
     phone: opts.phone,
+    firstHost: opts.firstHost,
     sleep: async () => undefined,
   });
   const send = (data: unknown, origin = APP_ORIGIN, source: unknown = host) =>
@@ -530,6 +532,86 @@ describe('the Connect frame', () => {
     });
   });
 
+  it('waits for the list of a phone that has just linked this browser, and only then', async () => {
+    const hostsAfter = (tries: number) => {
+      let reads = 0;
+      return vi.fn(async (): Promise<HostList> =>
+        ++reads > tries ? { ...MINE, canAdd: false } : { options: [], why: 'not-shared', canAdd: false },
+      );
+    };
+    const fresh = setup({ signer: signer(), hosts: hostsAfter(3), onboard: async () => true });
+    fresh.send(request());
+    await fresh.settle();
+    expect(fresh.root.querySelector<HTMLInputElement>('input:checked')?.value).toBe(HOST);
+    const old = hostsAfter(3);
+    const before = setup({ signer: signer(), hosts: old, onboard: async () => false });
+    before.send(request({ host: undefined }));
+    await before.settle();
+    expect(old).toHaveBeenCalledOnce();
+    expect(before.root.textContent).toContain('Your hosts aren’t in this browser yet.');
+  });
+
+  describe('a person with no host yet', () => {
+    const NONE: HostList = { options: [], why: 'none', canAdd: false };
+    const FIRST = 'https://try.example';
+
+    it.each([true, false])('is offered the host of this build first, by name and address, with the same steps (master key: %s)', async (canAdd) => {
+      const s = signer();
+      const f = setup({ signer: s, hosts: async () => ({ ...NONE, canAdd }), firstHost: 'try.example' });
+      f.send(request({ host: undefined }));
+      await f.settle();
+      expect(f.root.textContent).toContain('You have no host yet.');
+      expect(f.root.querySelector('.choices')?.textContent).toContain('Coasys’ own host for trying');
+      expect(f.root.querySelector('.choices')?.textContent).toContain('try.example');
+      expect(s.login).not.toHaveBeenCalled();
+      await f.press('Sign in');
+      // It is new to the person like any other.
+      expect(f.root.querySelector('.address')?.textContent).toBe(FIRST);
+      expect(s.login).not.toHaveBeenCalled();
+      await f.press('Stop');
+      await f.press('Use another address');
+      expect(f.root.querySelector('input')!.value).toBe('');
+    });
+
+    it('is not offered it beside hosts of their own, or where the app names one', async () => {
+      const own = setup({ signer: signer(), firstHost: 'try.example' });
+      own.send(request());
+      await own.settle();
+      expect(own.root.textContent).not.toContain('for trying');
+      const named = setup({ signer: signer(), hosts: async () => NONE, firstHost: 'try.example' });
+      named.send(request());
+      await named.settle();
+      // The app's suggestion stays marked as one, and nothing is picked between the two.
+      expect(named.root.textContent).toContain('Suggested by the app.');
+      expect(named.root.querySelector('input:checked')).toBeNull();
+    });
+
+    it('adds one on the phone meanwhile: the computer shows it, and signs in on the press', async () => {
+      let list: HostList = NONE;
+      let add!: (what: 'added') => void;
+      let reads = 0;
+      const s = signer();
+      const f = setup({
+        signer: s,
+        hosts: async () => (list === NONE || ++reads < 3 ? { ...NONE, why: list === NONE ? 'none' : 'unnamed' } : list),
+        phone: { link: () => 'x', watch: () => ({ next: () => new Promise((resolve) => (add = resolve)) }) },
+      });
+      f.send(request({ host: undefined }));
+      await f.settle();
+      expect(f.root.textContent).toContain('You have no host yet.');
+      list = { ...MINE, canAdd: false };
+      add('added');
+      await f.settle();
+      // The list comes after the key: it is read until it has the host.
+      expect(reads).toBe(3);
+      expect(f.root.querySelector<HTMLInputElement>('input:checked')?.value).toBe(HOST);
+      expect(s.login).not.toHaveBeenCalled();
+      await f.click();
+      expect(s.login.mock.calls[0][0]).toMatchObject({ host: HOST, mayAdd: false });
+      expect(f.answers()).toMatchObject([{ type: 'connected' }]);
+    });
+  });
+
   describe('on a computer, a host that does not know the person', () => {
     const unknown = () => new Refused('host-unknown', 'This host doesn’t know you yet.');
     const LINK = `https://coasys.id/invite#host=${encodeURIComponent(HOST)}`;
@@ -589,6 +671,24 @@ describe('the Connect frame', () => {
       await f.add();
       expect(f.s.login).toHaveBeenCalledOnce();
       expect(f.answers()).toMatchObject([{ type: 'denied', reason: 'covered' }]);
+    });
+
+    it('is added in the app on the same phone where there is one, with the QR code a press away', async () => {
+      const f = await atCode(async () => Promise.reject(unknown()), {
+        phone: {
+          link: () => LINK,
+          watch: () => ({ next: () => new Promise(() => undefined) }),
+          app: (link) => `org.test.id://${link}`,
+        },
+      });
+      expect(f.root.querySelector('h1')?.textContent).toBe('Add this host in the app');
+      expect(f.root.querySelector('.address')?.textContent).toBe('host.example');
+      expect(f.root.querySelector('a')?.getAttribute('href')).toBe(`org.test.id://${LINK}`);
+      expect(f.root.querySelector('img')).toBeNull();
+      await f.press('Show a QR code');
+      expect(f.root.querySelector<HTMLImageElement>('img.qr')!.src).toBe(qrDataUri(LINK, 'L'));
+      await f.press('Check now');
+      expect(f.s.login).toHaveBeenCalledTimes(2);
     });
 
     it('waits on when the new key was another device’s', async () => {

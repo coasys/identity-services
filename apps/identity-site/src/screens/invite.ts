@@ -1,10 +1,11 @@
 import { type Holds } from '../holder';
 import { HostJoinError } from '../hostJoin';
 import { shownAddress } from '../hosts';
-import { actions, beside, button, linkTo, node, paragraph, problem, quiet, type Stage } from '../look/parts';
+import { actions, beside, bold, button, linkTo, node, paragraph, problem, quiet, type Stage } from '../look/parts';
 import { type HostInfo, JOIN_REFUSED, refusalOf } from '../session';
 import { qrImage } from './computer';
 import { Screen } from './connect';
+import { goBack, openApp } from './openApp';
 
 /** What `/invite` needs from its page: the person's state, and the two calls to the host. */
 export interface InviteDeps {
@@ -26,6 +27,12 @@ export interface InviteDeps {
   hostInfo: (host: string) => Promise<HostInfo>;
   /** Adds the host as a device of the person; throws `HostJoinError` with the reason in words. */
   join: (host: string, secret: string | undefined) => Promise<void>;
+  /** Opens this same link in the app, in the browser of a phone that may have it. None for an invite with a secret. */
+  app?: string;
+  /** This is the browser of a phone that may have the app. */
+  hasApp?: boolean;
+  /** A browser on this very phone waits for the host. It changes words only. */
+  here?: boolean;
   /** Where "Back to Coasys" leads, if the build lists the Coasys app. */
   back?: string;
 }
@@ -70,9 +77,35 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       quiet('Create or restore your ID here, then open the invite link again.'),
       quiet(HAVE_ONE),
       actions(linkTo('Create my ID', CREATE_ROUTE, 'main'), linkTo('Restore my ID', RESTORE_ROUTE)),
+      ...(deps.hasApp ? [paragraph('Is your ID in the Coasys ID app on this phone?'), ...appWay('plain')] : []),
+    );
+  }
+  if (holds === 'linked' && deps.hasApp) {
+    return stage.show(
+      'Add this host in the app',
+      node('p', address, 'address host'),
+      paragraph('This browser can sign in with your ID, but it can’t add a host.'),
+      ...appWay('main'),
     );
   }
   return phoneGuidance(holds === 'linked');
+
+  /** From the browser of a phone to the app on it. An invite with a secret has no link: another app can take the scheme. */
+  function appWay(kind: 'main' | 'plain'): HTMLElement[] {
+    const qr = button('Show QR code', () => phoneGuidance(holds === 'linked'), deps.app ? 'txt' : 'plain');
+    if (deps.app) {
+      const { link, missing } = openApp(deps.app, kind);
+      return [actions(link), missing, actions(qr)];
+    }
+    return [
+      paragraph(
+        bold('This invite is private.'),
+        ' This page doesn’t pass it to the app, because another app could take it.',
+      ),
+      paragraph('Open the invite link on another screen and scan the QR code there with the app.'),
+      actions(qr),
+    ];
+  }
 
   /** A browser without the master key cannot add a host: the phone that holds it opens the link. */
   function phoneGuidance(linked: boolean): void {
@@ -130,7 +163,9 @@ export async function runInvite(deps: InviteDeps): Promise<void> {
       'Host added',
       node('p', address, 'address host'),
       paragraph('It is now one of your devices.'),
-      quiet('Are you signing in on another screen? Then it continues there by itself.'),
+      ...(deps.here
+        ? [goBack(), quiet('It continues there by itself.')]
+        : [quiet('Are you signing in on another screen? Then it continues there by itself.')]),
       waysOn(),
     );
   }

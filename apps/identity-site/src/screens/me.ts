@@ -53,6 +53,8 @@ export interface MePageDeps {
   onRemoved: () => void;
   /** Opens on the removal. */
   removing?: boolean;
+  /** Opens on "Add a host". */
+  adding?: boolean;
   /** What to do when the person keeps the ID; by default this page shows it. */
   onKeep?: () => void;
   /** Hands a file to the browser's downloads. */
@@ -539,7 +541,8 @@ export async function runMePage(deps: MePageDeps): Promise<void> {
     if (!scid || (await storeKnows(store, scid))) remove();
     // The erase always waits for a press: a reload or a link to this address must not remove a key by itself.
     else showUnknownId(stage, removeUnknown, () => look());
-  } else await look();
+  } else if (deps.adding && (await vault.load())) addHost();
+  else await look();
 }
 
 /** The key in this browser is an older one: the identity's key was changed somewhere else. */
